@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Http\Controllers\DokterUi;
+
+use App\Http\Controllers\Controller;
+use App\Models\Dokter;
+use App\Models\EResep;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class EresepIndexPageController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $dokter = $this->currentDokter();
+        if (! $dokter) {
+            abort(403, 'Dokter tidak ditemukan.');
+        }
+
+        $query = EResep::query()
+            ->with(['pasien', 'rme'])
+            ->orderByDesc('created_at');
+
+        $query->whereHas('rme', function ($builder) use ($dokter) {
+            $builder->where('id_dokter', $dokter->id_dokter);
+        });
+
+        $keyword = trim((string) $request->get('q', ''));
+        if ($keyword !== '') {
+            $query->where(function ($builder) use ($keyword) {
+                $builder->where('id_eresep', 'like', '%'.$keyword.'%')
+                    ->orWhereHas('pasien', function ($pasienQuery) use ($keyword) {
+                        $pasienQuery->where('nama_pasien', 'like', '%'.$keyword.'%')
+                            ->orWhere('no_rm', 'like', '%'.$keyword.'%');
+                    })
+                    ->orWhereHas('rme', function ($rmeQuery) use ($keyword) {
+                        $rmeQuery->where('id_rme', 'like', '%'.$keyword.'%');
+                    });
+            });
+        }
+
+        $ereceps = $query->paginate(15)->withQueryString();
+
+        return view('dokter.ui.eresep_index', [
+            'ereceps' => $ereceps,
+            'keyword' => $keyword,
+        ]);
+    }
+
+    private function currentDokter(): ?Dokter
+    {
+        $user = auth()->user();
+        if (! $user) {
+            return null;
+        }
+
+        return Dokter::where('user_id', $user->id)->first();
+    }
+}

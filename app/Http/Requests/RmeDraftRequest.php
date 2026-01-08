@@ -1,0 +1,61 @@
+<?php
+
+namespace App\Http\Requests;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class RmeDraftRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'tanggal_kunjungan' => ['nullable', 'date'],
+            'tgl_kunjungan' => ['nullable', 'date'],
+            'keluhan' => ['nullable', 'string'],
+            'pemeriksaan' => ['nullable', 'string'],
+            'diagnosis' => ['nullable', 'string'],
+            'icd10_code_id' => ['nullable', 'integer', 'exists:icd10_codes,id'],
+            'diagnosis_text' => ['nullable', 'string'],
+            'assessment' => ['nullable', 'string'],
+            'tindakan' => ['nullable', 'string'],
+            'catatan_tambahan' => ['nullable', 'string'],
+            'tekanan_darah' => ['nullable', 'string', 'max:20'],
+            'nadi' => ['nullable', 'integer', 'min:0'],
+            'suhu' => ['nullable', 'numeric', 'min:0'],
+            'rr' => ['nullable', 'integer', 'min:0'],
+            'spo2' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'berat_badan' => ['nullable', 'numeric', 'min:0'],
+            'tinggi_badan' => ['nullable', 'numeric', 'min:0'],
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->merge($this->nullifyEmpty([
+            'tekanan_darah',
+            'nadi',
+            'suhu',
+            'rr',
+            'spo2',
+            'berat_badan',
+            'tinggi_badan',
+        ]));
+    }
+
+    private function nullifyEmpty(array $fields): array
+    {
+        $updates = [];
+        foreach ($fields as $field) {
+            if ($this->has($field) && $this->input($field) === '') {
+                $updates[$field] = null;
+            }
+        }
+
+        return $updates;
+    }
+}

@@ -1,0 +1,202 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\JurnalEntry;
+use App\Models\Pembayaran;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+
+class MidtransWebhookService
+{
+    public function handle(array $payload): ?Pembayaran
+    {
+        $orderId = (string) ($payload['order_id'] ?? '');
+        $status = strtolower((string) ($payload['transaction_status'] ?? ''));
+        $fraudStatus = strtolower((string) ($payload['fraud_status'] ?? ''));
+        $paymentType = (string) ($payload['payment_type'] ?? '');
+        $grossAmount = $this->parseAmount($payload['gross_amount'] ?? null);
+        $transactionId = $payload['transaction_id'] ?? null;
+
+        return DB::transaction(function () use ($payload, $orderId, $status, $fraudStatus, $paymentType, $grossAmount, $transactionId) {
+            if ($orderId === '') {
+                Log::warning('midtrans.webhook', [
+                    'order_id' => $orderId,
+                    'transaction_status' => $status,
+                    'fraud_status' => $fraudStatus,
+                    'payment_type' => $paymentType,
+                    'payment_id' => null,
+                    'action' => 'invalid_payload',
+                    'reason' => 'missing_order_id',
+                ]);
+                return null;
+            }
+
+            $pembayaran = Pembayaran::where('order_id', $orderId)->lockForUpdate()->first();
+            if (! $pembayaran) {
+                Log::warning('midtrans.webhook', [
+                    'order_id' => $orderId,
+                    'transaction_status' => $status,
+                    'fraud_status' => $fraudStatus,
+                    'payment_type' => $paymentType,
+                    'payment_id' => null,
+                    'action' => 'pembayaran_not_found',
+                    'reason' => 'order_id_not_found',
+                ]);
+                return null;
+            }
+
+            $hasJournal = JurnalEntry::where('ref_type', 'payment')
+                ->where('ref_id', $pembayaran->id_pembayaran)
+                ->exists();
+            $alreadySettled = in_array($pembayaran->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true);
+            if ($alreadySettled && $hasJournal) {
+                Log::info('midtrans.webhook', [
+                    'order_id' => $orderId,
+                    'transaction_status' => $status,
+                    'fraud_status' => $fraudStatus,
+                    'payment_type' => $paymentType,
+                    'payment_id' => $pembayaran->id_pembayaran,
+                    'action' => 'skipped_already_settled',
+                    'reason' => $pembayaran->status_pembayaran,
+                ]);
+                return $pembayaran;
+            }
+            $isCaptureSuccess = $status === 'capture' && $fraudStatus !== 'challenge';
+            $isSettlementSuccess = $status === 'settlement';
+            if ($alreadySettled && ! $hasJournal && ($isSettlementSuccess || $isCaptureSuccess)) {
+                app(PaymentJournalService::class)->postQrisSettlement($pembayaran);
+                Log::info('midtrans.webhook', [
+                    'order_id' => $orderId,
+                    'transaction_status' => $status,
+                    'fraud_status' => $fraudStatus,
+                    'payment_type' => $paymentType,
+                    'payment_id' => $pembayaran->id_pembayaran,
+                    'action' => 'repost_missing_journal',
+                    'reason' => 'already_settled_missing_journal',
+                ]);
+                return $pembayaran;
+            }
+            if ($alreadySettled && ! in_array($status, ['settlement', 'capture'], true)) {
+                Log::warning('midtrans.webhook', [
+                    'order_id' => $orderId,
+                    'transaction_status' => $status,
+                    'fraud_status' => $fraudStatus,
+                    'payment_type' => $paymentType,
+                    'payment_id' => $pembayaran->id_pembayaran,
+                    'action' => 'ignored_for_settled',
+                    'reason' => 'already_settled',
+                ]);
+                return $pembayaran;
+            }
+
+            $this->setPembayaranField($pembayaran, 'metode_pembayaran', 'qris');
+
+            if ($isSettlementSuccess || $isCaptureSuccess) {
+                Log::info('midtrans.webhook', [
+                    'order_id' => $orderId,
+                    'transaction_status' => $status,
+                    'fraud_status' => $fraudStatus,
+                    'payment_type' => $paymentType,
+                    'payment_id' => $pembayaran->id_pembayaran,
+                    'action' => 'posted_settlement',
+                    'reason' => $status,
+                ]);
+
+                return app(PaymentService::class)->handleMidtransSettlement($pembayaran, $payload);
+            }
+
+            if ($status === 'capture' && $fraudStatus === 'challenge') {
+                $this->setPembayaranField($pembayaran, 'status_pembayaran', 'needs_review');
+                $pembayaran->save();
+                Log::info('midtrans.webhook', [
+                    'order_id' => $orderId,
+                    'transaction_status' => $status,
+                    'fraud_status' => $fraudStatus,
+                    'payment_type' => $paymentType,
+                    'payment_id' => $pembayaran->id_pembayaran,
+                    'action' => 'status_updated',
+                    'reason' => 'capture_challenge',
+                ]);
+
+                return $pembayaran->refresh();
+            }
+
+            if ($grossAmount > 0) {
+                $this->setPembayaranField($pembayaran, 'gross_amount', $grossAmount);
+            }
+            if ($transactionId) {
+                if (Schema::hasColumn('pembayarans', 'gateway_transaction_id')) {
+                    $pembayaran->gateway_transaction_id = $transactionId;
+                }
+                if (Schema::hasColumn('pembayarans', 'midtrans_transaction_id')) {
+                    $pembayaran->midtrans_transaction_id = $transactionId;
+                }
+            }
+
+            $mappedStatus = $this->mapStatus($status);
+            if ($mappedStatus) {
+                $this->setPembayaranField($pembayaran, 'status_pembayaran', $mappedStatus);
+                $action = in_array($status, ['refund', 'partial_refund'], true)
+                    ? 'refund_received'
+                    : 'status_updated';
+                Log::info('midtrans.webhook', [
+                    'order_id' => $orderId,
+                    'transaction_status' => $status,
+                    'fraud_status' => $fraudStatus,
+                    'payment_type' => $paymentType,
+                    'payment_id' => $pembayaran->id_pembayaran,
+                    'action' => $action,
+                    'reason' => $status,
+                ]);
+            } else {
+                Log::warning('midtrans.webhook', [
+                    'order_id' => $orderId,
+                    'transaction_status' => $status,
+                    'fraud_status' => $fraudStatus,
+                    'payment_type' => $paymentType,
+                    'payment_id' => $pembayaran->id_pembayaran,
+                    'action' => 'status_unmapped',
+                    'reason' => 'unmapped_status',
+                ]);
+            }
+
+            $pembayaran->save();
+
+            return $pembayaran->refresh();
+        });
+    }
+
+    private function mapStatus(?string $status): ?string
+    {
+        return match ($status) {
+            'pending' => 'unpaid',
+            'expire' => 'expired',
+            'cancel', 'deny', 'failure' => 'failed',
+            'partial_refund' => 'partially_refunded',
+            'refund' => 'refunded',
+            default => null,
+        };
+    }
+
+    private function parseAmount($value): int
+    {
+        if ($value === null || $value === '') {
+            return 0;
+        }
+
+        if (is_numeric($value)) {
+            return (int) round((float) $value);
+        }
+
+        return (int) preg_replace('/[^0-9\\-]/', '', (string) $value);
+    }
+
+    private function setPembayaranField(Pembayaran $pembayaran, string $field, $value): void
+    {
+        if (Schema::hasColumn('pembayarans', $field)) {
+            $pembayaran->{$field} = $value;
+        }
+    }
+}

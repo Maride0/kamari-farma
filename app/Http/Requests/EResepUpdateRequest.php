@@ -1,0 +1,28 @@
+<?php
+
+namespace App\Http\Requests;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class EResepUpdateRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'tgl_eresep' => ['nullable', 'date'],
+            'catatan' => ['nullable', 'string'],
+            'items' => ['nullable', 'array'],
+            'items.*.nama_item' => ['nullable', 'string'],
+            'items.*.id_item' => ['nullable', 'string', 'exists:items,id_item'],
+            'items.*.qty' => ['nullable', 'integer', 'min:1', 'required_with:items.*.id_item'],
+            'items.*.dosis' => ['nullable', 'string', 'max:50'],
+            'items.*.aturan_pakai' => ['nullable', 'string', 'max:150'],
+            'items.*.catatan_item' => ['nullable', 'string'],
+        ];
+    }
+}
