@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Kasir\KasirPosController;
 use App\Http\Controllers\Kasir\TransaksiPostingController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
@@ -21,6 +22,9 @@ Route::middleware(['auth', 'verified', 'role:admin'])->get('/admin', fn () => vi
 
 Route::middleware(['auth', 'verified', 'role:kasir'])->get('/kasir', fn () => view('dashboards.kasir'))
     ->name('kasir.dashboard');
+
+Route::middleware(['auth', 'verified', 'role:kasir'])->get('/kasir/pos', [KasirPosController::class, 'index'])
+    ->name('kasir.pos.index');
 
 Route::middleware(['auth', 'verified', 'role:kasir'])->post(
     '/kasir/transaksi/{id_transaksi}/finalize',
