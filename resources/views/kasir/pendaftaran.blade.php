@@ -1,0 +1,154 @@
+<x-app-layout>
+    <x-slot name="header">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-xl font-semibold text-slate-800">Pendaftaran Pasien</h2>
+            <div class="text-xs text-slate-500">Buat kunjungan draft untuk dokter</div>
+        </div>
+    </x-slot>
+
+    <div class="min-h-[calc(100vh-120px)] bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
+        <div class="mx-auto max-w-6xl space-y-6">
+            @if (session('success'))
+                <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                    {{ session('success') }}
+                </div>
+            @endif
+
+            @if ($errors->any())
+                <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                    Periksa kembali input yang bertanda merah.
+                </div>
+            @endif
+
+            <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <form method="POST" action="{{ route('kasir.pendaftaran.store') }}" class="grid gap-4 lg:grid-cols-2">
+                    @csrf
+                    <div class="lg:col-span-2">
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm font-semibold text-slate-700">Pasien</label>
+                            <a href="{{ route('kasir.pasien.create') }}" class="text-xs font-semibold text-teal-600 hover:text-teal-700">
+                                + Pasien Baru
+                            </a>
+                        </div>
+                        <select
+                            name="id_pasien"
+                            class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
+                        >
+                            <option value="">Pilih pasien</option>
+                            @foreach ($pasiens as $pasien)
+                                <option value="{{ $pasien->id_pasien }}" @selected(old('id_pasien') === $pasien->id_pasien)>
+                                    {{ $pasien->nama_pasien }} ({{ $pasien->no_rm ?? $pasien->id_pasien }})
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('id_pasien')
+                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
+                        @enderror
+                        @if ($pasiens->isEmpty())
+                            <p class="mt-2 text-xs text-amber-600">Belum ada pasien. Tambahkan pasien terlebih dahulu.</p>
+                        @endif
+                    </div>
+
+                    <div>
+                        <label class="text-sm font-semibold text-slate-700">Dokter</label>
+                        <select
+                            name="id_dokter"
+                            class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
+                        >
+                            <option value="">Pilih dokter</option>
+                            @foreach ($dokters as $dokter)
+                                <option value="{{ $dokter->id_dokter }}" @selected(old('id_dokter') === $dokter->id_dokter)>
+                                    {{ $dokter->user?->name ?? $dokter->id_dokter }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('id_dokter')
+                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label class="text-sm font-semibold text-slate-700">Tanggal Kunjungan</label>
+                        <input
+                            type="date"
+                            name="tgl_kunjungan"
+                            value="{{ old('tgl_kunjungan', $today) }}"
+                            class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
+                        />
+                        @error('tgl_kunjungan')
+                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div class="lg:col-span-2">
+                        <label class="text-sm font-semibold text-slate-700">Keluhan (opsional)</label>
+                        <textarea
+                            name="keluhan"
+                            rows="3"
+                            class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
+                        >{{ old('keluhan') }}</textarea>
+                        @error('keluhan')
+                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div class="lg:col-span-2 flex items-center justify-end">
+                        <button
+                            type="submit"
+                            class="inline-flex items-center rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"
+                            @if ($pasiens->isEmpty()) disabled @endif
+                        >
+                            Simpan Pendaftaran
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-800">Kunjungan hari ini (draft)</h3>
+                        <p class="text-xs text-slate-500">Daftar kunjungan draft hari ini untuk antrian dokter.</p>
+                    </div>
+                    <span class="text-xs text-slate-500">{{ $drafts->count() }} data</span>
+                </div>
+
+                <div class="mt-4 overflow-x-auto">
+                    <table class="min-w-full divide-y divide-slate-200 text-sm">
+                        <thead class="bg-slate-50">
+                            <tr>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">ID RME</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Pasien</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Dokter</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Tanggal</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 bg-white">
+                            @forelse ($drafts as $draft)
+                                <tr>
+                                    <td class="px-4 py-3 text-xs font-mono text-slate-600">{{ $draft->id_rme }}</td>
+                                    <td class="px-4 py-3 text-sm text-slate-700">
+                                        {{ $draft->pasien?->nama_pasien ?? '-' }}
+                                        ({{ $draft->pasien?->no_rm ?? $draft->id_pasien }})
+                                    </td>
+                                    <td class="px-4 py-3 text-sm text-slate-700">
+                                        {{ $draft->dokter?->user?->name ?? $draft->id_dokter }}
+                                    </td>
+                                    <td class="px-4 py-3 text-sm text-slate-700">{{ optional($draft->tgl_kunjungan)->format('d-m-Y') }}</td>
+                                    <td class="px-4 py-3 text-sm text-slate-700">{{ $draft->status_rme }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="5" class="px-4 py-8 text-center text-sm text-slate-500">
+                                        Belum ada draft hari ini.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</x-app-layout>
