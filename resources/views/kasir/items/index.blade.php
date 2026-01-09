@@ -1,0 +1,319 @@
+<x-app-layout>
+    <x-slot name="header">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <h2 class="text-xl font-semibold text-gray-900">Items</h2>
+            <a
+                href="{{ route('kasir.items.create') }}"
+                class="inline-flex items-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-800"
+            >
+                Tambah Item
+            </a>
+        </div>
+    </x-slot>
+
+    <div class="py-6">
+        <div class="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
+            @if (session('success'))
+                <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                    {{ session('success') }}
+                </div>
+            @endif
+
+            <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                <form method="GET" class="grid gap-4 lg:grid-cols-4">
+                    <div class="lg:col-span-2">
+                        <label class="text-sm font-semibold text-gray-700">Cari</label>
+                        <input
+                            type="text"
+                            name="q"
+                            value="{{ $search }}"
+                            placeholder="Cari nama item atau ID"
+                            class="mt-2 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 focus:border-gray-300 focus:outline-none"
+                        />
+                    </div>
+                    <div>
+                        <label class="text-sm font-semibold text-gray-700">Tipe Item</label>
+                        <select
+                            name="tipe_item"
+                            class="mt-2 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 focus:border-gray-300 focus:outline-none"
+                        >
+                            <option value="">Semua</option>
+                            <option value="obat" @selected($tipeItem === 'obat')>Obat</option>
+                            <option value="jasa" @selected($tipeItem === 'jasa')>Jasa</option>
+                            <option value="lainnya" @selected($tipeItem === 'lainnya')>Lainnya</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-sm font-semibold text-gray-700">Status</label>
+                        <select
+                            name="is_active"
+                            class="mt-2 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 focus:border-gray-300 focus:outline-none"
+                        >
+                            <option value="">Semua</option>
+                            <option value="1" @selected($isActive === '1')>Aktif</option>
+                            <option value="0" @selected($isActive === '0')>Nonaktif</option>
+                        </select>
+                    </div>
+                    <div class="lg:col-span-4 flex flex-wrap items-center gap-2">
+                        <button
+                            type="submit"
+                            class="inline-flex items-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-800"
+                        >
+                            Terapkan
+                        </button>
+                        <a
+                            href="{{ route('kasir.items.index') }}"
+                            class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                        >
+                            Reset
+                        </a>
+                    </div>
+                </form>
+            </div>
+
+            <div class="sticky top-4 rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 shadow-sm transition-all duration-200 opacity-0 translate-y-1 pointer-events-none" data-bulk-bar>
+                <div class="flex flex-wrap items-center gap-3">
+                    <span class="text-sm font-semibold text-gray-700" data-bulk-count>0 terpilih</span>
+                    <form method="POST" action="{{ route('kasir.items.bulk-delete') }}" data-bulk-delete-form>
+                        @csrf
+                        <button
+                            type="submit"
+                            class="inline-flex items-center rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                        >
+                            Hapus
+                        </button>
+                    </form>
+                    <form method="POST" action="{{ route('kasir.items.bulk-toggle') }}" data-bulk-toggle-form>
+                        @csrf
+                        <input type="hidden" name="action" value="deactivate" />
+                        <button
+                            type="submit"
+                            class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                        >
+                            Nonaktifkan
+                        </button>
+                    </form>
+                    <form method="POST" action="{{ route('kasir.items.bulk-toggle') }}" data-bulk-toggle-form>
+                        @csrf
+                        <input type="hidden" name="action" value="activate" />
+                        <button
+                            type="submit"
+                            class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                        >
+                            Aktifkan
+                        </button>
+                    </form>
+                    <button
+                        type="button"
+                        class="text-sm font-semibold text-gray-500 hover:text-gray-700"
+                        data-bulk-clear
+                    >
+                        Batal
+                    </button>
+                </div>
+            </div>
+
+            <div class="rounded-2xl border border-gray-200 bg-white shadow-sm">
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200 text-sm">
+                        <thead class="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                            <tr>
+                                <th class="px-4 py-3">
+                                    <input
+                                        type="checkbox"
+                                        class="h-4 w-4 rounded border-gray-300 text-indigo-600"
+                                        data-select-all
+                                    />
+                                </th>
+                                <th class="px-4 py-3">ID</th>
+                                <th class="px-4 py-3">Nama Item</th>
+                                <th class="px-4 py-3">Tipe</th>
+                                <th class="px-4 py-3">Satuan</th>
+                                <th class="px-4 py-3">Harga</th>
+                                <th class="px-4 py-3">Akun Pendapatan</th>
+                                <th class="px-4 py-3">Status</th>
+                                <th class="px-4 py-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200">
+                            @forelse ($items as $item)
+                                <tr class="text-gray-700">
+                                    <td class="px-4 py-3">
+                                        <input
+                                            type="checkbox"
+                                            class="h-4 w-4 rounded border-gray-300 text-indigo-600"
+                                            data-select-item
+                                            value="{{ $item->id_item }}"
+                                        />
+                                    </td>
+                                    <td class="px-4 py-3 font-mono text-xs text-gray-500">{{ $item->id_item }}</td>
+                                    <td class="px-4 py-3 font-semibold text-gray-900">{{ $item->nama_item }}</td>
+                                    <td class="px-4 py-3 capitalize">{{ $item->tipe_item }}</td>
+                                    <td class="px-4 py-3">{{ $item->satuan ?? '-' }}</td>
+                                    <td class="px-4 py-3">Rp {{ number_format($item->harga_default, 0, ',', '.') }}</td>
+                                    <td class="px-4 py-3">
+                                        {{ $item->akunPendapatan?->kode_akun ?? '-' }}
+                                        {{ $item->akunPendapatan?->nama_akun ? ' - ' . $item->akunPendapatan->nama_akun : '' }}
+                                    </td>
+                                    <td class="px-4 py-3">
+                                        <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $item->is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-200 text-gray-600' }}">
+                                            {{ $item->is_active ? 'Aktif' : 'Nonaktif' }}
+                                        </span>
+                                    </td>
+                                    <td class="px-4 py-3">
+                                        <div class="flex items-center justify-end gap-2">
+                                            <a
+                                                href="{{ route('kasir.items.edit', $item) }}"
+                                                class="rounded-lg border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                            >
+                                                Edit
+                                            </a>
+                                            <form method="POST" action="{{ route('kasir.items.destroy', $item) }}">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button
+                                                    type="submit"
+                                                    class="rounded-lg border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                                >
+                                                    Hapus
+                                                </button>
+                                            </form>
+                                            <form method="POST" action="{{ route('kasir.items.toggle', $item) }}">
+                                                @csrf
+                                                <button
+                                                    type="submit"
+                                                    class="rounded-lg border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                                >
+                                                    {{ $item->is_active ? 'Nonaktifkan' : 'Aktifkan' }}
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="9" class="px-4 py-6 text-center text-sm text-gray-500">
+                                        Belum ada item.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+                <div class="border-t border-gray-200 px-4 py-3">
+                    {{ $items->links() }}
+                </div>
+            </div>
+        </div>
+    </div>
+</x-app-layout>
+
+<script>
+    (function () {
+        const selectAll = document.querySelector('[data-select-all]');
+        const itemCheckboxes = document.querySelectorAll('[data-select-item]');
+        const bulkBar = document.querySelector('[data-bulk-bar]');
+        const bulkCount = document.querySelector('[data-bulk-count]');
+        const bulkClear = document.querySelector('[data-bulk-clear]');
+        const bulkDeleteForm = document.querySelector('[data-bulk-delete-form]');
+        const bulkToggleForms = document.querySelectorAll('[data-bulk-toggle-form]');
+
+        const getSelectedIds = () => Array.from(itemCheckboxes)
+            .filter((el) => el.checked)
+            .map((el) => el.value);
+
+        const clearSelection = () => {
+            itemCheckboxes.forEach((el) => {
+                el.checked = false;
+            });
+            if (selectAll) {
+                selectAll.checked = false;
+                selectAll.indeterminate = false;
+            }
+            updateBulkState();
+        };
+
+        const fillFormItems = (form, ids) => {
+            form.querySelectorAll('input[name="items[]"]').forEach((input) => input.remove());
+            ids.forEach((id) => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'items[]';
+                input.value = id;
+                form.appendChild(input);
+            });
+        };
+
+        const updateBulkState = () => {
+            const ids = getSelectedIds();
+            if (bulkCount) {
+                bulkCount.textContent = `${ids.length} terpilih`;
+            }
+            if (bulkBar) {
+                if (ids.length > 0) {
+                    bulkBar.classList.remove('opacity-0', 'translate-y-1', 'pointer-events-none');
+                    bulkBar.classList.add('opacity-100', 'translate-y-0', 'pointer-events-auto');
+                } else {
+                    bulkBar.classList.add('opacity-0', 'translate-y-1', 'pointer-events-none');
+                    bulkBar.classList.remove('opacity-100', 'translate-y-0', 'pointer-events-auto');
+                }
+            }
+            if (selectAll) {
+                selectAll.checked = ids.length > 0 && ids.length === itemCheckboxes.length;
+                selectAll.indeterminate = ids.length > 0 && ids.length < itemCheckboxes.length;
+            }
+        };
+
+        if (selectAll) {
+            selectAll.addEventListener('change', () => {
+                itemCheckboxes.forEach((el) => {
+                    el.checked = selectAll.checked;
+                });
+                updateBulkState();
+            });
+        }
+
+        itemCheckboxes.forEach((el) => {
+            el.addEventListener('change', updateBulkState);
+        });
+
+        if (bulkClear) {
+            bulkClear.addEventListener('click', clearSelection);
+        }
+
+        if (bulkDeleteForm) {
+            bulkDeleteForm.addEventListener('submit', (event) => {
+                const ids = getSelectedIds();
+                if (ids.length === 0) {
+                    event.preventDefault();
+                    return;
+                }
+                if (!confirm(`Hapus ${ids.length} item terpilih?`)) {
+                    event.preventDefault();
+                    return;
+                }
+                fillFormItems(bulkDeleteForm, ids);
+            });
+        }
+
+        bulkToggleForms.forEach((form) => {
+            form.addEventListener('submit', (event) => {
+                const ids = getSelectedIds();
+                if (ids.length === 0) {
+                    event.preventDefault();
+                    return;
+                }
+                fillFormItems(form, ids);
+            });
+        });
+
+        const filterForm = document.querySelector('form[method="GET"]');
+        if (filterForm) {
+            filterForm.addEventListener('submit', () => {
+                clearSelection();
+            });
+        }
+
+        updateBulkState();
+    })();
+</script>
