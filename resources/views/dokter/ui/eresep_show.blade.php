@@ -47,7 +47,7 @@
                 ← Kembali ke RME
             </a>
         @else
-            <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.antrian') }}">
+            <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.antrian.index') }}">
                 ← Kembali ke Antrian
             </a>
         @endif
