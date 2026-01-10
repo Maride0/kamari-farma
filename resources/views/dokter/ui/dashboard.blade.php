@@ -9,7 +9,7 @@
         <div class="flex items-center gap-3">
             <a
                 class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-                href="{{ route('dokter.ui.antrian') }}"
+                href="{{ route('dokter.ui.antrian.index') }}"
             >
                 Lihat Antrian
             </a>
@@ -46,7 +46,7 @@
                     <p class="text-sm font-semibold text-slate-900">Today's Queue</p>
                     <p class="text-xs text-slate-500">Maksimal 8 pasien teratas</p>
                 </div>
-                <a class="text-xs font-semibold text-blue-600 hover:text-blue-700" href="{{ route('dokter.ui.antrian') }}">
+                <a class="text-xs font-semibold text-blue-600 hover:text-blue-700" href="{{ route('dokter.ui.antrian.index') }}">
                     Lihat semua
                 </a>
             </div>
@@ -132,7 +132,7 @@
                     </a>
                     <a
                         class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-                        href="{{ route('dokter.ui.antrian') }}"
+                        href="{{ route('dokter.ui.antrian.index') }}"
                     >
                         View Full Queue
                     </a>

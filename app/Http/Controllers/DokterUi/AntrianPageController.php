@@ -5,27 +5,52 @@ namespace App\Http\Controllers\DokterUi;
 use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\Rme;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class AntrianPageController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
             abort(403, 'Dokter tidak ditemukan.');
         }
 
-        $today = now()->toDateString();
+        $pendingStatuses = ['draft', 'claimed'];
 
-        $rmes = Rme::with('pasien')
-            ->where('status_rme', 'draft')
-            ->whereDate('tgl_kunjungan', $today)
+        $query = Rme::with('pasien')
+            ->whereIn('status_rme', $pendingStatuses);
+
+        $dateFrom = $request->query('date_from');
+        $dateTo = $request->query('date_to');
+
+        if ($dateFrom) {
+            $query->whereDate('tgl_kunjungan', '>=', $dateFrom);
+        }
+
+        if ($dateTo) {
+            $query->whereDate('tgl_kunjungan', '<=', $dateTo);
+        }
+
+        $rmes = $query
+            ->orderByDesc('tgl_kunjungan')
             ->orderBy('created_at')
             ->get();
 
+        $today = now()->toDateString();
+        $overdueQuery = Rme::whereIn('status_rme', $pendingStatuses)
+            ->whereDate('tgl_kunjungan', '<', $today);
+
+        $overdueCount = (clone $overdueQuery)->count();
+        $oldestOverdueDate = (clone $overdueQuery)->min('tgl_kunjungan');
+
         return view('dokter.ui.antrian', [
             'rmes' => $rmes,
+            'dateFrom' => $dateFrom,
+            'dateTo' => $dateTo,
+            'overdueCount' => $overdueCount,
+            'oldestOverdueDate' => $oldestOverdueDate,
         ]);
     }
 

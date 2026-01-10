@@ -2,7 +2,7 @@
 
 @section('content')
     <div class="mb-6">
-        <h1 class="text-2xl font-bold text-slate-900">Antrian Hari Ini</h1>
+        <h1 class="text-2xl font-bold text-slate-900">Antrian</h1>
         <p class="mt-1 text-sm text-slate-600">
             Daftar pasien yang menunggu pemeriksaan. Ambil dan periksa pasien untuk melanjutkan proses klinis.
         </p>
@@ -14,10 +14,57 @@
         </a>
     </div>
 
+    @if ($overdueCount > 0)
+        @php
+            $oldestDate = $oldestOverdueDate
+                ? \Illuminate\Support\Carbon::parse($oldestOverdueDate)->format('d/m/Y')
+                : null;
+        @endphp
+        <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <span class="font-semibold">⚠️ Overdue:</span>
+            {{ $overdueCount }} antrian tertunda
+            @if ($oldestDate)
+                sejak {{ $oldestDate }}.
+            @endif
+        </div>
+    @endif
+
+    <form class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm" method="GET" action="{{ route('dokter.ui.antrian.index') }}">
+        <div>
+            <label class="block text-xs font-semibold uppercase tracking-wide text-slate-500" for="date_from">Tanggal Mulai</label>
+            <input
+                class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                id="date_from"
+                name="date_from"
+                type="date"
+                value="{{ $dateFrom }}"
+            />
+        </div>
+        <div>
+            <label class="block text-xs font-semibold uppercase tracking-wide text-slate-500" for="date_to">Tanggal Akhir</label>
+            <input
+                class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                id="date_to"
+                name="date_to"
+                type="date"
+                value="{{ $dateTo }}"
+            />
+        </div>
+        <div class="flex items-center gap-2">
+            <button class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700" type="submit">
+                Terapkan
+            </button>
+            <a class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50" href="{{ route('dokter.ui.antrian.index') }}">
+                Reset
+            </a>
+        </div>
+    </form>
+
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <table class="min-w-full divide-y divide-slate-200">
             <thead class="bg-slate-50">
                 <tr>
+                    <th class="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Tanggal</th>
                     <th class="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Pasien</th>
                     <th class="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Telepon</th>
                     <th class="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Waktu Daftar</th>
@@ -31,11 +78,19 @@
                         $pasien = $rme->pasien;
                         $displayName = $pasien?->nama_pasien ?? $pasien?->id_pasien ?? '-';
                         $phone = $pasien?->phone ?? '-';
-                        $claimed = $rme->id_dokter !== null;
                         $status = $rme->status_rme ?? 'draft';
                         $isFinal = $status === 'final';
+                        $isScheduled = ! $isFinal && $rme->id_dokter !== null && $status === 'draft';
+                        $visitDate = $rme->tgl_kunjungan
+                            ? \Illuminate\Support\Carbon::parse($rme->tgl_kunjungan)
+                            : null;
+                        $today = now()->toDateString();
+                        $isOverdue = ! $isFinal && $visitDate && $visitDate->toDateString() < $today;
                     @endphp
                     <tr class="hover:bg-slate-50 transition-colors">
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">
+                            {{ $visitDate?->format('d/m/Y') ?? '-' }}
+                        </td>
                         <td class="px-6 py-4 whitespace-nowrap">
                             <div class="font-semibold text-slate-900">{{ $displayName }}</div>
                             @if ($pasien?->no_rm)
@@ -44,24 +99,25 @@
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">{{ $phone }}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">
-                            {{ $rme->created_at?->format('H:i') ?? '-' }}
+                            {{ $rme->created_at?->timezone('Asia/Jakarta')->format('H:i') ?? '-' }}
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap">
                             @if ($isFinal)
                                 <span class="inline-flex items-center rounded-full bg-green-100 px-3 py-1.5 text-xs font-semibold text-green-800">
-                                    FINAL
+                                    Selesai
                                 </span>
-                                <div class="mt-1.5 text-xs text-slate-500">Selesai</div>
-                            @elseif ($claimed)
+                            @elseif ($isOverdue)
+                                <span class="inline-flex items-center rounded-full bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-800">
+                                    Overdue
+                                </span>
+                            @elseif ($isScheduled)
                                 <span class="inline-flex items-center rounded-full bg-blue-100 px-3 py-1.5 text-xs font-semibold text-blue-800">
-                                    CLAIMED
+                                    Terjadwal
                                 </span>
-                                <div class="mt-1.5 text-xs text-slate-500">Sedang diperiksa</div>
                             @else
-                                <span class="inline-flex items-center rounded-full bg-yellow-100 px-3 py-1.5 text-xs font-semibold text-yellow-800">
-                                    DRAFT
+                                <span class="inline-flex items-center rounded-full bg-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700">
+                                    Menunggu Dokter
                                 </span>
-                                <div class="mt-1.5 text-xs text-slate-500">Belum diambil dokter</div>
                             @endif
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-right">
@@ -76,16 +132,15 @@
                                     href="{{ route('dokter.ui.rme.show', $rme) }}"
                                     title="Ambil &amp; Periksa Pasien"
                                 >
-                                    <span aria-hidden="true" class="text-base">🩺</span>
-                                    Ambil &amp; Periksa
+                                    Periksa
                                 </a>
                             @endif
                         </td>
                     </tr>
                 @empty
                     <tr>
-                        <td class="px-6 py-12 text-center text-slate-500" colspan="5">
-                            <div class="text-sm">Belum ada pasien hari ini.</div>
+                        <td class="px-6 py-12 text-center text-slate-500" colspan="6">
+                            <div class="text-sm">Belum ada pasien di antrian.</div>
                         </td>
                     </tr>
                 @endforelse
