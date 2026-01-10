@@ -4,7 +4,7 @@
     <div class="mb-6">
         <h1 class="text-2xl font-bold text-slate-900">Antrian</h1>
         <p class="mt-1 text-sm text-slate-600">
-            Daftar pasien yang menunggu pemeriksaan. Ambil dan periksa pasien untuk melanjutkan proses klinis.
+            Daftar pasien yang menunggu pemeriksaan. Periksa pasien untuk melanjutkan proses klinis.
         </p>
     </div>
 
@@ -130,7 +130,7 @@
                                 <a
                                     class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-lg ring-2 ring-blue-600/20 transition-all hover:bg-blue-700 hover:shadow-xl hover:ring-blue-600/30 active:scale-[0.97]"
                                     href="{{ route('dokter.ui.rme.show', $rme) }}"
-                                    title="Ambil &amp; Periksa Pasien"
+                                    title="Periksa Pasien"
                                 >
                                     Periksa
                                 </a>

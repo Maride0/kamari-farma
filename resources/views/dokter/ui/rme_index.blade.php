@@ -8,7 +8,7 @@
         </div>
         <a
             class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
-            href="{{ route('dokter.ui.antrian') }}"
+            href="{{ route('dokter.ui.antrian.index') }}"
         >
             + Rekam medis
         </a>

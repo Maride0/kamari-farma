@@ -38,7 +38,7 @@
                             <a class="{{ $navItem(request()->routeIs('dokter.ui.dashboard')) }}" href="{{ route('dokter.ui.dashboard') }}">
                                 Dashboard
                             </a>
-                            <a class="{{ $navItem(request()->routeIs('dokter.ui.antrian')) }}" href="{{ route('dokter.ui.antrian') }}">
+                            <a class="{{ $navItem(request()->routeIs('dokter.ui.antrian.index')) }}" href="{{ route('dokter.ui.antrian.index') }}">
                                 Antrian
                             </a>
                         </nav>
