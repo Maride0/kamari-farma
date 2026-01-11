@@ -132,14 +132,21 @@
                                 <tr class="hover:bg-slate-50 transition-colors">
                                     <td class="px-6 py-4">
                                         <div class="space-y-2">
-                                            <input
-                                                type="text"
-                                                name="items[{{ $index }}][id_item]"
-                                                value="{{ old("items.$index.id_item", $item->id_item) }}"
-                                                placeholder="ID Item"
-                                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                            />
-                                            <div class="text-xs font-medium text-slate-700">
+                                            <div class="relative">
+                                                <input
+                                                    type="text"
+                                                    name="items[{{ $index }}][id_item]"
+                                                    value="{{ old("items.$index.id_item", $item->id_item) }}"
+                                                    placeholder="Cari nama obat atau ID item"
+                                                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                                    data-item-search
+                                                />
+                                                <div
+                                                    class="absolute z-10 mt-1 hidden w-full rounded-lg border border-slate-200 bg-white shadow-lg"
+                                                    data-item-results
+                                                ></div>
+                                            </div>
+                                            <div class="text-xs font-medium text-slate-700" data-item-label>
                                                 {{ $item->nama_item_snapshot ?? $item->item?->nama_item ?? 'Masukkan ID item' }}
                                             </div>
                                         </div>
@@ -297,13 +304,20 @@
             <tr class="hover:bg-slate-50 transition-colors">
                 <td class="px-6 py-4">
                     <div class="space-y-2">
-                        <input
-                            type="text"
-                            name="__NAME__[id_item]"
-                            placeholder="ID Item"
-                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                        />
-                        <div class="text-xs font-medium text-slate-500">Masukkan ID item</div>
+                        <div class="relative">
+                            <input
+                                type="text"
+                                name="__NAME__[id_item]"
+                                placeholder="Cari nama obat atau ID item"
+                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                data-item-search
+                            />
+                            <div
+                                class="absolute z-10 mt-1 hidden w-full rounded-lg border border-slate-200 bg-white shadow-lg"
+                                data-item-results
+                            ></div>
+                        </div>
+                        <div class="text-xs font-medium text-slate-500" data-item-label>Masukkan ID item</div>
                     </div>
                     <!-- Hidden fields for dosis and aturan_pakai (kept for backend compatibility) -->
                     <input type="hidden" name="__NAME__[dosis]" value="" />
@@ -345,6 +359,7 @@
                 const addButton = document.getElementById('add-row');
                 const template = document.getElementById('row-template');
                 let index = body ? body.querySelectorAll('input[name*="[id_item]"]').length : 0;
+                const searchUrl = "{{ route('dokter.ui.items.search') }}";
 
                 const attachRemoveHandler = (row) => {
                     const button = row.querySelector('.remove-row');
@@ -353,8 +368,97 @@
                     }
                 };
 
+                const attachItemSearch = (row) => {
+                    const input = row.querySelector('[data-item-search]');
+                    const results = row.querySelector('[data-item-results]');
+                    const label = row.querySelector('[data-item-label]');
+
+                    if (!input || !results || input.dataset.bound === '1') {
+                        return;
+                    }
+
+                    input.dataset.bound = '1';
+                    let timer = null;
+
+                    const hideResults = () => results.classList.add('hidden');
+                    const showResults = () => results.classList.remove('hidden');
+
+                    const renderResults = (items) => {
+                        results.innerHTML = '';
+                        if (!items.length) {
+                            const empty = document.createElement('div');
+                            empty.className = 'px-3 py-2 text-xs text-slate-500';
+                            empty.textContent = 'Tidak ada hasil';
+                            results.appendChild(empty);
+                            return;
+                        }
+
+                        items.forEach((item) => {
+                            const button = document.createElement('button');
+                            button.type = 'button';
+                            button.className = 'block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50';
+                            button.dataset.id = item.id_item;
+                            button.dataset.name = item.nama_item;
+                            button.textContent = `${item.nama_item} (${item.id_item})`;
+                            results.appendChild(button);
+                        });
+                    };
+
+                    const fetchResults = (query) => {
+                        fetch(`${searchUrl}?q=${encodeURIComponent(query)}`)
+                            .then((response) => (response.ok ? response.json() : []))
+                            .then((payload) => {
+                                const items = Array.isArray(payload) ? payload : payload.data || [];
+                                renderResults(items);
+                                showResults();
+                            })
+                            .catch(() => {
+                                renderResults([]);
+                                showResults();
+                            });
+                    };
+
+                    input.addEventListener('input', () => {
+                        const query = input.value.trim();
+                        if (!query) {
+                            results.innerHTML = '';
+                            hideResults();
+                            return;
+                        }
+                        if (timer) {
+                            clearTimeout(timer);
+                        }
+                        timer = setTimeout(() => fetchResults(query), 250);
+                    });
+
+                    input.addEventListener('focus', () => {
+                        if (results.innerHTML.trim()) {
+                            showResults();
+                        }
+                    });
+
+                    input.addEventListener('blur', () => {
+                        setTimeout(hideResults, 150);
+                    });
+
+                    results.addEventListener('click', (event) => {
+                        const target = event.target.closest('button');
+                        if (!target) {
+                            return;
+                        }
+                        input.value = target.dataset.id || '';
+                        if (label) {
+                            label.textContent = target.dataset.name || 'Masukkan ID item';
+                        }
+                        hideResults();
+                    });
+                };
+
                 if (body) {
-                    body.querySelectorAll('tr').forEach((row) => attachRemoveHandler(row));
+                    body.querySelectorAll('tr').forEach((row) => {
+                        attachRemoveHandler(row);
+                        attachItemSearch(row);
+                    });
                 }
 
                 if (addButton && body && template) {
@@ -370,6 +474,7 @@
                         index += 1;
                         body.appendChild(row);
                         attachRemoveHandler(row);
+                        attachItemSearch(row);
                     });
                 }
 
