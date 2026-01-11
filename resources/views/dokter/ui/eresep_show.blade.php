@@ -4,7 +4,7 @@
     @php
         $status = $eresep->status_eresep ?? 'draft';
         $items = $eresep->items ?? collect();
-        $pasien = $eresep->rme?->pasien;
+        $pasien = $eresep->pasien ?? $eresep->rme?->pasien;
         $displayName = $pasien?->nama_pasien ?? $pasien?->id_pasien ?? '-';
         $isFinal = $status === 'final';
     @endphp
@@ -47,8 +47,8 @@
                 ← Kembali ke RME
             </a>
         @else
-            <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.antrian.index') }}">
-                ← Kembali ke Antrian
+            <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.eresep.index') }}">
+                ← Kembali ke e-Resep
             </a>
         @endif
     </div>
@@ -106,7 +106,7 @@
                 <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
                     <div>
                         <h2 class="text-sm font-semibold text-slate-900">Daftar Obat</h2>
-                        <p class="mt-1 text-xs text-slate-500">Masukkan ID item yang valid. Baris kosong akan diabaikan.</p>
+                        <p class="mt-1 text-xs text-slate-500">Cari obat berdasarkan nama. Baris kosong akan diabaikan.</p>
                     </div>
                     <button
                         type="button"
@@ -123,6 +123,8 @@
                             <tr>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Obat</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Jumlah</th>
+                                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Dosis</th>
+                                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Aturan Pakai</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Catatan</th>
                                 <th class="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-700">Aksi</th>
                             </tr>
@@ -135,27 +137,32 @@
                                             <div class="relative">
                                                 <input
                                                     type="text"
+                                                    name="items[{{ $index }}][nama_item]"
+                                                    value="{{ old("items.$index.nama_item", $item->nama_item_snapshot ?? $item->item?->nama_item) }}"
+                                                    placeholder="Cari nama obat"
+                                                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                                    data-item-input
+                                                />
+                                                <input
+                                                    type="hidden"
                                                     name="items[{{ $index }}][id_item]"
                                                     value="{{ old("items.$index.id_item", $item->id_item) }}"
-                                                    placeholder="Cari nama obat atau ID item"
-                                                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                                    data-item-search
+                                                    data-item-id
                                                 />
                                                 <div
-                                                    class="absolute z-10 mt-1 hidden w-full rounded-lg border border-slate-200 bg-white shadow-lg"
-                                                    data-item-results
+                                                    class="item-results absolute z-10 mt-1 hidden w-full rounded-lg border border-slate-200 bg-white shadow-lg"
                                                 ></div>
                                             </div>
-                                            <div class="text-xs font-medium text-slate-700" data-item-label>
-                                                {{ $item->nama_item_snapshot ?? $item->item?->nama_item ?? 'Masukkan ID item' }}
-                                            </div>
+                                            <input
+                                                type="text"
+                                                value="{{ $item->id_item }}"
+                                                class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500"
+                                                readonly
+                                            />
                                         </div>
                                         @error("items.$index.id_item")
                                             <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
                                         @enderror
-                                        <!-- Hidden fields for dosis and aturan_pakai (kept for backend compatibility) -->
-                                        <input type="hidden" name="items[{{ $index }}][dosis]" value="{{ old("items.$index.dosis", $item->dosis ?? '') }}" />
-                                        <input type="hidden" name="items[{{ $index }}][aturan_pakai]" value="{{ old("items.$index.aturan_pakai", $item->aturan_pakai ?? '') }}" />
                                     </td>
                                     <td class="px-6 py-4">
                                         <input
@@ -173,10 +180,34 @@
                                     <td class="px-6 py-4">
                                         <input
                                             type="text"
+                                            name="items[{{ $index }}][dosis]"
+                                            value="{{ old("items.$index.dosis", $item->dosis) }}"
+                                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                            placeholder="Dosis"
+                                        />
+                                        @error("items.$index.dosis")
+                                            <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
+                                        @enderror
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        <input
+                                            type="text"
+                                            name="items[{{ $index }}][aturan_pakai]"
+                                            value="{{ old("items.$index.aturan_pakai", $item->aturan_pakai) }}"
+                                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                            placeholder="Aturan pakai"
+                                        />
+                                        @error("items.$index.aturan_pakai")
+                                            <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
+                                        @enderror
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        <input
+                                            type="text"
                                             name="items[{{ $index }}][catatan_item]"
                                             value="{{ old("items.$index.catatan_item", $item->catatan_item) }}"
                                             class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                            placeholder="Dosis, aturan pakai, dll."
+                                            placeholder="Catatan"
                                         />
                                         @error("items.$index.catatan_item")
                                             <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
@@ -193,7 +224,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td class="px-6 py-8 text-center text-slate-500" colspan="4">
+                                    <td class="px-6 py-8 text-center text-slate-500" colspan="6">
                                         <div class="text-sm">Belum ada obat. Klik "Tambah Obat" untuk menambahkan.</div>
                                     </td>
                                 </tr>
@@ -250,6 +281,8 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Obat</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Jumlah</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Dosis</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Aturan Pakai</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Catatan</th>
                         </tr>
                     </thead>
@@ -261,27 +294,13 @@
                                     <div class="mt-1 text-xs text-slate-500">ID: {{ $item->id_item }}</div>
                                 </td>
                                 <td class="px-6 py-4 text-slate-700">{{ $item->qty }}</td>
-                                <td class="px-6 py-4 text-slate-700">
-                                    @if ($item->dosis || $item->aturan_pakai || $item->catatan_item)
-                                        <div class="space-y-1 text-sm">
-                                            @if ($item->dosis)
-                                                <div><span class="font-medium">Dosis:</span> {{ $item->dosis }}</div>
-                                            @endif
-                                            @if ($item->aturan_pakai)
-                                                <div><span class="font-medium">Aturan:</span> {{ $item->aturan_pakai }}</div>
-                                            @endif
-                                            @if ($item->catatan_item)
-                                                <div><span class="font-medium">Catatan:</span> {{ $item->catatan_item }}</div>
-                                            @endif
-                                        </div>
-                                    @else
-                                        <span class="text-slate-400">-</span>
-                                    @endif
-                                </td>
+                                <td class="px-6 py-4 text-slate-700">{{ $item->dosis ?? '-' }}</td>
+                                <td class="px-6 py-4 text-slate-700">{{ $item->aturan_pakai ?? '-' }}</td>
+                                <td class="px-6 py-4 text-slate-700">{{ $item->catatan_item ?? '-' }}</td>
                             </tr>
                         @empty
                             <tr>
-                                <td class="px-6 py-8 text-center text-slate-500" colspan="3">
+                                <td class="px-6 py-8 text-center text-slate-500" colspan="5">
                                     <div class="text-sm">Tidak ada obat dalam resep ini.</div>
                                 </td>
                             </tr>
@@ -307,21 +326,23 @@
                         <div class="relative">
                             <input
                                 type="text"
-                                name="__NAME__[id_item]"
-                                placeholder="Cari nama obat atau ID item"
+                                name="__NAME__[nama_item]"
+                                placeholder="Cari nama obat"
                                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                data-item-search
+                                data-item-input
                             />
+                            <input type="hidden" name="__NAME__[id_item]" value="" data-item-id />
                             <div
-                                class="absolute z-10 mt-1 hidden w-full rounded-lg border border-slate-200 bg-white shadow-lg"
-                                data-item-results
+                                class="item-results absolute z-10 mt-1 hidden w-full rounded-lg border border-slate-200 bg-white shadow-lg"
                             ></div>
                         </div>
-                        <div class="text-xs font-medium text-slate-500" data-item-label>Masukkan ID item</div>
+                        <input
+                            type="text"
+                            placeholder="ID Item"
+                            class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500"
+                            readonly
+                        />
                     </div>
-                    <!-- Hidden fields for dosis and aturan_pakai (kept for backend compatibility) -->
-                    <input type="hidden" name="__NAME__[dosis]" value="" />
-                    <input type="hidden" name="__NAME__[aturan_pakai]" value="" />
                 </td>
                 <td class="px-6 py-4">
                     <input
@@ -336,8 +357,24 @@
                 <td class="px-6 py-4">
                     <input
                         type="text"
+                        name="__NAME__[dosis]"
+                        placeholder="Dosis"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    />
+                </td>
+                <td class="px-6 py-4">
+                    <input
+                        type="text"
+                        name="__NAME__[aturan_pakai]"
+                        placeholder="Aturan pakai"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    />
+                </td>
+                <td class="px-6 py-4">
+                    <input
+                        type="text"
                         name="__NAME__[catatan_item]"
-                        placeholder="Dosis, aturan pakai, dll."
+                        placeholder="Catatan"
                         class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                     />
                 </td>
@@ -358,30 +395,20 @@
                 const body = document.getElementById('items-body');
                 const addButton = document.getElementById('add-row');
                 const template = document.getElementById('row-template');
-                let index = body ? body.querySelectorAll('input[name*="[id_item]"]').length : 0;
                 const searchUrl = "{{ route('dokter.ui.items.search') }}";
+                let index = body ? body.querySelectorAll('input[name*="[id_item]"]').length : 0;
 
-                const attachRemoveHandler = (row) => {
-                    const button = row.querySelector('.remove-row');
-                    if (button) {
-                        button.addEventListener('click', () => row.remove());
-                    }
-                };
+                const attachSearch = (row) => {
+                    const input = row.querySelector('[data-item-input]');
+                    const hidden = row.querySelector('[data-item-id]');
+                    const results = row.querySelector('.item-results');
+                    const idDisplay = row.querySelector('input[readonly]');
 
-                const attachItemSearch = (row) => {
-                    const input = row.querySelector('[data-item-search]');
-                    const results = row.querySelector('[data-item-results]');
-                    const label = row.querySelector('[data-item-label]');
-
-                    if (!input || !results || input.dataset.bound === '1') {
+                    if (!input || !hidden || !results) {
                         return;
                     }
 
-                    input.dataset.bound = '1';
                     let timer = null;
-
-                    const hideResults = () => results.classList.add('hidden');
-                    const showResults = () => results.classList.remove('hidden');
 
                     const renderResults = (items) => {
                         results.innerHTML = '';
@@ -397,11 +424,19 @@
                             const button = document.createElement('button');
                             button.type = 'button';
                             button.className = 'block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50';
+                            button.textContent = item.nama_item;
                             button.dataset.id = item.id_item;
-                            button.dataset.name = item.nama_item;
-                            button.textContent = `${item.nama_item} (${item.id_item})`;
+                            button.dataset.label = item.nama_item;
                             results.appendChild(button);
                         });
+                    };
+
+                    const hideResults = () => {
+                        results.classList.add('hidden');
+                    };
+
+                    const showResults = () => {
+                        results.classList.remove('hidden');
                     };
 
                     const fetchResults = (query) => {
@@ -419,6 +454,10 @@
                     };
 
                     input.addEventListener('input', () => {
+                        hidden.value = '';
+                        if (idDisplay) {
+                            idDisplay.value = '';
+                        }
                         const query = input.value.trim();
                         if (!query) {
                             results.innerHTML = '';
@@ -446,18 +485,26 @@
                         if (!target) {
                             return;
                         }
-                        input.value = target.dataset.id || '';
-                        if (label) {
-                            label.textContent = target.dataset.name || 'Masukkan ID item';
+                        input.value = target.dataset.label || target.textContent.trim();
+                        hidden.value = target.dataset.id || '';
+                        if (idDisplay) {
+                            idDisplay.value = target.dataset.id || '';
                         }
                         hideResults();
                     });
                 };
 
+                const attachRemoveHandler = (row) => {
+                    const button = row.querySelector('.remove-row');
+                    if (button) {
+                        button.addEventListener('click', () => row.remove());
+                    }
+                };
+
                 if (body) {
                     body.querySelectorAll('tr').forEach((row) => {
                         attachRemoveHandler(row);
-                        attachItemSearch(row);
+                        attachSearch(row);
                     });
                 }
 
@@ -474,7 +521,7 @@
                         index += 1;
                         body.appendChild(row);
                         attachRemoveHandler(row);
-                        attachItemSearch(row);
+                        attachSearch(row);
                     });
                 }
 

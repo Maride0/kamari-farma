@@ -8,7 +8,7 @@
     <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
             <h1 class="text-2xl font-bold text-slate-900">Buat e-Resep</h1>
-            <p class="mt-1 text-sm text-slate-600">e-Resep internal harus terkait RME aktif.</p>
+            <p class="mt-1 text-sm text-slate-600">e-Resep internal dapat dibuat tanpa RME.</p>
         </div>
         <a
             class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
@@ -20,7 +20,7 @@
 
     <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 class="text-sm font-semibold text-slate-900">Pilih pasien</h2>
-        <p class="mt-1 text-xs text-slate-500">Cari pasien lalu tampilkan RME aktif.</p>
+        <p class="mt-1 text-xs text-slate-500">Cari pasien untuk membuat e-Resep internal.</p>
 
         <form method="GET" action="{{ route('dokter.ui.eresep.create') }}" class="mt-4 flex flex-wrap gap-3">
             <div class="relative w-full max-w-lg">
@@ -41,7 +41,7 @@
             </div>
             <button
                 type="submit"
-                class="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+                class="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
             >
                 Tampilkan RME
             </button>
@@ -60,11 +60,21 @@
                     <p class="mt-2 text-sm text-slate-700">{{ $pasien->nama_pasien }}</p>
                     <p class="text-xs text-slate-500">No RM: {{ $pasien->no_rm ?? '-' }}</p>
                 </div>
+                <form method="POST" action="{{ route('dokter.ui.eresep.store-standalone') }}">
+                    @csrf
+                    <input type="hidden" name="pasien_id" value="{{ $pasien->id_pasien }}" />
+                    <button
+                        type="submit"
+                        class="inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
+                    >
+                        Buat e-Resep (tanpa RME)
+                    </button>
+                </form>
             </div>
 
             <div class="mt-4">
                 <h3 class="text-sm font-semibold text-slate-900">RME aktif</h3>
-                <p class="mt-1 text-xs text-slate-500">Pilih salah satu RME untuk membuat e-Resep internal.</p>
+                <p class="mt-1 text-xs text-slate-500">Jika tersedia, Anda bisa menautkan e-Resep ke RME aktif.</p>
 
                 @if ($activeRmes->isEmpty())
                     <div class="mt-4 rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500">
