@@ -130,7 +130,6 @@
                                 <th class="px-4 py-3">Tipe</th>
                                 <th class="px-4 py-3">Satuan</th>
                                 <th class="px-4 py-3">Harga</th>
-                                <th class="px-4 py-3">Akun Pendapatan</th>
                                 <th class="px-4 py-3">Status</th>
                                 <th class="px-4 py-3 text-right">Aksi</th>
                             </tr>
@@ -151,10 +150,6 @@
                                     <td class="px-4 py-3 capitalize">{{ $item->tipe_item }}</td>
                                     <td class="px-4 py-3">{{ $item->satuan ?? '-' }}</td>
                                     <td class="px-4 py-3">Rp {{ number_format($item->harga_default, 0, ',', '.') }}</td>
-                                    <td class="px-4 py-3">
-                                        {{ $item->akunPendapatan?->kode_akun ?? '-' }}
-                                        {{ $item->akunPendapatan?->nama_akun ? ' - ' . $item->akunPendapatan->nama_akun : '' }}
-                                    </td>
                                     <td class="px-4 py-3">
                                         <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $item->is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-200 text-gray-600' }}">
                                             {{ $item->is_active ? 'Aktif' : 'Nonaktif' }}

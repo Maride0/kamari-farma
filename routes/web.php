@@ -4,12 +4,15 @@ use App\Http\Controllers\Kasir\ItemController;
 use App\Http\Controllers\Kasir\InvoiceController;
 use App\Http\Controllers\Kasir\KasirDashboardController;
 use App\Http\Controllers\Kasir\KasirPosController;
-// use App\Http\Controllers\Kasir\PasienController;
+use App\Http\Controllers\Kasir\PasienController;
 use App\Http\Controllers\Kasir\PendaftaranController;
+use App\Http\Controllers\Kasir\CoaController;
 use App\Http\Controllers\Kasir\TransaksiPaymentController;
 use App\Http\Controllers\Kasir\TransaksiPostingController;
 use App\Http\Controllers\Kasir\TransaksiQrisController;
+
 use App\Http\Controllers\ProfileController;
+
 use App\Http\Controllers\DokterUi\AntrianPageController;
 use App\Http\Controllers\DokterUi\DashboardPageController;
 use App\Http\Controllers\DokterUi\EresepCreatePageController;
@@ -20,6 +23,7 @@ use App\Http\Controllers\DokterUi\PasienPageController;
 use App\Http\Controllers\DokterUi\PasienSearchController;
 use App\Http\Controllers\DokterUi\RmeIndexPageController;
 use App\Http\Controllers\DokterUi\RmePageController;
+
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => view('welcome'));
@@ -37,68 +41,87 @@ Route::get('/dashboard', function () {
 Route::middleware(['auth', 'verified', 'role:admin'])->get('/admin', fn () => view('dashboards.admin'))
     ->name('admin.dashboard');
 
-Route::middleware(['auth', 'verified', 'role:kasir'])->group(function () {
-    Route::get('/kasir', [KasirDashboardController::class, 'index'])->name('kasir.dashboard');
-    
-    // POS Main
-    Route::get('/kasir/pos', [KasirPosController::class, 'index'])->name('kasir.pos.index');
+/**
+ * =========================
+ * KASIR
+ * =========================
+ */
+Route::middleware(['auth', 'verified', 'role:kasir'])
+    ->prefix('kasir')
+    ->name('kasir.')
+    ->group(function () {
 
-    // Items
-    Route::get('/kasir/items', [ItemController::class, 'index'])->name('kasir.items.index');
-    Route::get('/kasir/items/create', [ItemController::class, 'create'])->name('kasir.items.create');
-    Route::post('/kasir/items', [ItemController::class, 'store'])->name('kasir.items.store');
-    Route::get('/kasir/items/{item}/edit', [ItemController::class, 'edit'])->name('kasir.items.edit');
-    Route::put('/kasir/items/{item}', [ItemController::class, 'update'])->name('kasir.items.update');
-    Route::delete('/kasir/items/{item}', [ItemController::class, 'destroy'])->name('kasir.items.destroy');
-    Route::post('/kasir/items/{item}/toggle', [ItemController::class, 'toggle'])->name('kasir.items.toggle');
-    Route::post('/kasir/items/bulk-delete', [ItemController::class, 'bulkDelete'])->name('kasir.items.bulk-delete');
-    Route::post('/kasir/items/bulk-toggle', [ItemController::class, 'bulkToggle'])->name('kasir.items.bulk-toggle');
+        Route::get('/', [KasirDashboardController::class, 'index'])->name('dashboard');
 
-    // Pendaftaran
-    Route::get('/kasir/pendaftaran', [PendaftaranController::class, 'index'])->name('kasir.pendaftaran.index');
-    Route::post('/kasir/pendaftaran', [PendaftaranController::class, 'store'])->name('kasir.pendaftaran.store');
+        // POS Main
+        Route::get('/pos', [KasirPosController::class, 'index'])->name('pos.index');
 
-    // Pasien
-    /*
-    Route::get('/kasir/pasien', [PasienController::class, 'index'])->name('kasir.pasien.index');
-    Route::get('/kasir/pasien/create', [PasienController::class, 'create'])->name('kasir.pasien.create');
-    Route::post('/kasir/pasien', [PasienController::class, 'store'])->name('kasir.pasien.store');
-    Route::get('/kasir/pasien/{pasien}/edit', [PasienController::class, 'edit'])->name('kasir.pasien.edit');
-    Route::put('/kasir/pasien/{pasien}', [PasienController::class, 'update'])->name('kasir.pasien.update');
-    */
-    
-    // POS Actions
-    Route::post('/kasir/pos/transaksi/create', [KasirPosController::class, 'createTransaction'])
-        ->name('kasir.pos.transaksi.create');
-    Route::post('/kasir/pos/transaksi/{id_transaksi}/select', [KasirPosController::class, 'selectTransaction'])
-        ->name('kasir.pos.transaksi.select');
-    
-    // POS Items
-    Route::get('/kasir/pos/items/search', [KasirPosController::class, 'searchItems'])
-        ->name('kasir.pos.items.search');
-    Route::post('/kasir/pos/transaksi/{id_transaksi}/items', [KasirPosController::class, 'addItem'])
-        ->name('kasir.pos.items.add');
-    Route::post('/kasir/pos/transaksi/{id_transaksi}/items/{id_detail}/qty', [KasirPosController::class, 'updateQty'])
-        ->name('kasir.pos.items.qty');
-    Route::post('/kasir/pos/transaksi/{id_transaksi}/items/{id_detail}/remove', [KasirPosController::class, 'removeItem'])
-        ->name('kasir.pos.items.remove');
+        // Items
+        Route::get('/items', [ItemController::class, 'index'])->name('items.index');
+        Route::get('/items/create', [ItemController::class, 'create'])->name('items.create');
+        Route::post('/items', [ItemController::class, 'store'])->name('items.store');
+        Route::get('/items/{item}/edit', [ItemController::class, 'edit'])->name('items.edit');
+        Route::put('/items/{item}', [ItemController::class, 'update'])->name('items.update');
+        Route::delete('/items/{item}', [ItemController::class, 'destroy'])->name('items.destroy');
+        Route::post('/items/{item}/toggle', [ItemController::class, 'toggle'])->name('items.toggle');
+        Route::post('/items/bulk-delete', [ItemController::class, 'bulkDelete'])->name('items.bulk-delete');
+        Route::post('/items/bulk-toggle', [ItemController::class, 'bulkToggle'])->name('items.bulk-toggle');
 
-    // Payments
-    Route::post('/kasir/transaksi/{id_transaksi}/pay-cash', [TransaksiPaymentController::class, 'payCash'])
-        ->name('kasir.transaksi.pay-cash');
-    Route::post('/kasir/transaksi/{id_transaksi}/pay-qris', [TransaksiQrisController::class, 'payQris'])
-        ->name('kasir.transaksi.pay-qris');
-        
-    // Invoice
-    Route::get('/kasir/transaksi/{id_transaksi}/invoice', [InvoiceController::class, 'show'])
-        ->name('kasir.transaksi.invoice');
-});
+        // COA
+        Route::get('/coa', [CoaController::class, 'index'])->name('coa.index');
+        Route::get('/coa/create', [CoaController::class, 'create'])->name('coa.create');
+        Route::post('/coa', [CoaController::class, 'store'])->name('coa.store');
+        Route::get('/coa/{coa}/edit', [CoaController::class, 'edit'])->name('coa.edit');
+        Route::put('/coa/{coa}', [CoaController::class, 'update'])->name('coa.update');
+        Route::delete('/coa/{coa}', [CoaController::class, 'destroy'])->name('coa.destroy');
 
-Route::middleware(['auth', 'verified', 'role:kasir'])->post(
-    '/kasir/transaksi/{id_transaksi}/finalize',
-    [TransaksiPostingController::class, 'finalize']
-)->name('kasir.transaksi.finalize');
+        // Pendaftaran
+        Route::get('/pendaftaran', [PendaftaranController::class, 'index'])->name('pendaftaran.index');
+        Route::post('/pendaftaran', [PendaftaranController::class, 'store'])->name('pendaftaran.store');
 
+        // Pasien (REST-ish lite)
+        Route::get('/pasien', [PasienController::class, 'index'])->name('pasien.index');
+        Route::get('/pasien/create', [PasienController::class, 'create'])->name('pasien.create');
+        Route::post('/pasien', [PasienController::class, 'store'])->name('pasien.store');
+        Route::get('/pasien/{pasien}/edit', [PasienController::class, 'edit'])->name('pasien.edit');
+        Route::put('/pasien/{pasien}', [PasienController::class, 'update'])->name('pasien.update');
+
+        // POS Actions
+        Route::post('/pos/transaksi/create', [KasirPosController::class, 'createTransaction'])
+            ->name('pos.transaksi.create');
+        Route::post('/pos/transaksi/{id_transaksi}/select', [KasirPosController::class, 'selectTransaction'])
+            ->name('pos.transaksi.select');
+
+        // POS Items
+        Route::get('/pos/items/search', [KasirPosController::class, 'searchItems'])
+            ->name('pos.items.search');
+        Route::post('/pos/transaksi/{id_transaksi}/items', [KasirPosController::class, 'addItem'])
+            ->name('pos.items.add');
+        Route::post('/pos/transaksi/{id_transaksi}/items/{id_detail}/qty', [KasirPosController::class, 'updateQty'])
+            ->name('pos.items.qty');
+        Route::post('/pos/transaksi/{id_transaksi}/items/{id_detail}/remove', [KasirPosController::class, 'removeItem'])
+            ->name('pos.items.remove');
+
+        // Payments
+        Route::post('/transaksi/{id_transaksi}/pay-cash', [TransaksiPaymentController::class, 'payCash'])
+            ->name('transaksi.pay-cash');
+        Route::post('/transaksi/{id_transaksi}/pay-qris', [TransaksiQrisController::class, 'payQris'])
+            ->name('transaksi.pay-qris');
+
+        // Finalize (dibawa masuk group biar konsisten middleware/prefix)
+        Route::post('/transaksi/{id_transaksi}/finalize', [TransaksiPostingController::class, 'finalize'])
+            ->name('transaksi.finalize');
+
+        // Invoice
+        Route::get('/transaksi/{id_transaksi}/invoice', [InvoiceController::class, 'show'])
+            ->name('transaksi.invoice');
+    });
+
+/**
+ * =========================
+ * DOKTER
+ * =========================
+ */
 Route::middleware(['auth', 'verified', 'role:dokter'])->get('/dokter', function () {
     return redirect()->route('dokter.ui.dashboard');
 })->name('dokter.dashboard');
@@ -109,10 +132,13 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
     ->group(function () {
         Route::get('/dashboard', [DashboardPageController::class, 'index'])->name('dashboard');
         Route::get('/antrian', [AntrianPageController::class, 'index'])->name('antrian.index');
+
         Route::get('/pasien', [PasienPageController::class, 'index'])->name('pasien.index');
         Route::get('/pasien/{pasien}', [PasienPageController::class, 'show'])->name('pasien.show');
         Route::get('/pasien/search', PasienSearchController::class)->name('pasien.search');
+
         Route::get('/items/search', ItemSearchController::class)->name('items.search');
+
         Route::get('/eresep', [EresepIndexPageController::class, 'index'])->name('eresep.index');
         Route::get('/eresep/create', [EresepCreatePageController::class, 'create'])->name('eresep.create');
         Route::post('/eresep/bulk-delete', [EresepIndexPageController::class, 'bulkDelete'])->name('eresep.bulkDelete');
@@ -122,6 +148,7 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
         Route::get('/eresep/{eresep}', [EResepPageController::class, 'show'])->name('eresep.show');
         Route::post('/eresep/{eresep}', [EResepPageController::class, 'update'])->name('eresep.update');
         Route::post('/eresep/{eresep}/finalize', [EResepPageController::class, 'finalize'])->name('eresep.finalize');
+
         Route::get('/rme', [RmeIndexPageController::class, 'index'])->name('rme.index');
         Route::get('/rme/{rme}', [RmePageController::class, 'show'])->name('rme.show');
         Route::put('/rme/{rme}', [RmePageController::class, 'update'])->name('rme.update');

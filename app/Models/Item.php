@@ -3,8 +3,37 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Item extends Model
 {
-    //
+    protected $primaryKey = 'id_item';
+    public $incrementing = false;
+    protected $keyType = 'string';
+
+    protected $fillable = [
+        'id_item',
+        'nama_item',
+        'tipe_item',
+        'satuan',
+        'harga_default',
+        'kode_akun_pendapatan',
+        'is_active',
+    ];
+
+    protected $casts = [
+        'is_active' => 'boolean',
+        'harga_default' => 'integer',
+    ];
+
+    public function akunPendapatan(): BelongsTo
+    {
+        return $this->belongsTo(Coa::class, 'kode_akun_pendapatan', 'kode_akun');
+    }
+
+    public function detailTransaksis(): HasMany
+    {
+        return $this->hasMany(DetailTransaksi::class, 'id_item', 'id_item');
+    }
 }

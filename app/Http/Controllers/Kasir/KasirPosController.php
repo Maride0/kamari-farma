@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
 use App\Models\DetailTransaksi;
+use App\Models\EResep;
+use App\Models\EResepItem;
 use App\Models\Item;
 use App\Models\Kasir;
+use App\Models\Rme;
 use App\Models\TransaksiPenjualan;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -19,6 +22,15 @@ class KasirPosController extends Controller
     public function index(Request $request): View
     {
         $kasir = $this->requireKasir();
+
+        $rmeVisits = Rme::with(['pasien', 'dokter'])
+            ->where('status_rme', 'final')
+            ->whereDoesntHave('transaksiPenjualans', function ($query) {
+                $query->where('status_pembayaran', 'paid');
+            })
+            ->orderByDesc('tgl_kunjungan')
+            ->limit(50)
+            ->get();
 
         $transactions = TransaksiPenjualan::with(['kasir.user'])
             ->withCount('detailTransaksis')
@@ -56,6 +68,7 @@ class KasirPosController extends Controller
 
         return view('kasir.pos', [
             'kasir' => $kasir,
+            'rmeVisits' => $rmeVisits,
             'transactions' => $transactions,
             'selected' => $selected,
             'cartItems' => $cartItems,
@@ -64,24 +77,72 @@ class KasirPosController extends Controller
         ]);
     }
 
-    public function createTransaction(): RedirectResponse
+    public function createTransaction(Request $request): RedirectResponse
     {
         $kasir = $this->requireKasir();
 
-        $trx = new TransaksiPenjualan([
-            'id_transaksi' => $this->generateId('TRX'),
-            'no_transaksi' => $this->generateId('TRX'),
-            'id_kasir' => $kasir->id_kasir,
-            'tgl_transaksi' => now()->toDateString(),
-            'subtotal' => 0,
-            'diskon' => 0,
-            'total' => 0,
-            'status_pembayaran' => 'unpaid',
+        $payload = $request->validate([
+            'id_rme' => ['nullable', 'string', 'exists:rmes,id_rme'],
         ]);
-        $trx->save();
 
-        $kasir->active_transaksi_id = $trx->id_transaksi;
-        $kasir->save();
+        if (! ($payload['id_rme'] ?? null)) {
+            $trx = new TransaksiPenjualan([
+                'id_transaksi' => $this->generateId('TRX'),
+                'no_transaksi' => $this->generateId('TRX'),
+                'id_kasir' => $kasir->id_kasir,
+                'tgl_transaksi' => now()->toDateString(),
+                'subtotal' => 0,
+                'diskon' => 0,
+                'total' => 0,
+                'status_pembayaran' => 'unpaid',
+            ]);
+            $trx->save();
+
+            $kasir->active_transaksi_id = $trx->id_transaksi;
+            $kasir->save();
+
+            return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
+        }
+
+        $rme = Rme::whereKey($payload['id_rme'])->first();
+        if (! $rme || $rme->status_rme !== 'final') {
+            return back()->withErrors(['transaksi' => 'RME belum final atau tidak ditemukan.']);
+        }
+
+        try {
+            $trx = DB::transaction(function () use ($kasir, $rme) {
+                $trx = TransaksiPenjualan::where('id_rme', $rme->id_rme)->first();
+                if (! $trx) {
+                    $trx = new TransaksiPenjualan([
+                        'id_transaksi' => $this->generateId('TRX'),
+                        'no_transaksi' => $this->generateId('TRX'),
+                        'id_kasir' => $kasir->id_kasir,
+                        'id_pasien' => $rme->id_pasien,
+                        'id_dokter' => $rme->id_dokter,
+                        'id_rme' => $rme->id_rme,
+                        'tgl_transaksi' => now()->toDateString(),
+                        'subtotal' => 0,
+                        'diskon' => 0,
+                        'total' => 0,
+                        'status_pembayaran' => 'unpaid',
+                    ]);
+                    $trx->save();
+                }
+
+                if ($trx->status_pembayaran !== 'unpaid') {
+                    throw new \RuntimeException('Transaksi sudah lunas, tidak bisa dipilih.');
+                }
+
+                $kasir->active_transaksi_id = $trx->id_transaksi;
+                $kasir->save();
+
+                $this->syncRmeCart($trx, $rme);
+
+                return $trx;
+            });
+        } catch (\Throwable $exception) {
+            return back()->withErrors(['transaksi' => $exception->getMessage()]);
+        }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
     }
@@ -238,6 +299,102 @@ class KasirPosController extends Controller
     private function generateId(string $prefix): string
     {
         return $prefix.now()->format('YmdHis').Str::upper(Str::random(6));
+    }
+
+    private function syncRmeCart(TransaksiPenjualan $trx, Rme $rme): void
+    {
+        $jasaItem = $this->resolveJasaItem();
+
+        $existingJasa = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+            ->where('id_item', $jasaItem->id_item)
+            ->first();
+
+        if (! $existingJasa) {
+            DetailTransaksi::create([
+                'id_transaksi' => $trx->id_transaksi,
+                'id_item' => $jasaItem->id_item,
+                'nama_item_snapshot' => $jasaItem->nama_item,
+                'satuan_snapshot' => $jasaItem->satuan,
+                'qty' => 1,
+                'harga_satuan' => (int) $jasaItem->harga_default,
+                'subtotal' => (int) $jasaItem->harga_default,
+                'kode_akun_pendapatan' => $jasaItem->kode_akun_pendapatan,
+                'source' => 'rme',
+            ]);
+        }
+
+        $eResep = EResep::where('id_rme', $rme->id_rme)
+            ->orderByDesc('id_eresep')
+            ->first();
+
+        if ($eResep) {
+            if ($trx->id_eresep !== $eResep->id_eresep) {
+                $trx->id_eresep = $eResep->id_eresep;
+                $trx->save();
+            }
+
+            $eResepItems = EResepItem::where('id_eresep', $eResep->id_eresep)->get();
+            foreach ($eResepItems as $eItem) {
+                $item = Item::whereKey($eItem->id_item)->first();
+                if (! $item) {
+                    throw new \RuntimeException("Item resep {$eItem->id_item} tidak ditemukan.");
+                }
+
+                $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                    ->where('eresep_item_id', $eItem->id)
+                    ->first();
+
+                $namaSnapshot = $eItem->nama_item_snapshot ?: $item->nama_item;
+                $qty = (int) ($eItem->qty ?? 1);
+
+                if (! $detail) {
+                    DetailTransaksi::create([
+                        'id_transaksi' => $trx->id_transaksi,
+                        'id_item' => $item->id_item,
+                        'eresep_item_id' => $eItem->id,
+                        'nama_item_snapshot' => $namaSnapshot,
+                        'satuan_snapshot' => $item->satuan,
+                        'qty' => $qty,
+                        'harga_satuan' => (int) $item->harga_default,
+                        'subtotal' => $qty * (int) $item->harga_default,
+                        'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
+                        'source' => 'eresep',
+                    ]);
+                } else {
+                    $detail->id_item = $item->id_item;
+                    $detail->nama_item_snapshot = $namaSnapshot;
+                    $detail->satuan_snapshot = $item->satuan;
+                    $detail->qty = $qty;
+                    $detail->harga_satuan = (int) $item->harga_default;
+                    $detail->subtotal = $qty * (int) $item->harga_default;
+                    $detail->kode_akun_pendapatan = $item->kode_akun_pendapatan;
+                    $detail->save();
+                }
+            }
+        }
+
+        $this->refreshTotals($trx->refresh());
+    }
+
+    private function resolveJasaItem(): Item
+    {
+        $item = Item::where('id_item', 'JSA001')
+            ->where('tipe_item', 'jasa')
+            ->where('is_active', true)
+            ->first();
+
+        if (! $item) {
+            $item = Item::where('tipe_item', 'jasa')
+                ->where('is_active', true)
+                ->orderBy('id_item')
+                ->first();
+        }
+
+        if (! $item) {
+            throw new \RuntimeException('Item jasa tidak ditemukan. Pastikan ada jasa aktif.');
+        }
+
+        return $item;
     }
 
     private function requireKasir(): Kasir

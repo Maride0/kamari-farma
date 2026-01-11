@@ -13,14 +13,49 @@
     @endphp
 
     <div class="min-h-[calc(100vh-120px)] bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
-        <div class="flex flex-col gap-6 lg:flex-row">
-            <aside class="w-full shrink-0 lg:w-[280px]">
+        <div class="grid gap-6 lg:grid-cols-[300px_1fr_360px]">
+            <aside class="space-y-4">
+                <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-semibold text-slate-800">Kunjungan siap kasir</h3>
+                        <span class="text-xs text-slate-500">{{ $rmeVisits->count() }} kunjungan</span>
+                    </div>
+                    <div class="mt-4 max-h-[360px] space-y-3 overflow-y-auto pr-1">
+                        @forelse ($rmeVisits as $rme)
+                            @php
+                                $pasienLabel = $rme->pasien?->no_rm ?? $rme->id_pasien ?? '-';
+                                $dokterLabel = $rme->dokter?->nama_dokter ?? $rme->id_dokter ?? '-';
+                            @endphp
+                            <div class="rounded-xl border border-slate-200 bg-white px-3 py-3">
+                                <div class="text-xs text-slate-500">RME {{ $rme->id_rme }}</div>
+                                <div class="mt-1 text-sm font-semibold text-slate-800">{{ $pasienLabel }}</div>
+                                <div class="mt-1 text-xs text-slate-500">Dokter: {{ $dokterLabel }}</div>
+                                <div class="mt-1 text-xs text-slate-500">Kunjungan: {{ optional($rme->tgl_kunjungan)->format('d-m-Y') }}</div>
+                                <form method="POST" action="{{ route('kasir.pos.transaksi.create') }}" class="mt-3">
+                                    @csrf
+                                    <input type="hidden" name="id_rme" value="{{ $rme->id_rme }}" />
+                                    <button
+                                        type="submit"
+                                        class="inline-flex w-full items-center justify-center rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-700"
+                                    >
+                                        Pilih
+                                    </button>
+                                </form>
+                            </div>
+                        @empty
+                            <div class="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-500">
+                                Belum ada RME final.
+                            </div>
+                        @endforelse
+                    </div>
+                </div>
+
                 <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div class="flex items-center justify-between">
                         <h3 class="text-sm font-semibold text-slate-800">Transaksi</h3>
                         <span class="text-xs text-slate-500">{{ $transactions->count() }} daftar</span>
                     </div>
-                    <div class="mt-4 max-h-[520px] space-y-3 overflow-y-auto pr-1">
+                    <div class="mt-4 max-h-[360px] space-y-3 overflow-y-auto pr-1">
                         @forelse ($transactions as $trx)
                             @php
                                 $isActive = $selectedId === $trx->id_transaksi;
@@ -53,34 +88,31 @@
                     </div>
                 </div>
 
-                <form method="POST" action="{{ route('kasir.pos.transaksi.create') }}" class="mt-4">
+                <form method="POST" action="{{ route('kasir.pos.transaksi.create') }}">
                     @csrf
                     <button
                         type="submit"
-                        class="flex w-full items-center justify-center rounded-xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"
+                        class="flex w-full items-center justify-center rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
                     >
                         + Penjualan
                     </button>
                 </form>
             </aside>
 
-            <section class="flex-1">
+            <section class="space-y-4">
                 <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h3 class="text-sm font-semibold text-slate-800">Keranjang</h3>
+                            <p class="text-xs text-slate-500">Kelola item transaksi kasir.</p>
+                        </div>
                         <button
                             type="button"
                             data-open-product
-                            class="flex w-full max-w-xl items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-600 hover:border-slate-300"
-                        >
-                            <span class="text-slate-500">Cari barang (Shift + Space)</span>
-                        </button>
-                        <button
-                            type="button"
-                            data-open-payment
-                            class="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                            class="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-600 hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-60"
                             @if (! $selected || $isLocked) disabled @endif
                         >
-                            Bayar <span class="text-xs font-normal opacity-80">(Ctrl + Enter)</span>
+                            <span class="text-slate-500">Cari barang (Shift + Space)</span>
                         </button>
                     </div>
 
@@ -92,7 +124,7 @@
 
                     @if (! $selected)
                         <div class="mt-6 rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
-                            Pilih transaksi di sisi kiri atau buat transaksi baru untuk mulai.
+                            Pilih transaksi di sisi kiri atau pilih RME untuk mulai.
                         </div>
                     @else
                         <div class="mt-6 overflow-x-auto">
@@ -173,22 +205,40 @@
                                 </tbody>
                             </table>
                         </div>
-
-                        <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                            <div class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
-                                <div class="text-xs text-slate-500">Subtotal</div>
-                                <div class="mt-1 text-lg font-semibold text-slate-800">Rp {{ number_format($summary['subtotal'], 0, ',', '.') }}</div>
-                            </div>
-                            <div class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
-                                <div class="text-xs text-slate-500">Diskon</div>
-                                <div class="mt-1 text-lg font-semibold text-slate-800">Rp {{ number_format($summary['diskon'], 0, ',', '.') }}</div>
-                            </div>
-                            <div class="rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
-                                <div class="text-xs text-slate-500">Total</div>
-                                <div class="mt-1 text-2xl font-bold text-slate-900">Rp {{ number_format($summary['total'], 0, ',', '.') }}</div>
-                            </div>
-                        </div>
                     @endif
+                </div>
+            </section>
+
+            <section class="space-y-4">
+                <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-sm font-semibold text-slate-800">Ringkasan</h3>
+                            <p class="text-xs text-slate-500">Total transaksi saat ini.</p>
+                        </div>
+                        <button
+                            type="button"
+                            data-open-payment
+                            class="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                            @if (! $selected || $isLocked) disabled @endif
+                        >
+                            Bayar <span class="text-xs font-normal opacity-80">(Ctrl + Enter)</span>
+                        </button>
+                    </div>
+                    <div class="mt-4 space-y-3">
+                        <div class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+                            <div class="text-xs text-slate-500">Subtotal</div>
+                            <div class="mt-1 text-lg font-semibold text-slate-800">Rp {{ number_format($summary['subtotal'], 0, ',', '.') }}</div>
+                        </div>
+                        <div class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+                            <div class="text-xs text-slate-500">Diskon</div>
+                            <div class="mt-1 text-lg font-semibold text-slate-800">Rp {{ number_format($summary['diskon'], 0, ',', '.') }}</div>
+                        </div>
+                        <div class="rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                            <div class="text-xs text-slate-500">Total</div>
+                            <div class="mt-1 text-2xl font-bold text-slate-900">Rp {{ number_format($summary['total'], 0, ',', '.') }}</div>
+                        </div>
+                    </div>
                 </div>
             </section>
         </div>
