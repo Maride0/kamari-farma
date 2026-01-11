@@ -40,13 +40,13 @@ class RmePageController extends Controller
             }
         }
 
-        $rme->load('pasien', 'eResep', 'dokter.user', 'icd10Code');
+        $rme->load('pasien', 'eResep', 'dokter.user');
         $icd10Codes = Icd10Code::orderBy('code')->get();
 
         return view('dokter.ui.rme_show', [
             'rme' => $rme,
             'dokter' => $dokter,
-            'icd10Codes' => $icd10Codes,
+            'icd10Options' => $icd10Codes,
         ]);
     }
 
