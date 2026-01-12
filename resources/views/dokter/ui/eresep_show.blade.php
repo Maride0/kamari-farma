@@ -42,15 +42,9 @@
     </div>
 
     <div class="mb-6">
-        @if ($eresep->rme)
-            <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.rme.show', $eresep->rme) }}">
-                ← Kembali ke RME
-            </a>
-        @else
-            <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.eresep.index') }}">
-                ← Kembali ke e-Resep
-            </a>
-        @endif
+        <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.eresep.index') }}">
+            ← Kembali ke Daftar e-Resep
+        </a>
     </div>
 
     @if ($isFinal)
@@ -80,7 +74,7 @@
                         <input
                             type="date"
                             name="tgl_eresep"
-                            value="{{ old('tgl_eresep', $eresep->tgl_eresep?->format('Y-m-d')) }}"
+                            value="{{ old('tgl_eresep', $eresep->tgl_eresep?->format('Y-m-d') ?? now()->format('Y-m-d')) }}"
                             class="mt-2 w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                         />
                         @error('tgl_eresep')

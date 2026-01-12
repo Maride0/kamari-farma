@@ -134,8 +134,8 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
         Route::get('/antrian', [AntrianPageController::class, 'index'])->name('antrian.index');
 
         Route::get('/pasien', [PasienPageController::class, 'index'])->name('pasien.index');
-        Route::get('/pasien/{pasien}', [PasienPageController::class, 'show'])->name('pasien.show');
         Route::get('/pasien/search', PasienSearchController::class)->name('pasien.search');
+        Route::get('/pasien/{pasien}', [PasienPageController::class, 'show'])->name('pasien.show');
 
         Route::get('/items/search', ItemSearchController::class)->name('items.search');
 
@@ -146,7 +146,7 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
         Route::post('/eresep/from-pasien', [EresepCreatePageController::class, 'storeFromPasien'])->name('eresep.store-from-pasien');
         Route::post('/eresep/standalone', [EresepCreatePageController::class, 'storeStandalone'])->name('eresep.store-standalone');
         Route::get('/eresep/{eresep}', [EResepPageController::class, 'show'])->name('eresep.show');
-        Route::post('/eresep/{eresep}', [EResepPageController::class, 'update'])->name('eresep.update');
+        Route::put('/eresep/{eresep}', [EResepPageController::class, 'update'])->name('eresep.update');
         Route::post('/eresep/{eresep}/finalize', [EResepPageController::class, 'finalize'])->name('eresep.finalize');
 
         Route::get('/rme', [RmeIndexPageController::class, 'index'])->name('rme.index');

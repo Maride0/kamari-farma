@@ -11,6 +11,15 @@ class EResep extends Model
     protected $primaryKey = 'id_eresep';
     public $incrementing = false;
     protected $keyType = 'string';
+    protected $casts = [
+        'tgl_eresep' => 'date',
+    ];
+    protected $fillable = [
+        'id_eresep',
+        'id_pasien',
+        'id_rme',
+        'tgl_eresep',
+    ];
 
     public function rme(): BelongsTo
     {

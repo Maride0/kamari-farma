@@ -16,12 +16,13 @@
             >
                 Hapus Terpilih
             </button>
-            <a
+            <button
+                type="button"
                 class="inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
-                href="{{ route('dokter.ui.eresep.create') }}"
+                data-open-eresep-modal
             >
                 + Buat e-Resep
-            </a>
+            </button>
             <form method="GET" action="{{ route('dokter.ui.eresep.index') }}" class="flex flex-1 gap-2">
                 <input
                     type="text"
@@ -118,8 +119,6 @@
     <div class="mt-6">
         {{ $ereceps->links() }}
     </div>
-@endsection
-
 <script>
     (function () {
         const selectAll = document.querySelector('[data-select-all]');
@@ -162,3 +161,195 @@
         updateState();
     })();
 </script>
+
+<div
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 px-4 py-6"
+    data-eresep-modal
+    aria-hidden="true"
+>
+    <div class="w-full max-w-xl rounded-xl bg-white shadow-xl" role="dialog" aria-modal="true">
+        <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+            <div>
+                <h2 class="text-base font-semibold text-slate-900">Buat e-Resep</h2>
+                <p class="mt-1 text-xs text-slate-500">Cari pasien untuk membuat e-Resep internal.</p>
+            </div>
+            <button
+                type="button"
+                class="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                data-close-eresep-modal
+            >
+                Tutup
+            </button>
+        </div>
+        <div class="px-5 py-4">
+            <form method="POST" action="{{ route('dokter.ui.eresep.store-from-pasien') }}" id="eresep-create-form" class="space-y-3">
+                @csrf
+                <div class="relative">
+                    <input
+                        type="text"
+                        id="pasien-input"
+                        name="pasien_display"
+                        placeholder="Nama pasien atau No RM"
+                        class="w-full rounded-lg border border-slate-300 px-4 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                        autocomplete="off"
+                    />
+                    <input type="hidden" name="pasien_id" id="pasien-id" value="" />
+                    <div
+                        id="pasien-results"
+                        class="absolute z-50 mt-1 hidden w-full rounded-lg border border-slate-200 bg-white shadow-lg"
+                    ></div>
+                </div>
+                <p class="text-xs text-slate-500">Pilih pasien dari hasil pencarian untuk melanjutkan.</p>
+                <div class="flex justify-end gap-2">
+                    <button
+                        type="button"
+                        class="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                        data-close-eresep-modal
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="submit"
+                        class="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                    >
+                        Lanjut
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    (function () {
+        const modal = document.querySelector('[data-eresep-modal]');
+        const openButton = document.querySelector('[data-open-eresep-modal]');
+        const closeButtons = document.querySelectorAll('[data-close-eresep-modal]');
+        if (window.__eresepPatientSearchInit) {
+            return;
+        }
+        window.__eresepPatientSearchInit = true;
+
+        const input = document.getElementById('pasien-input');
+        const hidden = document.getElementById('pasien-id');
+        const results = document.getElementById('pasien-results');
+        const pasienSearchUrl = @json(route('dokter.ui.pasien.search'));
+
+        if (!modal || !openButton || !input || !hidden || !results) {
+            return;
+        }
+
+        let timer = null;
+
+        const openModal = () => {
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            modal.setAttribute('aria-hidden', 'false');
+            input.focus();
+        };
+
+        const closeModal = () => {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            modal.setAttribute('aria-hidden', 'true');
+            results.classList.add('hidden');
+        };
+
+        const renderResults = (items) => {
+            results.innerHTML = '';
+            if (!items.length) {
+                const empty = document.createElement('div');
+                empty.className = 'px-3 py-2 text-xs text-slate-500';
+                empty.textContent = 'Tidak ada hasil';
+                results.appendChild(empty);
+                return;
+            }
+
+            items.forEach((item) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50';
+                const label = item.no_rm ? `${item.nama_pasien} (${item.no_rm})` : item.nama_pasien;
+                button.textContent = label;
+                button.dataset.id = item.id_pasien;
+                button.dataset.label = label;
+                results.appendChild(button);
+            });
+        };
+
+        const hideResults = () => {
+            results.classList.add('hidden');
+        };
+
+        const showResults = () => {
+            results.classList.remove('hidden');
+        };
+
+        const fetchResults = (query) => {
+            fetch(`${pasienSearchUrl}?q=${encodeURIComponent(query)}`, {
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                },
+            })
+                .then((response) => (response.ok ? response.json() : Promise.resolve([])))
+                .then((payload) => {
+                    const items = Array.isArray(payload) ? payload : payload.data || [];
+                renderResults(items);
+                showResults();
+            })
+            .catch(() => {
+                renderResults([]);
+                showResults();
+            });
+        };
+
+        openButton.addEventListener('click', openModal);
+        closeButtons.forEach((button) => button.addEventListener('click', closeModal));
+        modal.addEventListener('click', (event) => {
+            if (event.target === modal) {
+                closeModal();
+            }
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !modal.classList.contains('hidden')) {
+                closeModal();
+            }
+        });
+
+        input.addEventListener('input', () => {
+            hidden.value = '';
+            const query = input.value.trim();
+            if (!query) {
+                results.innerHTML = '';
+                hideResults();
+                return;
+            }
+            if (timer) {
+                clearTimeout(timer);
+            }
+            timer = setTimeout(() => fetchResults(query), 250);
+        });
+
+        input.addEventListener('focus', () => {
+            if (results.innerHTML.trim()) {
+                showResults();
+            }
+        });
+
+        input.addEventListener('blur', () => {
+            setTimeout(hideResults, 150);
+        });
+
+        results.addEventListener('click', (event) => {
+            const target = event.target.closest('button');
+            if (!target) {
+                return;
+            }
+            input.value = target.dataset.label || target.textContent.trim();
+            hidden.value = target.dataset.id || '';
+            hideResults();
+        });
+    })();
+</script>
+@endsection
