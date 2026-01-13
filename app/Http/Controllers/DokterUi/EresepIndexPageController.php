@@ -5,7 +5,9 @@ namespace App\Http\Controllers\DokterUi;
 use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\EResep;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class EresepIndexPageController extends Controller
@@ -45,6 +47,35 @@ class EresepIndexPageController extends Controller
             'ereceps' => $ereceps,
             'keyword' => $keyword,
         ]);
+    }
+
+    public function bulkDelete(Request $request): RedirectResponse
+    {
+        $payload = $request->validate([
+            'ids' => ['required', 'array'],
+            'ids.*' => ['string'],
+        ]);
+
+        $ids = array_values(array_filter($payload['ids']));
+        if ($ids === []) {
+            return back()->with('error', 'Pilih minimal 1 e-Resep.');
+        }
+
+        $deleted = 0;
+
+        DB::transaction(function () use ($ids, &$deleted) {
+            $ereceps = EResep::query()
+                ->whereIn('id_eresep', $ids)
+                ->get();
+
+            foreach ($ereceps as $eresep) {
+                $eresep->items()->delete();
+                $eresep->delete();
+                $deleted++;
+            }
+        });
+
+        return back()->with('success', "{$deleted} e-Resep berhasil dihapus.");
     }
 
     private function currentDokter(): ?Dokter

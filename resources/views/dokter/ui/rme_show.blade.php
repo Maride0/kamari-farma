@@ -384,10 +384,23 @@
             <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">E-Resep</p>
                 <div class="mt-4 space-y-3">
-                    <span class="inline-flex w-full items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                        e-Resep belum tersedia
-                    </span>
-                    <p class="text-xs text-slate-500">Finalisasi RME untuk membuat e-Resep.</p>
+                    @if ($status === 'final')
+                        <form method="POST" action="{{ route('dokter.ui.eresep.store-from-rme') }}">
+                            @csrf
+                            <input type="hidden" name="id_rme" value="{{ $rme->id_rme }}" />
+                            <button
+                                type="submit"
+                                class="inline-flex w-full items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition-all hover:bg-slate-800"
+                            >
+                                Buat / Buka e-Resep
+                            </button>
+                        </form>
+                    @else
+                        <span class="inline-flex w-full items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                            e-Resep belum tersedia
+                        </span>
+                        <p class="text-xs text-slate-500">Finalisasi RME untuk membuat e-Resep.</p>
+                    @endif
                 </div>
             </div>
         </div>

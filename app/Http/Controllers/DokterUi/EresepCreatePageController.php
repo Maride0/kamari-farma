@@ -7,6 +7,7 @@ use App\Models\Dokter;
 use App\Models\EResep;
 use App\Models\Pasien;
 use App\Models\Rme;
+use App\Services\EResepService;
 use App\Services\RmeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -55,7 +56,7 @@ class EresepCreatePageController extends Controller
         ]);
     }
 
-    public function storeFromRme(Request $request, RmeService $service): RedirectResponse
+    public function storeFromRme(Request $request, RmeService $service, EResepService $eresepService): RedirectResponse
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
@@ -71,8 +72,8 @@ class EresepCreatePageController extends Controller
             return back()->withErrors(['rme' => 'RME tidak ditemukan.']);
         }
 
-        if (! in_array($rme->status_rme, ['draft', 'claimed'], true)) {
-            return back()->withErrors(['rme' => 'RME tidak aktif, pilih RME draft/claimed.']);
+        if ($rme->status_rme !== 'final') {
+            return back()->withErrors(['rme' => 'Finalisasi RME untuk membuat e-Resep.']);
         }
 
         if ($rme->id_dokter && $rme->id_dokter !== $dokter->id_dokter) {
@@ -83,15 +84,11 @@ class EresepCreatePageController extends Controller
             return back()->withErrors(['eresep' => 'Kolom source belum tersedia. Jalankan migrasi e-Resep terbaru.']);
         }
 
-        if (! $rme->id_dokter) {
-            try {
-                $rme = $service->claim($rme, $dokter);
-            } catch (RuntimeException $e) {
-                return back()->withErrors(['rme' => $e->getMessage()]);
-            }
+        try {
+            $eresep = $eresepService->createFromFinalRme($rme, $dokter);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['rme' => $e->getMessage()]);
         }
-
-        $eresep = $this->createOrGetInternalDraft($rme);
 
         return redirect()
             ->route('dokter.ui.eresep.show', $eresep)

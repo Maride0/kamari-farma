@@ -26,12 +26,17 @@ class EResepService
 
             $existing = $rme->eResep()->first();
             if ($existing) {
+                if (! $existing->id_pasien && $rme->id_pasien) {
+                    $existing->id_pasien = $rme->id_pasien;
+                    $existing->save();
+                }
                 return $existing->refresh();
             }
 
             $eresep = new EResep([
                 'id_eresep' => $this->generateId('ERSP'),
                 'id_rme' => $rme->id_rme,
+                'id_pasien' => $rme->id_pasien,
                 'tgl_eresep' => now()->toDateString(),
                 'status_eresep' => 'draft',
             ]);
