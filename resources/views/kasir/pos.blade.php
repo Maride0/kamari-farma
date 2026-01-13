@@ -154,7 +154,12 @@
                                     @forelse ($cartItems as $detail)
                                         <tr class="hover:bg-slate-50">
                                             <td class="px-4 py-3">
-                                                <div class="text-sm font-semibold text-slate-800">{{ $detail->nama_item_snapshot ?? $detail->item?->nama_item ?? '-' }}</div>
+                                                <div class="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                                                    <span>{{ $detail->nama_item_snapshot ?? $detail->item?->nama_item ?? '-' }}</span>
+                                                    @if ($detail->source === 'eresep')
+                                                        <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">e-Resep</span>
+                                                    @endif
+                                                </div>
                                                 <div class="text-xs text-slate-500">ID: {{ $detail->id_item ?? '-' }}</div>
                                             </td>
                                             <td class="px-4 py-3 text-sm text-slate-700">
@@ -198,7 +203,7 @@
                                                     <button
                                                         type="submit"
                                                         class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
-                                                        @if ($isLocked) disabled @endif
+                                                        @if (($isLocked && ($statusLabel ?? 'unpaid') !== 'unpaid') || ($isLocked && ($statusLabel ?? 'unpaid') === 'unpaid' && $detail->source === 'eresep')) disabled @endif
                                                     >
                                                         Hapus
                                                     </button>
