@@ -101,6 +101,12 @@ Route::middleware(['auth', 'verified', 'role:kasir'])
             ->name('pos.items.qty');
         Route::post('/pos/transaksi/{id_transaksi}/items/{id_detail}/remove', [KasirPosController::class, 'removeItem'])
             ->name('pos.items.remove');
+        Route::get('/pos/eresep/search', [KasirPosController::class, 'searchEresep'])
+            ->name('pos.eresep.search');
+        Route::get('/pos/eresep/{id_eresep}/items', [KasirPosController::class, 'getEresepItems'])
+            ->name('pos.eresep.items');
+        Route::post('/pos/transaksi/{id_transaksi}/attach-eresep', [KasirPosController::class, 'attachEresep'])
+            ->name('pos.eresep.attach');
 
         // Payments
         Route::post('/transaksi/{id_transaksi}/pay-cash', [TransaksiPaymentController::class, 'payCash'])

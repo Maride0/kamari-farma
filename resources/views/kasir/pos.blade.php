@@ -106,19 +106,29 @@
                             <h3 class="text-sm font-semibold text-slate-800">Keranjang</h3>
                             <p class="text-xs text-slate-500">Kelola item transaksi kasir.</p>
                         </div>
-                        <button
-                            type="button"
-                            data-open-product
-                            class="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-600 hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-60"
-                            @if (! $selected || $isLocked) disabled @endif
-                        >
-                            <span class="text-slate-500">Cari barang (Shift + Space)</span>
-                        </button>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                data-open-eresep
+                                class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-teal-700 hover:border-teal-200 disabled:cursor-not-allowed disabled:opacity-60"
+                                @if (! $selected || $isLocked) disabled @endif
+                            >
+                                Ambil dari e-Resep
+                            </button>
+                            <button
+                                type="button"
+                                data-open-product
+                                class="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-600 hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-60"
+                                @if (! $selected || $isLocked) disabled @endif
+                            >
+                                <span class="text-slate-500">Cari barang (Shift + Space)</span>
+                            </button>
+                        </div>
                     </div>
 
                     @if ($selected && $isLocked)
                         <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
-                            Transaksi terkunci ({{ strtoupper($statusLabel ?? '-') }}). Tidak bisa diedit.
+                            {{ $lockMessage }}
                         </div>
                     @endif
 
@@ -297,6 +307,50 @@
                     </div>
                 </div>
 
+                <div id="drawer-eresep" class="hidden p-5">
+                    <div class="flex items-center gap-2">
+                        <input
+                            id="eresep-search-input"
+                            type="text"
+                            placeholder="Cari e-Resep atau pasien..."
+                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                        />
+                        <button
+                            type="button"
+                            id="eresep-search-button"
+                            class="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-700"
+                        >
+                            Cari
+                        </button>
+                    </div>
+
+                    <div class="mt-4 space-y-3" id="eresep-results">
+                        <div class="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500">
+                            Ketik kata kunci untuk mencari e-Resep final.
+                        </div>
+                    </div>
+
+                    <div id="eresep-items" class="mt-5 hidden">
+                        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-xs text-slate-600">
+                            <div class="font-semibold text-slate-800" id="eresep-selected-label">e-Resep terpilih</div>
+                            <button type="button" id="eresep-change-button" class="mt-2 text-xs font-semibold text-teal-700">Pilih e-Resep lain</button>
+                        </div>
+
+                        <div class="mt-4 space-y-2" id="eresep-item-list"></div>
+
+                        <div id="eresep-message" class="mt-3 hidden rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700"></div>
+
+                        <button
+                            type="button"
+                            id="eresep-attach-button"
+                            class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                            @if (! $selected || $isLocked) disabled @endif
+                        >
+                            Tambahkan ke Keranjang
+                        </button>
+                    </div>
+                </div>
+
                 <div id="drawer-payment" class="hidden p-5">
                     <div class="rounded-xl bg-slate-50 px-4 py-4 text-center">
                         <div class="text-xs text-slate-500">Total</div>
@@ -375,10 +429,21 @@
             const drawerTitle = document.querySelector('[data-drawer-title]');
             const drawerSubtitle = document.querySelector('[data-drawer-subtitle]');
             const productSection = document.getElementById('drawer-products');
+            const eresepSection = document.getElementById('drawer-eresep');
             const paymentSection = document.getElementById('drawer-payment');
             const searchInput = document.getElementById('product-search-input');
             const searchButton = document.getElementById('product-search-button');
             const resultsContainer = document.getElementById('product-results');
+            const openEresep = document.querySelector('[data-open-eresep]');
+            const eresepSearchInput = document.getElementById('eresep-search-input');
+            const eresepSearchButton = document.getElementById('eresep-search-button');
+            const eresepResults = document.getElementById('eresep-results');
+            const eresepItemsSection = document.getElementById('eresep-items');
+            const eresepItemList = document.getElementById('eresep-item-list');
+            const eresepSelectedLabel = document.getElementById('eresep-selected-label');
+            const eresepAttachButton = document.getElementById('eresep-attach-button');
+            const eresepChangeButton = document.getElementById('eresep-change-button');
+            const eresepMessage = document.getElementById('eresep-message');
             const cashAmount = document.getElementById('cash-amount');
             const cashChange = document.getElementById('cash-change');
             const cashPayButton = document.getElementById('cash-pay-button');
@@ -390,6 +455,8 @@
             const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
             const selectedId = @json($selectedId);
             const totalAmount = @json($summary['total']);
+            let selectedEresepId = null;
+            let selectedEresepLabel = null;
 
             const openDrawer = (mode) => {
                 if (!drawer || !overlay) {
@@ -399,16 +466,23 @@
                 overlay.classList.remove('hidden');
                 requestAnimationFrame(() => drawer.classList.remove('translate-x-full'));
 
+                if (productSection) productSection.classList.add('hidden');
+                if (paymentSection) paymentSection.classList.add('hidden');
+                if (eresepSection) eresepSection.classList.add('hidden');
+
                 if (mode === 'payment') {
                     if (drawerTitle) drawerTitle.textContent = 'Pembayaran';
                     if (drawerSubtitle) drawerSubtitle.textContent = 'Pilih metode pembayaran.';
-                    productSection?.classList.add('hidden');
                     paymentSection?.classList.remove('hidden');
                     setPaymentTab('cash');
+                } else if (mode === 'eresep') {
+                    if (drawerTitle) drawerTitle.textContent = 'Ambil dari e-Resep';
+                    if (drawerSubtitle) drawerSubtitle.textContent = 'Pilih resep final untuk ditambahkan.';
+                    eresepSection?.classList.remove('hidden');
+                    setTimeout(() => eresepSearchInput?.focus(), 50);
                 } else {
                     if (drawerTitle) drawerTitle.textContent = 'Cari barang';
                     if (drawerSubtitle) drawerSubtitle.textContent = 'Tambahkan barang ke keranjang.';
-                    paymentSection?.classList.add('hidden');
                     productSection?.classList.remove('hidden');
                     setTimeout(() => searchInput?.focus(), 50);
                 }
@@ -429,6 +503,7 @@
             };
 
             openProduct?.addEventListener('click', () => openDrawer('product'));
+            openEresep?.addEventListener('click', () => openDrawer('eresep'));
             openPayment?.addEventListener('click', () => openDrawer('payment'));
             closeButton?.addEventListener('click', closeDrawer);
             overlay?.addEventListener('click', closeDrawer);
@@ -487,6 +562,85 @@
                 });
             };
 
+            const setEresepMessage = (message) => {
+                if (!eresepMessage) {
+                    return;
+                }
+                if (!message) {
+                    eresepMessage.classList.add('hidden');
+                    eresepMessage.textContent = '';
+                    return;
+                }
+                eresepMessage.textContent = message;
+                eresepMessage.classList.remove('hidden');
+            };
+
+            const renderEresepResults = (items) => {
+                if (!eresepResults) {
+                    return;
+                }
+                eresepResults.innerHTML = '';
+                if (!items.length) {
+                    const empty = document.createElement('div');
+                    empty.className = 'rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500';
+                    empty.textContent = 'e-Resep final tidak ditemukan.';
+                    eresepResults.appendChild(empty);
+                    return;
+                }
+
+                items.forEach((item) => {
+                    const card = document.createElement('div');
+                    card.className = 'rounded-xl border border-slate-200 bg-white p-3 shadow-sm';
+                    const label = item.label || item.id_eresep;
+                    card.innerHTML = `
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <div class="text-sm font-semibold text-slate-800">${label}</div>
+                                <div class="mt-1 text-xs text-slate-500">ID e-Resep: ${item.id_eresep}</div>
+                            </div>
+                            <button class="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700" data-select-eresep="${item.id_eresep}" data-label="${label}">
+                                Pilih
+                            </button>
+                        </div>
+                    `;
+                    eresepResults.appendChild(card);
+                });
+            };
+
+            const renderEresepItems = (items) => {
+                if (!eresepItemList || !eresepItemsSection) {
+                    return;
+                }
+                eresepItemList.innerHTML = '';
+                setEresepMessage('');
+
+                if (!items.length) {
+                    const empty = document.createElement('div');
+                    empty.className = 'rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500';
+                    empty.textContent = 'Tidak ada item di e-Resep.';
+                    eresepItemList.appendChild(empty);
+                    return;
+                }
+
+                items.forEach((item) => {
+                    const row = document.createElement('label');
+                    row.className = 'flex items-start gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm';
+                    row.innerHTML = `
+                        <input type="checkbox" class="mt-1 h-4 w-4 rounded border-slate-300 text-teal-600" value="${item.id}" data-eresep-item checked />
+                        <div>
+                            <div class="font-semibold text-slate-800">${item.nama_item || item.id_item}</div>
+                            <div class="mt-1 text-xs text-slate-500">Qty resep: ${item.qty} ${item.satuan || ''}</div>
+                        </div>
+                    `;
+                    eresepItemList.appendChild(row);
+                });
+
+                if (eresepAttachButton) {
+                    const checked = eresepItemList.querySelectorAll('[data-eresep-item]:checked');
+                    eresepAttachButton.disabled = checked.length === 0;
+                }
+            };
+
             const runSearch = () => {
                 const query = searchInput?.value.trim();
                 if (!query || !selectedId) {
@@ -498,12 +652,69 @@
                     .catch(() => renderResults([]));
             };
 
+            const runEresepSearch = () => {
+                const query = eresepSearchInput?.value.trim();
+                if (!query || !selectedId) {
+                    return;
+                }
+                fetch(`{{ route('kasir.pos.eresep.search') }}?q=${encodeURIComponent(query)}`)
+                    .then((response) => (response.ok ? response.json() : []))
+                    .then((data) => renderEresepResults(Array.isArray(data) ? data : []))
+                    .catch(() => renderEresepResults([]));
+            };
+
             searchButton?.addEventListener('click', runSearch);
             searchInput?.addEventListener('keydown', (event) => {
                 if (event.key === 'Enter') {
                     event.preventDefault();
                     runSearch();
                 }
+            });
+
+            eresepSearchButton?.addEventListener('click', runEresepSearch);
+            eresepSearchInput?.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    runEresepSearch();
+                }
+            });
+
+            eresepResults?.addEventListener('click', (event) => {
+                const target = event.target.closest('[data-select-eresep]');
+                if (!target || !selectedId) {
+                    return;
+                }
+                selectedEresepId = target.getAttribute('data-select-eresep');
+                selectedEresepLabel = target.getAttribute('data-label');
+                if (eresepSelectedLabel) {
+                    eresepSelectedLabel.textContent = selectedEresepLabel || selectedEresepId;
+                }
+                if (eresepItemsSection) {
+                    eresepItemsSection.classList.remove('hidden');
+                }
+                if (eresepItemList) {
+                    eresepItemList.innerHTML = '';
+                }
+                setEresepMessage('');
+                fetch(`{{ route('kasir.pos.eresep.items', '__ID__') }}`.replace('__ID__', selectedEresepId), {
+                    headers: { Accept: 'application/json' },
+                })
+                    .then((response) => (response.ok ? response.json() : []))
+                    .then((data) => renderEresepItems(Array.isArray(data) ? data : []))
+                    .catch(() => renderEresepItems([]));
+            });
+
+            eresepChangeButton?.addEventListener('click', () => {
+                selectedEresepId = null;
+                selectedEresepLabel = null;
+                if (eresepItemsSection) {
+                    eresepItemsSection.classList.add('hidden');
+                }
+                if (eresepItemList) {
+                    eresepItemList.innerHTML = '';
+                }
+                setEresepMessage('');
+                setTimeout(() => eresepSearchInput?.focus(), 50);
             });
 
             resultsContainer?.addEventListener('click', (event) => {
@@ -520,6 +731,51 @@
                     },
                     body: JSON.stringify({ id_item: itemId }),
                 }).then(() => window.location.reload());
+            });
+
+            eresepItemList?.addEventListener('change', () => {
+                if (!eresepAttachButton) {
+                    return;
+                }
+                const checked = eresepItemList.querySelectorAll('[data-eresep-item]:checked');
+                eresepAttachButton.disabled = checked.length === 0;
+            });
+
+            eresepAttachButton?.addEventListener('click', () => {
+                if (!selectedId || !selectedEresepId || !eresepItemList) {
+                    return;
+                }
+                const selectedItems = Array.from(eresepItemList.querySelectorAll('[data-eresep-item]:checked'))
+                    .map((input) => parseInt(input.value, 10))
+                    .filter((value) => Number.isInteger(value));
+
+                if (!selectedItems.length) {
+                    setEresepMessage('Pilih minimal 1 item e-Resep.');
+                    return;
+                }
+
+                setEresepMessage('');
+                fetch(`{{ route('kasir.pos.eresep.attach', '__ID__') }}`.replace('__ID__', selectedId), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken || '',
+                        Accept: 'application/json',
+                    },
+                    body: JSON.stringify({
+                        id_eresep: selectedEresepId,
+                        selected_item_ids: selectedItems,
+                    }),
+                })
+                    .then(async (response) => {
+                        if (response.ok) {
+                            window.location.reload();
+                            return;
+                        }
+                        const payload = await response.json().catch(() => ({}));
+                        setEresepMessage(payload.message || 'Gagal menambahkan e-Resep.');
+                    })
+                    .catch(() => setEresepMessage('Gagal menambahkan e-Resep.'));
             });
 
             const updateChange = (value) => {
