@@ -50,19 +50,19 @@ class MidtransWebhookService
             $hasJournal = JurnalEntry::where('ref_type', 'payment')
                 ->where('ref_id', $pembayaran->id_pembayaran)
                 ->exists();
-            $alreadySettled = in_array($pembayaran->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true);
-            if ($alreadySettled && $hasJournal) {
+            if ($hasJournal) {
                 Log::info('midtrans.webhook', [
                     'order_id' => $orderId,
                     'transaction_status' => $status,
                     'fraud_status' => $fraudStatus,
                     'payment_type' => $paymentType,
                     'payment_id' => $pembayaran->id_pembayaran,
-                    'action' => 'skipped_already_settled',
-                    'reason' => $pembayaran->status_pembayaran,
+                    'action' => 'skipped_journal_exists',
+                    'reason' => 'payment_journal_exists',
                 ]);
                 return $pembayaran;
             }
+            $alreadySettled = in_array($pembayaran->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true);
             $isCaptureSuccess = $status === 'capture' && $fraudStatus !== 'challenge';
             $isSettlementSuccess = $status === 'settlement';
             if ($alreadySettled && ! $hasJournal && ($isSettlementSuccess || $isCaptureSuccess)) {
@@ -108,7 +108,7 @@ class MidtransWebhookService
             }
 
             if ($status === 'capture' && $fraudStatus === 'challenge') {
-                $this->setPembayaranField($pembayaran, 'status_pembayaran', 'needs_review');
+                $this->setPembayaranField($pembayaran, 'status_pembayaran', 'unpaid');
                 $pembayaran->save();
                 Log::info('midtrans.webhook', [
                     'order_id' => $orderId,
@@ -117,7 +117,7 @@ class MidtransWebhookService
                     'payment_type' => $paymentType,
                     'payment_id' => $pembayaran->id_pembayaran,
                     'action' => 'status_updated',
-                    'reason' => 'capture_challenge',
+                    'reason' => 'capture_challenge_unpaid',
                 ]);
 
                 return $pembayaran->refresh();
@@ -174,8 +174,7 @@ class MidtransWebhookService
             'pending' => 'unpaid',
             'expire' => 'expired',
             'cancel', 'deny', 'failure' => 'failed',
-            'partial_refund' => 'partially_refunded',
-            'refund' => 'refunded',
+            'partial_refund', 'refund' => 'failed',
             default => null,
         };
     }

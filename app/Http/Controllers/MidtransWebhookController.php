@@ -29,7 +29,7 @@ class MidtransWebhookController extends Controller
         $signature = hash('sha512', $orderId.$statusCode.$grossAmount.$serverKey);
 
         if (! hash_equals($signature, $signatureKey)) {
-            return response()->json(['ok' => false, 'message' => 'invalid signature'], 403);
+            return response()->json(['ok' => false, 'message' => 'invalid signature'], 401);
         }
 
         $pembayaran = $service->handle($payload);
