@@ -8,6 +8,7 @@ use App\Models\EResep;
 use App\Models\EResepItem;
 use App\Models\Item;
 use App\Models\Kasir;
+use App\Models\Pembayaran;
 use App\Models\Rme;
 use App\Models\TransaksiPenjualan;
 use App\Services\Kasir\PosCartService;
@@ -47,6 +48,9 @@ class KasirPosController extends Controller
             'diskon' => 0,
             'total' => 0,
         ];
+        $qrisPayment = null;
+        $paymentDisabled = true;
+        $settledStatuses = ['settlement', 'paid', 'capture', 'paid_by_customer', 'settled_to_bank'];
 
         if ($selectedId) {
             $selected = TransaksiPenjualan::with(['detailTransaksis.item', 'kasir.user'])
@@ -63,6 +67,32 @@ class KasirPosController extends Controller
                 'diskon' => $diskon,
                 'total' => (int) max($subtotal - $diskon, 0),
             ];
+
+            $latestQris = Pembayaran::where('id_transaksi', $selected->id_transaksi)
+                ->where('metode_pembayaran', 'qris')
+                ->whereIn('status_pembayaran', $settledStatuses)
+                ->latest('created_at')
+                ->first();
+
+            if (! $latestQris) {
+                $latestQris = Pembayaran::where('id_transaksi', $selected->id_transaksi)
+                    ->where('metode_pembayaran', 'qris')
+                    ->latest('created_at')
+                    ->first();
+            }
+
+            if ($latestQris) {
+                $qrisPayment = [
+                    'id_pembayaran' => $latestQris->id_pembayaran,
+                    'order_id' => $latestQris->order_id,
+                    'snap_token' => $latestQris->snap_token,
+                    'status_pembayaran' => $latestQris->status_pembayaran,
+                    'created_at' => optional($latestQris->created_at)->format('d-m-Y H:i'),
+                ];
+            }
+
+            $paymentDisabled = $selected->status_pembayaran !== 'unpaid'
+                || ($qrisPayment && in_array($qrisPayment['status_pembayaran'], $settledStatuses, true));
         }
 
         $cartService = app(PosCartService::class);
@@ -84,6 +114,8 @@ class KasirPosController extends Controller
             'summary' => $summary,
             'isLocked' => $isLocked,
             'lockMessage' => $lockMessage,
+            'qrisPayment' => $qrisPayment,
+            'paymentDisabled' => $paymentDisabled,
         ]);
     }
 
