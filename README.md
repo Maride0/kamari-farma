@@ -7,6 +7,36 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Midtrans Webhook (Local + Ngrok)
+
+Run Laravel on a fixed port:
+
+```bash
+php artisan serve --host=127.0.0.1 --port=8000
+```
+
+Start ngrok:
+
+```bash
+ngrok http 8000
+```
+
+Use the exact ngrok URL shown in the terminal (avoid host mismatch / 421).
+
+Quick checks:
+
+```bash
+php artisan route:list | rg "midtrans/webhook"
+```
+
+```bash
+curl -i -X POST http://127.0.0.1:8000/midtrans/webhook -H "Content-Type: application/json" -d "{}"
+```
+
+```bash
+curl -i -X POST https://<NGROK_HOST>/midtrans/webhook -H "Content-Type: application/json" -d "{}"
+```
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

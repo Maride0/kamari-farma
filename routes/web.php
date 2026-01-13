@@ -23,10 +23,13 @@ use App\Http\Controllers\DokterUi\PasienPageController;
 use App\Http\Controllers\DokterUi\PasienSearchController;
 use App\Http\Controllers\DokterUi\RmeIndexPageController;
 use App\Http\Controllers\DokterUi\RmePageController;
+use App\Http\Controllers\MidtransWebhookController;
 
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => view('welcome'));
+Route::post('/midtrans/webhook', [MidtransWebhookController::class, 'handle'])
+    ->name('midtrans.webhook.alias');
 
 Route::get('/dashboard', function () {
     return match (auth()->user()->role) {

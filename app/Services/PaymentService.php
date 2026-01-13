@@ -7,6 +7,7 @@ use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class PaymentService
@@ -29,7 +30,8 @@ class PaymentService
 
             if (! $pembayaran) {
                 $pembayaran = new Pembayaran([
-                    'id_pembayaran' => $trx->id_transaksi.'-PAY',
+                    // Keep ID short to fit pembayarans.id_pembayaran (max 30 chars).
+                    'id_pembayaran' => $this->generatePembayaranId(),
                     'id_transaksi' => $trx->id_transaksi,
                 ]);
             }
@@ -72,10 +74,9 @@ class PaymentService
                 ->first();
 
             if (! $pembayaran) {
-                $now = now()->format('YmdHis');
-
                 $pembayaran = new Pembayaran([
-                    'id_pembayaran' => $trx->id_transaksi . "-QRIS-{$now}",
+                    // Keep ID short to fit pembayarans.id_pembayaran (max 30 chars).
+                    'id_pembayaran' => $this->generatePembayaranId(),
                     'id_transaksi' => $trx->id_transaksi,
                 ]);
             }
@@ -249,6 +250,18 @@ class PaymentService
         if (Schema::hasColumn('pembayarans', $field)) {
             $pembayaran->{$field} = $value;
         }
+    }
+
+    private function generatePembayaranId(): string
+    {
+        for ($i = 0; $i < 5; $i++) {
+            $id = 'PB'.now()->format('ymdHis').Str::upper(Str::random(6));
+            if (! Pembayaran::whereKey($id)->exists()) {
+                return $id;
+            }
+        }
+
+        throw new RuntimeException('Gagal membuat id pembayaran unik.');
     }
 
     private function computeMdr(int $grossAmount): int
