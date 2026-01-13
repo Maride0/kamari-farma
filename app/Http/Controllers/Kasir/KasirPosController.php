@@ -397,6 +397,14 @@ class KasirPosController extends Controller
         try {
             $service->assertEditable($trx);
             $added = $service->attachEresep($trx, $payload['id_eresep'], $payload['selected_item_ids']);
+            if ($added === 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Semua item e-Resep sudah ada di keranjang.',
+                    'added' => 0,
+                ]);
+            }
+
             $this->refreshTotals($trx->refresh());
         } catch (\Throwable $exception) {
             return response()->json(['message' => $exception->getMessage()], 422);

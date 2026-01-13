@@ -768,11 +768,11 @@
                     }),
                 })
                     .then(async (response) => {
-                        if (response.ok) {
+                        const payload = await response.json().catch(() => ({}));
+                        if (response.ok && payload.success) {
                             window.location.reload();
                             return;
                         }
-                        const payload = await response.json().catch(() => ({}));
                         setEresepMessage(payload.message || 'Gagal menambahkan e-Resep.');
                     })
                     .catch(() => setEresepMessage('Gagal menambahkan e-Resep.'));
