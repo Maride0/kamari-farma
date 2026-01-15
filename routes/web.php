@@ -6,6 +6,7 @@ use App\Http\Controllers\Kasir\KasirDashboardController;
 use App\Http\Controllers\Kasir\KasirPosController;
 use App\Http\Controllers\Kasir\KasirRiwayatController;
 use App\Http\Controllers\Kasir\LaporanAkuntansiController;
+use App\Http\Controllers\Kasir\LaporanPenjualanController;
 use App\Http\Controllers\Kasir\PasienController;
 use App\Http\Controllers\Kasir\PendaftaranController;
 use App\Http\Controllers\Kasir\CoaController;
@@ -66,6 +67,9 @@ Route::middleware(['auth', 'verified', 'role:kasir'])
         Route::get('/laporan/jurnal-umum', [LaporanAkuntansiController::class, 'jurnalUmum'])->name('laporan.jurnal-umum');
         Route::get('/laporan/jurnal-umum/cetak', [LaporanAkuntansiController::class, 'jurnalUmumCetak'])->name('laporan.jurnal-umum.cetak');
         Route::get('/laporan/buku-besar', [LaporanAkuntansiController::class, 'bukuBesar'])->name('laporan.buku-besar');
+        Route::get('/laporan/penjualan', [LaporanPenjualanController::class, 'index'])->name('laporan.penjualan');
+        Route::get('/laporan/jasa-dokter', [LaporanAkuntansiController::class, 'laporanJasaDokter'])->name('laporan.jasa-dokter');
+        Route::post('/laporan/jasa-dokter/{id_transaksi}/bayar', [LaporanAkuntansiController::class, 'bayarJasaDokter'])->name('laporan.jasa-dokter.bayar');
 
         // Items
         Route::get('/items', [ItemController::class, 'index'])->name('items.index');
