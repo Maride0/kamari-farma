@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Models\CoaOpeningBalance;
 
 class Coa extends Model
 {
@@ -36,4 +37,8 @@ class Coa extends Model
         return $this->hasMany(JurnalEntry::class, 'kode_akun', 'kode_akun');
     }
 
+    public function openingBalances(): HasMany
+    {
+        return $this->hasMany(CoaOpeningBalance::class, 'kode_akun', 'kode_akun');
+    }
 }

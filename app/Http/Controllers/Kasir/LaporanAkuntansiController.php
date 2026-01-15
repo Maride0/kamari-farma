@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
 use App\Models\Coa;
+use App\Models\CoaOpeningBalance;
 use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
@@ -434,11 +435,33 @@ class LaporanAkuntansiController extends Controller
 
         $fromDate = Carbon::parse($filters['from'])->toDateString();
 
-        $entries = JurnalEntry::where('kode_akun', $filters['kode_akun'])
+        if (! Schema::hasTable('coa_opening_balances')) {
+            $entries = JurnalEntry::where('kode_akun', $filters['kode_akun'])
+                ->where('tgl_jurnal', '<', $fromDate)
+                ->get();
+
+            return $this->sumNet($entries);
+        }
+
+        $opening = CoaOpeningBalance::where('kode_akun', $filters['kode_akun'])
+            ->where('as_of_date', '<=', $fromDate)
+            ->orderByDesc('as_of_date')
+            ->first();
+
+        if (! $opening) {
+            $entries = JurnalEntry::where('kode_akun', $filters['kode_akun'])
+                ->where('tgl_jurnal', '<', $fromDate)
+                ->get();
+
+            return $this->sumNet($entries);
+        }
+
+        $carryEntries = JurnalEntry::where('kode_akun', $filters['kode_akun'])
+            ->where('tgl_jurnal', '>', $opening->as_of_date)
             ->where('tgl_jurnal', '<', $fromDate)
             ->get();
 
-        return $this->sumNet($entries);
+        return (int) $opening->amount + $this->sumNet($carryEntries);
     }
 
     private function sumNet($entries): int
