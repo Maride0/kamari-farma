@@ -50,7 +50,10 @@ class PasienController extends Controller
             'tgl_lahir' => ['required', 'date'],
             'jenis_kelamin' => ['required', 'in:L,P'],
             'alamat' => ['nullable', 'string', 'max:255'],
-            'no_telp' => ['nullable', 'string', 'max:20'],
+            'no_telp' => ['required', 'string', 'max:20', 'unique:pasiens,no_telp'],
+        ], [
+            'no_telp.required' => 'No telepon wajib diisi.',
+            'no_telp.unique' => 'No telepon sudah terdaftar.',
         ]);
 
         $this->pasienService->create($validated);
@@ -72,7 +75,10 @@ class PasienController extends Controller
             'tgl_lahir' => ['required', 'date'],
             'jenis_kelamin' => ['required', 'in:L,P'],
             'alamat' => ['nullable', 'string', 'max:255'],
-            'no_telp' => ['nullable', 'string', 'max:20'],
+            'no_telp' => ['required', 'string', 'max:20', 'unique:pasiens,no_telp,' . $pasien->id_pasien . ',id_pasien'],
+        ], [
+            'no_telp.required' => 'No telepon wajib diisi.',
+            'no_telp.unique' => 'No telepon sudah terdaftar.',
         ]);
 
         $this->pasienService->update($pasien, $validated);
