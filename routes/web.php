@@ -98,6 +98,7 @@ Route::middleware(['auth', 'verified', 'role:kasir'])
         Route::get('/pasien', [PasienController::class, 'index'])->name('pasien.index');
         Route::get('/pasien/create', [PasienController::class, 'create'])->name('pasien.create');
         Route::post('/pasien', [PasienController::class, 'store'])->name('pasien.store');
+        Route::post('/pasien/bulk-delete', [PasienController::class, 'bulkDelete'])->name('pasien.bulk-delete');
         Route::get('/pasien/{pasien}/edit', [PasienController::class, 'edit'])->name('pasien.edit');
         Route::put('/pasien/{pasien}', [PasienController::class, 'update'])->name('pasien.update');
 

@@ -36,6 +36,11 @@ class Pasien extends Model
         return $this->hasMany(Rme::class, 'id_pasien', 'id_pasien');
     }
 
+    public function eReseps(): HasMany
+    {
+        return $this->hasMany(EResep::class, 'id_pasien', 'id_pasien');
+    }
+
     public function transaksiPenjualans(): HasMany
     {
         return $this->hasMany(TransaksiPenjualan::class, 'id_pasien', 'id_pasien');

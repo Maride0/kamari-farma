@@ -87,4 +87,42 @@ class PasienController extends Controller
             ->route('kasir.pasien.index')
             ->with('success', 'Data pasien diperbarui.');
     }
+
+    public function bulkDelete(Request $request): RedirectResponse
+    {
+        $payload = $request->validate([
+            'ids' => ['required', 'array'],
+            'ids.*' => ['string', 'exists:pasiens,id_pasien'],
+        ]);
+
+        $pasiens = Pasien::with(['rmes', 'eReseps', 'transaksiPenjualans'])
+            ->whereIn('id_pasien', $payload['ids'])
+            ->get();
+
+        $deleted = 0;
+        $skipped = [];
+
+        foreach ($pasiens as $pasien) {
+            $hasRelations = $pasien->rmes->isNotEmpty()
+                || $pasien->eReseps->isNotEmpty()
+                || $pasien->transaksiPenjualans->isNotEmpty();
+
+            if ($hasRelations) {
+                $skipped[] = $pasien->nama_pasien ?? $pasien->id_pasien;
+                continue;
+            }
+
+            $pasien->delete();
+            $deleted++;
+        }
+
+        $message = "Pasien terhapus: {$deleted}.";
+        if ($skipped !== []) {
+            $message .= ' Dilewati karena sudah dipakai: ' . implode(', ', $skipped) . '.';
+        }
+
+        return redirect()
+            ->route('kasir.pasien.index')
+            ->with('success', $message);
+    }
 }
