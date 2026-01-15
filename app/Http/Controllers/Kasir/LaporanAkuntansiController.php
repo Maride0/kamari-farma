@@ -8,6 +8,7 @@ use App\Models\CoaOpeningBalance;
 use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
+use App\Services\GenerateJurnalService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +57,122 @@ class LaporanAkuntansiController extends Controller
             ->setPaper('A4', 'portrait');
 
         return $pdf->stream('jurnal-umum.pdf');
+    }
+
+    public function laporanJasaDokter(Request $request): View
+    {
+        $filters = $this->buildReportFilters($request);
+        $query = TransaksiPenjualan::query()
+            ->whereNotNull('id_dokter')
+            ->with([
+                'dokter.user',
+            ]);
+
+        if ($filters['from']) {
+            $query->where('tgl_transaksi', '>=', Carbon::parse($filters['from'])->toDateString());
+        }
+        if ($filters['to']) {
+            $query->where('tgl_transaksi', '<=', Carbon::parse($filters['to'])->toDateString());
+        }
+        if ($filters['q']) {
+            $keyword = $filters['q'];
+            $query->where(function ($sub) use ($keyword) {
+                $sub->where('no_transaksi', 'like', "%{$keyword}%")
+                    ->orWhere('id_transaksi', 'like', "%{$keyword}%")
+                    ->orWhereHas('dokter.user', function ($user) use ($keyword) {
+                        $user->where('name', 'like', "%{$keyword}%");
+                    });
+            });
+        }
+
+        $query->orderByDesc('tgl_transaksi')->orderByDesc('created_at');
+        $transactions = $query->paginate(25)->withQueryString();
+
+        $utangCode = $this->resolveCoaByName('Utang Jasa Dokter');
+        $apotekCode = $this->resolveCoaByName('Pendapatan Jasa Dokter (Bagian Apotek)');
+
+        $trxIds = $transactions->pluck('id_transaksi')->all();
+
+        $revenueEntries = $trxIds === []
+            ? collect()
+            : JurnalEntry::query()
+                ->select('ref_id', 'kode_akun', DB::raw('SUM(nominal) as total'))
+                ->where('ref_type', 'revenue')
+                ->whereIn('ref_id', $trxIds)
+                ->whereIn('kode_akun', [$utangCode, $apotekCode])
+                ->groupBy('ref_id', 'kode_akun')
+                ->get();
+
+        $paidEntries = $trxIds === []
+            ? collect()
+            : JurnalEntry::query()
+                ->select('ref_id', DB::raw('SUM(nominal) as total'))
+                ->where('ref_type', 'doctor_fee')
+                ->whereIn('ref_id', $trxIds)
+                ->where('kode_akun', $utangCode)
+                ->where('posisi_dr_cr', 'D')
+                ->groupBy('ref_id')
+                ->get();
+
+        $utangMap = $revenueEntries
+            ->where('kode_akun', $utangCode)
+            ->keyBy('ref_id')
+            ->map(fn ($row) => (int) $row->total);
+        $apotekMap = $revenueEntries
+            ->where('kode_akun', $apotekCode)
+            ->keyBy('ref_id')
+            ->map(fn ($row) => (int) $row->total);
+        $paidMap = $paidEntries->keyBy('ref_id')->map(fn ($row) => (int) $row->total);
+
+        $transactions->getCollection()->transform(function ($trx) use ($utangMap, $apotekMap, $paidMap) {
+            $bagianDokter = $utangMap[$trx->id_transaksi] ?? 0;
+            $bagianApotek = $apotekMap[$trx->id_transaksi] ?? 0;
+            $paid = $paidMap[$trx->id_transaksi] ?? 0;
+            $trx->total_jasa = $bagianDokter + $bagianApotek;
+            $trx->bagian_dokter = $bagianDokter;
+            $trx->bagian_apotek = $bagianApotek;
+            $trx->status_pembayaran_jasa = $bagianDokter > 0 && $paid >= $bagianDokter ? 'Sudah Dibayar' : 'Belum Dibayar';
+            $trx->jumlah_transaksi = 1;
+            $trx->sisa_bayar = max($bagianDokter - $paid, 0);
+
+            return $trx;
+        });
+
+        return view('kasir.laporan.jasa-dokter', [
+            'transactions' => $transactions,
+            'filters' => $filters,
+        ]);
+    }
+
+    public function bayarJasaDokter(Request $request, string $id_transaksi)
+    {
+        $trx = TransaksiPenjualan::with('dokter.user')->whereKey($id_transaksi)->firstOrFail();
+
+        $utangCode = $this->resolveCoaByName('Utang Jasa Dokter');
+        $utangTotal = (int) JurnalEntry::where('ref_type', 'revenue')
+            ->where('ref_id', $trx->id_transaksi)
+            ->where('kode_akun', $utangCode)
+            ->where('posisi_dr_cr', 'K')
+            ->sum('nominal');
+
+        $paidTotal = (int) JurnalEntry::where('ref_type', 'doctor_fee')
+            ->where('ref_id', $trx->id_transaksi)
+            ->where('kode_akun', $utangCode)
+            ->where('posisi_dr_cr', 'D')
+            ->sum('nominal');
+
+        $remaining = $utangTotal - $paidTotal;
+        if ($remaining <= 0) {
+            return redirect()
+                ->back()
+                ->with('error', 'Pembayaran jasa dokter sudah lunas.');
+        }
+
+        app(GenerateJurnalService::class)->postDoctorFeePayment($trx, $remaining);
+
+        return redirect()
+            ->back()
+            ->with('success', 'Pembayaran jasa dokter berhasil diposting.');
     }
 
     public function bukuBesar(Request $request): View
@@ -472,5 +589,37 @@ class LaporanAkuntansiController extends Controller
         }
 
         return $running;
+    }
+
+    private function buildReportFilters(Request $request): array
+    {
+        $from = $this->parseDate($request->query('from'));
+        $to = $this->parseDate($request->query('to'));
+
+        $method = $request->query('method');
+        if (! in_array($method, ['cash', 'qris'], true)) {
+            $method = null;
+        }
+
+        return [
+            'q' => trim((string) $request->query('q', '')) ?: null,
+            'from' => $from,
+            'to' => $to,
+            'method' => $method,
+        ];
+    }
+
+    private function resolveCoaByName(string $name): string
+    {
+        static $cache = [];
+
+        if (isset($cache[$name])) {
+            return $cache[$name];
+        }
+
+        $found = Coa::where('nama_akun', $name)->firstOrFail();
+        $cache[$name] = $found->kode_akun;
+
+        return $found->kode_akun;
     }
 }

@@ -14,6 +14,7 @@ class GenerateJurnalService
 {
     private const REF_REVENUE = 'revenue';
     private const REF_PAYMENT = 'payment';
+    private const REF_DOCTOR_FEE = 'doctor_fee';
 
     private const COA_KAS_BANK_NAME = 'Kas / Bank';
     private const COA_PENJUALAN_OBAT_NAME = 'Penjualan Obat';
@@ -137,6 +138,51 @@ class GenerateJurnalService
             }
 
             return collect();
+        });
+    }
+
+    public function postDoctorFeePayment(TransaksiPenjualan $trx, int $amount)
+    {
+        $refType = self::REF_DOCTOR_FEE;
+        $refId = $trx->id_transaksi;
+
+        return $this->postIfNotExists($refType, $refId, function () use ($trx, $amount, $refType, $refId) {
+            if ($amount <= 0) {
+                throw new RuntimeException('Nilai pembayaran jasa dokter tidak valid.');
+            }
+
+            $kasBankCode = $this->resolveCoaByName(self::COA_KAS_BANK_NAME);
+            $utangDokterCode = $this->resolveCoaByName(self::COA_UTANG_JASA_DOKTER_NAME);
+
+            $entries = [
+                $this->makeEntry([
+                    'tgl_jurnal' => now(),
+                    'ref_type' => $refType,
+                    'ref_id' => $refId,
+                    'keterangan' => 'Pembayaran Jasa Dokter',
+                    'kode_akun' => $utangDokterCode,
+                    'posisi_dr_cr' => 'D',
+                    'nominal' => $amount,
+                    'assignment' => $trx->no_transaksi,
+                ]),
+                $this->makeEntry([
+                    'tgl_jurnal' => now(),
+                    'ref_type' => $refType,
+                    'ref_id' => $refId,
+                    'keterangan' => 'Pembayaran Jasa Dokter',
+                    'kode_akun' => $kasBankCode,
+                    'posisi_dr_cr' => 'K',
+                    'nominal' => $amount,
+                    'assignment' => $trx->no_transaksi,
+                ]),
+            ];
+
+            $this->ensureBalanced($entries);
+            JurnalEntry::insert($entries);
+
+            return JurnalEntry::where('ref_type', $refType)
+                ->where('ref_id', $refId)
+                ->get();
         });
     }
 
