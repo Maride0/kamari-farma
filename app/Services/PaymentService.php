@@ -276,17 +276,25 @@ class PaymentService
     {
         $details = $trx->relationLoaded('detailTransaksis')
             ? $trx->detailTransaksis
-            : $trx->detailTransaksis()->get();
+            : $trx->detailTransaksis()->with('item')->get();
 
         $subtotal = 0;
+        $subtotalObat = 0;
         foreach ($details as $detail) {
-            $subtotal += (int) $detail->qty * (int) $detail->harga_satuan;
+            $lineSubtotal = (int) $detail->qty * (int) $detail->harga_satuan;
+            $subtotal += $lineSubtotal;
+            if ($detail->item?->tipe_item === 'obat') {
+                $subtotalObat += $lineSubtotal;
+            }
         }
 
         $discountPercent = (float) ($trx->diskon ?? 0);
         $discountAmount = (int) round($subtotal * ($discountPercent / 100));
         $dpp = max($subtotal - $discountAmount, 0);
-        $ppn = (int) round($dpp * 0.11);
+        $dppObat = $subtotal > 0
+            ? (int) round(($subtotalObat / $subtotal) * $dpp)
+            : 0;
+        $ppn = (int) round($dppObat * 0.11);
         $total = (int) ($dpp + $ppn);
 
         if ($ppn > 0 && Schema::hasColumn('transaksi_penjualans', 'total') && $trx->total !== null) {

@@ -3,12 +3,10 @@
 namespace App\Services;
 
 use App\Models\Coa;
-use App\Models\DetailTransaksi;
 use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Carbon;
 use RuntimeException;
 
@@ -16,14 +14,12 @@ class GenerateJurnalService
 {
     private const REF_REVENUE = 'revenue';
     private const REF_PAYMENT = 'payment';
-    private const REF_SETTLEMENT = 'settlement';
 
-    // Use kode_akun because it is stable and rename-safe across chart of accounts updates.
-    private const COA_AR = '1101';
-    private const COA_BANK = '1110';
-    private const COA_CLEARING_QRIS = '1130';
-    private const COA_MDR_EXPENSE = '6105';
-    private const COA_VAT_OUTPUT = '2102';
+    private const COA_KAS_BANK_NAME = 'Kas / Bank';
+    private const COA_PENJUALAN_OBAT_NAME = 'Penjualan Obat';
+    private const COA_PPN_KELUARAN_NAME = 'PPN Keluaran';
+    private const COA_PENDAPATAN_JASA_APOTEK_NAME = 'Pendapatan Jasa Dokter (Bagian Apotek)';
+    private const COA_UTANG_JASA_DOKTER_NAME = 'Utang Jasa Dokter';
 
     /**
      * Post revenue recognition journal for a transaction.
@@ -34,50 +30,69 @@ class GenerateJurnalService
         $refId = $trx->id_transaksi;
 
         return $this->postIfNotExists($refType, $refId, function () use ($trx, $refType, $refId) {
-            $details = $trx->detailTransaksis()->get();
+            $details = $trx->detailTransaksis()->with(['item', 'akunPendapatan'])->get();
             if ($details->isEmpty()) {
                 throw new RuntimeException('Tidak ada detail transaksi untuk diposting ke jurnal.');
             }
 
             $totals = $this->calculateRevenueTotals($trx, $details);
-            $netAllocations = $this->allocateNetAmounts($details, $totals['dpp']);
 
-            $arCode = $this->resolveCoaCode(self::COA_AR);
-            $vatCode = null;
+            $kasBankCode = $this->resolveCoaByName(self::COA_KAS_BANK_NAME);
+            $penjualanObatCode = $this->resolveCoaByName(self::COA_PENJUALAN_OBAT_NAME);
+            $ppnCode = $this->resolveCoaByName(self::COA_PPN_KELUARAN_NAME);
+            $pendapatanJasaApotekCode = $this->resolveCoaByName(self::COA_PENDAPATAN_JASA_APOTEK_NAME);
+            $utangJasaDokterCode = $this->resolveCoaByName(self::COA_UTANG_JASA_DOKTER_NAME);
 
-            $totalNet = $totals['dpp'];
-            $totalVat = $totals['ppn'];
             $entries = [];
 
-            foreach ($details as $detail) {
-                $netAmount = (int) ($netAllocations[$detail->id_detail] ?? 0);
-
-                if (! $detail->kode_akun_pendapatan) {
-                    throw new RuntimeException('Kode akun pendapatan wajib di detail transaksi.');
-                }
-
+            if ($totals['dpp_obat'] > 0) {
                 $entries[] = $this->makeEntry([
                     'tgl_jurnal' => $trx->tgl_transaksi,
                     'ref_type' => $refType,
                     'ref_id' => $refId,
-                    'keterangan' => 'Revenue recognition',
-                    'kode_akun' => $detail->kode_akun_pendapatan,
+                    'keterangan' => 'Penjualan Obat',
+                    'kode_akun' => $penjualanObatCode,
                     'posisi_dr_cr' => 'K',
-                    'nominal' => $netAmount,
+                    'nominal' => $totals['dpp_obat'],
                     'assignment' => $trx->no_transaksi,
                 ]);
             }
 
-            if ($totalVat > 0) {
-                $vatCode = $this->resolveCoaCode(self::COA_VAT_OUTPUT);
+            if ($totals['dpp_jasa_apotek'] > 0) {
                 $entries[] = $this->makeEntry([
                     'tgl_jurnal' => $trx->tgl_transaksi,
                     'ref_type' => $refType,
                     'ref_id' => $refId,
-                    'keterangan' => 'VAT output',
-                    'kode_akun' => $vatCode,
+                    'keterangan' => 'Pendapatan Jasa Dokter (Bagian Apotek)',
+                    'kode_akun' => $pendapatanJasaApotekCode,
                     'posisi_dr_cr' => 'K',
-                    'nominal' => $totalVat,
+                    'nominal' => $totals['dpp_jasa_apotek'],
+                    'assignment' => $trx->no_transaksi,
+                ]);
+            }
+
+            if ($totals['dpp_jasa_dokter'] > 0) {
+                $entries[] = $this->makeEntry([
+                    'tgl_jurnal' => $trx->tgl_transaksi,
+                    'ref_type' => $refType,
+                    'ref_id' => $refId,
+                    'keterangan' => 'Utang Jasa Dokter',
+                    'kode_akun' => $utangJasaDokterCode,
+                    'posisi_dr_cr' => 'K',
+                    'nominal' => $totals['dpp_jasa_dokter'],
+                    'assignment' => $trx->no_transaksi,
+                ]);
+            }
+
+            if ($totals['ppn'] > 0) {
+                $entries[] = $this->makeEntry([
+                    'tgl_jurnal' => $trx->tgl_transaksi,
+                    'ref_type' => $refType,
+                    'ref_id' => $refId,
+                    'keterangan' => 'PPN Keluaran',
+                    'kode_akun' => $ppnCode,
+                    'posisi_dr_cr' => 'K',
+                    'nominal' => $totals['ppn'],
                     'assignment' => $trx->no_transaksi,
                 ]);
             }
@@ -86,8 +101,8 @@ class GenerateJurnalService
                 'tgl_jurnal' => $trx->tgl_transaksi,
                 'ref_type' => $refType,
                 'ref_id' => $refId,
-                'keterangan' => 'Accounts receivable',
-                'kode_akun' => $arCode,
+                'keterangan' => 'Kas / Bank',
+                'kode_akun' => $kasBankCode,
                 'posisi_dr_cr' => 'D',
                 'nominal' => $totals['total'],
                 'assignment' => $trx->no_transaksi,
@@ -121,121 +136,7 @@ class GenerateJurnalService
                 throw new RuntimeException('Nilai pembayaran tidak valid.');
             }
 
-            $arCode = $this->resolveCoaCode(self::COA_AR);
-            $assignment = $trx->no_transaksi;
-
-            if ($pembayaran->metode_pembayaran === 'qris') {
-                $debitCode = $this->resolveCoaCode(self::COA_CLEARING_QRIS);
-                $assignment = $pembayaran->order_id;
-            } else {
-                $debitCode = $this->resolveCoaCode(self::COA_BANK);
-            }
-
-            $entries = [
-                $this->makeEntry([
-                    'tgl_jurnal' => $pembayaran->tgl_pembayaran,
-                    'ref_type' => $refType,
-                    'ref_id' => $refId,
-                    'keterangan' => 'Customer payment',
-                    'kode_akun' => $debitCode,
-                    'posisi_dr_cr' => 'D',
-                    'nominal' => $amount,
-                    'assignment' => $assignment,
-                ]),
-                $this->makeEntry([
-                    'tgl_jurnal' => $pembayaran->tgl_pembayaran,
-                    'ref_type' => $refType,
-                    'ref_id' => $refId,
-                    'keterangan' => 'Accounts receivable',
-                    'kode_akun' => $arCode,
-                    'posisi_dr_cr' => 'K',
-                    'nominal' => $amount,
-                    'assignment' => $assignment,
-                ]),
-            ];
-
-            $this->ensureBalanced($entries);
-            JurnalEntry::insert($entries);
-
-            return JurnalEntry::where('ref_type', $refType)
-                ->where('ref_id', $refId)
-                ->get();
-        });
-    }
-
-    /**
-     * Post settlement journal for QRIS payments.
-     */
-    public function postSettlement(Pembayaran $pembayaran)
-    {
-        $refType = self::REF_SETTLEMENT;
-        $refId = $pembayaran->id_pembayaran;
-
-        return $this->postIfNotExists($refType, $refId, function () use ($pembayaran, $refType, $refId) {
-            $grossAmount = $this->normalizeAmount($pembayaran->gross_amount);
-            $feeAmount = $this->normalizeAmount($pembayaran->fee_mdr);
-            $netAmount = $this->normalizeAmount($pembayaran->net_amount);
-
-            if ($grossAmount <= 0) {
-                throw new RuntimeException('Nilai settlement tidak valid.');
-            }
-
-            if ($netAmount === 0 && $grossAmount > 0) {
-                $netAmount = $grossAmount - $feeAmount;
-            }
-
-            if ($netAmount + $feeAmount !== $grossAmount) {
-                throw new RuntimeException('Nominal settlement tidak seimbang.');
-            }
-
-            $bankCode = $this->resolveCoaCode(self::COA_BANK);
-            $clearingCode = $this->resolveCoaCode(self::COA_CLEARING_QRIS);
-            $mdrCode = null;
-
-            $entries = [
-                $this->makeEntry([
-                    'tgl_jurnal' => $pembayaran->tgl_pembayaran,
-                    'ref_type' => $refType,
-                    'ref_id' => $refId,
-                    'keterangan' => 'QRIS settlement',
-                    'kode_akun' => $bankCode,
-                    'posisi_dr_cr' => 'D',
-                    'nominal' => $netAmount,
-                    'assignment' => $pembayaran->order_id,
-                ]),
-            ];
-
-            if ($feeAmount > 0) {
-                $mdrCode = $this->resolveCoaCode(self::COA_MDR_EXPENSE);
-                $entries[] = $this->makeEntry([
-                    'tgl_jurnal' => $pembayaran->tgl_pembayaran,
-                    'ref_type' => $refType,
-                    'ref_id' => $refId,
-                    'keterangan' => 'MDR fee',
-                    'kode_akun' => $mdrCode,
-                    'posisi_dr_cr' => 'D',
-                    'nominal' => $feeAmount,
-                    'assignment' => $pembayaran->order_id,
-                ]);
-            }
-
-            $entries[] = $this->makeEntry([
-                'tgl_jurnal' => $pembayaran->tgl_pembayaran,
-                'ref_type' => $refType,
-                'ref_id' => $refId,
-                'keterangan' => 'Clear QRIS',
-                'kode_akun' => $clearingCode,
-                'posisi_dr_cr' => 'K',
-                'nominal' => $grossAmount,
-                'assignment' => $pembayaran->order_id,
-            ]);
-
-            $this->ensureBalanced($entries);
-            JurnalEntry::insert($entries);
-
-            return JurnalEntry::where('ref_type', $refType)
-                ->where('ref_id', $refId)
-                ->get();
+            return collect();
         });
     }
 
@@ -276,39 +177,22 @@ class GenerateJurnalService
         }
     }
 
-    private function resolveCoaCode(string $code): string
+    private function resolveCoaByName(string $name): string
     {
         static $cache = [];
 
-        if (isset($cache[$code])) {
-            return $cache[$code];
+        if (isset($cache[$name])) {
+            return $cache[$name];
         }
 
-        $found = Coa::where('kode_akun', $code)->firstOrFail();
+        $found = Coa::where('nama_akun', $name)->firstOrFail();
         if (! $found) {
-            throw new RuntimeException("COA tidak ditemukan: {$code}");
+            throw new RuntimeException("COA tidak ditemukan: {$name}");
         }
 
-        $cache[$code] = $found->kode_akun;
+        $cache[$name] = $found->kode_akun;
 
         return $found->kode_akun;
-    }
-
-    private function getDetailNetAmount(DetailTransaksi $detail): int
-    {
-        $net = data_get($detail, 'subtotal_net');
-        if ($net === null) {
-            $net = $detail->subtotal;
-        }
-
-        return $this->normalizeAmount($net);
-    }
-
-    private function getDetailVatAmount(DetailTransaksi $detail): int
-    {
-        $vat = data_get($detail, 'ppn_amount');
-
-        return $this->normalizeAmount($vat);
     }
 
     private function calculateRevenueTotals(TransaksiPenjualan $trx, $details): array
@@ -318,51 +202,55 @@ class GenerateJurnalService
         $discountAmount = (int) round($subtotal * ($discountPercent / 100));
         $dpp = max($subtotal - $discountAmount, 0);
 
-        $table = 'transaksi_penjualans';
-        if (Schema::hasColumn($table, 'dpp_amount') && $trx->dpp_amount !== null) {
-            $dpp = (int) $trx->dpp_amount;
-        } elseif (Schema::hasColumn($table, 'subtotal_net') && $trx->subtotal_net !== null) {
-            $dpp = (int) $trx->subtotal_net;
+        $subtotalObat = 0;
+        $subtotalJasaApotek = 0;
+        $subtotalJasaDokter = 0;
+
+        foreach ($details as $detail) {
+            $akunName = $detail->akunPendapatan?->nama_akun;
+            $itemType = $detail->item?->tipe_item;
+            $lineSubtotal = (int) $detail->subtotal;
+
+            if ($akunName === self::COA_PENJUALAN_OBAT_NAME || $itemType === 'obat') {
+                $subtotalObat += $lineSubtotal;
+            } elseif ($akunName === self::COA_PENDAPATAN_JASA_APOTEK_NAME) {
+                $subtotalJasaApotek += $lineSubtotal;
+            } elseif ($akunName === self::COA_UTANG_JASA_DOKTER_NAME) {
+                $subtotalJasaDokter += $lineSubtotal;
+            } elseif ($itemType === 'jasa') {
+                $subtotalJasaApotek += $lineSubtotal;
+            }
         }
 
-        $ppn = (int) round($dpp * 0.11);
-        if (Schema::hasColumn($table, 'ppn_amount') && $trx->ppn_amount !== null) {
-            $ppn = (int) $trx->ppn_amount;
-        } elseif (Schema::hasColumn($table, 'total_ppn') && $trx->total_ppn !== null) {
-            $ppn = (int) $trx->total_ppn;
-        }
+        $dppObat = $this->allocateAmount($subtotalObat, $subtotal, $dpp);
+        $dppJasa = max($dpp - $dppObat, 0);
+        $subtotalJasaTotal = $subtotalJasaApotek + $subtotalJasaDokter;
+        $dppJasaApotek = $subtotalJasaTotal > 0
+            ? $this->allocateAmount($subtotalJasaApotek, $subtotalJasaTotal, $dppJasa)
+            : 0;
+        $dppJasaDokter = max($dppJasa - $dppJasaApotek, 0);
+
+        $ppn = (int) round($dppObat * 0.11);
 
         return [
             'subtotal' => $subtotal,
             'diskon' => $discountAmount,
             'dpp' => $dpp,
+            'dpp_obat' => $dppObat,
+            'dpp_jasa_apotek' => $dppJasaApotek,
+            'dpp_jasa_dokter' => $dppJasaDokter,
             'ppn' => $ppn,
             'total' => $dpp + $ppn,
         ];
     }
 
-    private function allocateNetAmounts($details, int $dpp): array
+    private function allocateAmount(int $part, int $total, int $target): int
     {
-        $subtotal = (int) $details->sum('subtotal');
-        $allocations = [];
-        $allocated = 0;
-        $lastIndex = $details->count() - 1;
-
-        foreach ($details as $index => $detail) {
-            if ($subtotal <= 0) {
-                $net = 0;
-            } elseif ($index === $lastIndex) {
-                $net = $dpp - $allocated;
-            } else {
-                $share = ((int) $detail->subtotal) / $subtotal;
-                $net = (int) round($share * $dpp);
-            }
-
-            $allocated += $net;
-            $allocations[$detail->id_detail] = $net;
+        if ($total <= 0 || $target <= 0 || $part <= 0) {
+            return 0;
         }
 
-        return $allocations;
+        return (int) round(($part / $total) * $target);
     }
 
     private function normalizeAmount($value): int
