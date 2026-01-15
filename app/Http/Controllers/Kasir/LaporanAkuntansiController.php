@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
 use App\Models\Coa;
-use App\Models\CoaOpeningBalance;
 use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
@@ -111,7 +110,7 @@ class LaporanAkuntansiController extends Controller
                     }
                     if ($paymentIds !== []) {
                         $query->orWhere(function ($sub) use ($paymentIds) {
-                            $sub->whereIn('ref_type', ['payment', 'settlement'])
+                            $sub->where('ref_type', 'payment')
                                 ->whereIn('ref_id', $paymentIds);
                         });
                     }
@@ -171,7 +170,7 @@ class LaporanAkuntansiController extends Controller
         $to = $this->parseDate($request->query('to'));
 
         $refType = $request->query('ref_type');
-        if (! in_array($refType, ['revenue', 'payment', 'settlement'], true)) {
+        if (! in_array($refType, ['revenue', 'payment'], true)) {
             $refType = null;
         }
 
@@ -217,7 +216,7 @@ class LaporanAkuntansiController extends Controller
             if ($pair['ref_type'] === 'revenue') {
                 $trxIds[] = $pair['ref_id'];
             }
-            if (in_array($pair['ref_type'], ['payment', 'settlement'], true)) {
+            if ($pair['ref_type'] === 'payment') {
                 $paymentIds[] = $pair['ref_id'];
             }
         }
@@ -247,7 +246,7 @@ class LaporanAkuntansiController extends Controller
                 }
             }
 
-            if (in_array($pair['ref_type'], ['payment', 'settlement'], true)) {
+            if ($pair['ref_type'] === 'payment') {
                 $payment = $paymentMap->get($pair['ref_id']);
                 if ($payment) {
                     $references[$key]['order_id'] = $payment->order_id;
@@ -315,7 +314,7 @@ class LaporanAkuntansiController extends Controller
                 }
                 if ($paymentIds !== []) {
                     $query->orWhere(function ($sub) use ($paymentIds) {
-                        $sub->whereIn('ref_type', ['payment', 'settlement'])
+                        $sub->where('ref_type', 'payment')
                             ->whereIn('ref_id', $paymentIds);
                     });
                 }
@@ -380,7 +379,6 @@ class LaporanAkuntansiController extends Controller
         $typeLabels = [
             'revenue' => 'Pengakuan Pendapatan',
             'payment' => 'Pembayaran',
-            'settlement' => 'Penyelesaian',
         ];
 
         $displays = [];
@@ -436,33 +434,11 @@ class LaporanAkuntansiController extends Controller
 
         $fromDate = Carbon::parse($filters['from'])->toDateString();
 
-        if (! Schema::hasTable('coa_opening_balances')) {
-            $entries = JurnalEntry::where('kode_akun', $filters['kode_akun'])
-                ->where('tgl_jurnal', '<', $fromDate)
-                ->get();
-
-            return $this->sumNet($entries);
-        }
-
-        $opening = CoaOpeningBalance::where('kode_akun', $filters['kode_akun'])
-            ->where('as_of_date', '<=', $fromDate)
-            ->orderByDesc('as_of_date')
-            ->first();
-
-        if (! $opening) {
-            $entries = JurnalEntry::where('kode_akun', $filters['kode_akun'])
-                ->where('tgl_jurnal', '<', $fromDate)
-                ->get();
-
-            return $this->sumNet($entries);
-        }
-
-        $carryEntries = JurnalEntry::where('kode_akun', $filters['kode_akun'])
-            ->where('tgl_jurnal', '>', $opening->as_of_date)
+        $entries = JurnalEntry::where('kode_akun', $filters['kode_akun'])
             ->where('tgl_jurnal', '<', $fromDate)
             ->get();
 
-        return (int) $opening->amount + $this->sumNet($carryEntries);
+        return $this->sumNet($entries);
     }
 
     private function sumNet($entries): int

@@ -63,7 +63,6 @@
                             <option value="">Semua</option>
                             <option value="revenue" @selected(($filters['ref_type'] ?? '') === 'revenue')>Pengakuan Pendapatan</option>
                             <option value="payment" @selected(($filters['ref_type'] ?? '') === 'payment')>Pembayaran</option>
-                            <option value="settlement" @selected(($filters['ref_type'] ?? '') === 'settlement')>Penyelesaian</option>
                         </select>
                     </div>
                     <button
@@ -101,18 +100,15 @@
                         $typeLabels = [
                             'revenue' => 'Pengakuan Pendapatan',
                             'payment' => 'Pembayaran',
-                            'settlement' => 'Penyelesaian',
                             'adjustment' => 'Penyesuaian',
                         ];
                         $typeBadge = [
                             'revenue' => 'bg-emerald-100 text-emerald-700',
                             'payment' => 'bg-sky-100 text-sky-700',
-                            'settlement' => 'bg-amber-100 text-amber-700',
                         ];
                         $headerBorder = [
                             'revenue' => 'border-emerald-200 bg-emerald-50/40',
                             'payment' => 'border-sky-200 bg-sky-50/40',
-                            'settlement' => 'border-amber-200 bg-amber-50/40',
                         ];
                         $groupLabel = $typeLabels[$group->ref_type] ?? 'Penyesuaian';
                         $badgeClass = $typeBadge[$group->ref_type] ?? 'bg-slate-100 text-slate-600';
@@ -247,7 +243,6 @@
                     <option value="">Semua</option>
                     <option value="revenue" @selected(($filters['ref_type'] ?? '') === 'revenue')>Pengakuan Pendapatan</option>
                     <option value="payment" @selected(($filters['ref_type'] ?? '') === 'payment')>Pembayaran</option>
-                    <option value="settlement" @selected(($filters['ref_type'] ?? '') === 'settlement')>Penyelesaian</option>
                 </select>
             </div>
             @if (! empty($filters['q']))

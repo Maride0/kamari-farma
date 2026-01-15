@@ -26,10 +26,6 @@
             'Accounts receivable' => 'Piutang usaha',
             'Customer payment' => 'Pembayaran pelanggan',
             'Revenue recognition' => 'Pengakuan pendapatan',
-            'QRIS payment clearing' => 'Clearing pembayaran QRIS',
-            'QRIS settlement' => 'Penyelesaian QRIS',
-            'MDR expense' => 'Beban MDR',
-            'MDR clearing' => 'Clearing MDR',
         ];
         return $map[$value] ?? $value;
     };

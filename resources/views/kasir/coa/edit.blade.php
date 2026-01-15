@@ -23,7 +23,7 @@
                 <form method="POST" action="{{ route('kasir.coa.update', $coa) }}" class="space-y-6">
                     @csrf
                     @method('PUT')
-                    @include('kasir.coa.form', ['coa' => $coa, 'tipeOptions' => $tipeOptions, 'hasIsActive' => $hasIsActive, 'openingBalance' => $openingBalance])
+                    @include('kasir.coa.form', ['coa' => $coa, 'tipeOptions' => $tipeOptions, 'hasIsActive' => $hasIsActive])
                     <div class="flex items-center justify-end gap-2">
                         <button
                             type="submit"
