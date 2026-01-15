@@ -11,74 +11,122 @@ class ItemSeeder extends Seeder
 {
     public function run(): void
     {
-        $path = database_path('seeders/data/items.json');
-
-        if (! file_exists($path)) {
-            throw new RuntimeException("Items seed file not found at {$path}. Export your items to JSON first.");
-        }
-
-        $content = file_get_contents($path);
-        if ($content === false) {
-            throw new RuntimeException("Unable to read items seed file at {$path}.");
-        }
-
-        try {
-            $items = json_decode($content, true, 512, JSON_THROW_ON_ERROR);
-        } catch (\JsonException $exception) {
-            throw new RuntimeException("Invalid JSON in items seed file at {$path}.");
-        }
-
-        if (! is_array($items)) {
-            throw new RuntimeException("Items seed file must contain a JSON array at {$path}.");
-        }
-
-        $requiredKeys = [
-            'id_item',
-            'nama_item',
-            'tipe_item',
-            'satuan',
-            'harga_default',
-            'kode_akun_pendapatan',
-            'is_active',
-        ];
-
-        $kodeAkunList = [];
-
-        foreach ($items as $index => $item) {
-            if (! is_array($item)) {
-                throw new RuntimeException("Item entry at index {$index} must be an object.");
-            }
-
-            foreach ($requiredKeys as $key) {
-                if (! array_key_exists($key, $item)) {
-                    throw new RuntimeException("Missing key '{$key}' in item entry at index {$index}.");
-                }
-            }
-
-            $kodeAkunList[] = $item['kode_akun_pendapatan'];
-        }
-
-        $kodeAkunList = array_values(array_unique($kodeAkunList));
-        $existingCodes = Coa::whereIn('kode_akun', $kodeAkunList)->pluck('kode_akun')->all();
-        $missingCodes = array_values(array_diff($kodeAkunList, $existingCodes));
+        $requiredCodes = ['411', '412'];
+        $existingCodes = Coa::whereIn('kode_akun', $requiredCodes)->pluck('kode_akun')->all();
+        $missingCodes = array_values(array_diff($requiredCodes, $existingCodes));
 
         if ($missingCodes !== []) {
             $missing = implode(', ', $missingCodes);
-            throw new RuntimeException("Missing required COA codes for items: {$missing}.");
+            throw new RuntimeException("COA baseline missing ({$missing}). Jalankan CoaSeeder terlebih dahulu.");
         }
 
-        foreach ($items as $item) {
+        $seedItems = [
+            ['nama' => 'BUF ACOMB IOB CREAM ISI 5 GRAM TUBE', 'harga' => 45352, 'tipe' => 'obat'],
+            ['nama' => 'DEXTEEM PLUS BOX 100 TABLET', 'harga' => 45352, 'tipe' => 'obat'],
+            ['nama' => 'SHEN NONG SHI FOUR SEASON MEDICATED OIL', 'harga' => 35148, 'tipe' => 'obat'],
+            ['nama' => 'DRAMAMINE 50 MG STRIP 10 TABLET', 'harga' => 32880, 'tipe' => 'obat'],
+            ['nama' => 'CAP TAWON MINYAK GOSOK CC 20 ML', 'harga' => 30613, 'tipe' => 'obat'],
+            ['nama' => 'ATORVASTATIN CALCIUM TRIHYDRATE OGB DEXA MEDICA', 'harga' => 28345, 'tipe' => 'obat'],
+            ['nama' => 'CAP LANG MINYAK KAYU PUTIH 60 ML', 'harga' => 27212, 'tipe' => 'obat'],
+            ['nama' => 'GLUCOPHAGE 500 MG BLISTER 10 TABLET', 'harga' => 26078, 'tipe' => 'obat'],
+            ['nama' => 'ARDIUM 500 MG STRIP 15 TABLET', 'harga' => 229592, 'tipe' => 'obat'],
+            ['nama' => 'CATAFLAM 50 MG BLISTER 10 TABLET', 'harga' => 102041, 'tipe' => 'obat'],
+            ['nama' => 'FLUIMUCIL 200 MG STRIP 10 KAPSUL', 'harga' => 102041, 'tipe' => 'obat'],
+            ['nama' => 'CAP TAWON MINYAK GOSOK FF 90 ML', 'harga' => 96373, 'tipe' => 'obat'],
+            ['nama' => 'ETORICOXIB INTERBAT 90 MG TABLET', 'harga' => 90703, 'tipe' => 'obat'],
+            ['nama' => 'CAP LANG MINYAK KAYU PUTIH 210 ML', 'harga' => 87302, 'tipe' => 'obat'],
+            ['nama' => 'AMINORAL STRIP ISI 10 TABLET', 'harga' => 68028, 'tipe' => 'obat'],
+            ['nama' => 'CAP TAWON MINYAK GOSOK EE 60 ML', 'harga' => 63493, 'tipe' => 'obat'],
+            ['nama' => 'AMBROXOL HCL TRIMAN 30 MG STRIP 10 TABLET', 'harga' => 5669, 'tipe' => 'obat'],
+            ['nama' => 'DOMPERIDONE HEXPHARM 10 MG TABLET', 'harga' => 5669, 'tipe' => 'obat'],
+            ['nama' => 'ALLOPURINOL HEXPHARM 100 MG STRIP 10 TABLET', 'harga' => 5669, 'tipe' => 'obat'],
+            ['nama' => 'AMLODIPINE HEXPHARM 5 MG STRIP 10 TABLET', 'harga' => 5669, 'tipe' => 'obat'],
+            ['nama' => 'BISOPROLOL FUMARATE OGB DEXA MEDICA 5 MG', 'harga' => 5669, 'tipe' => 'obat'],
+            ['nama' => 'ANASTAN FORTE STRIP 10 TABLET', 'harga' => 9071, 'tipe' => 'obat'],
+            ['nama' => 'FARSIFEN PLUS STRIP 10 KAPLET', 'harga' => 7937, 'tipe' => 'obat'],
+            ['nama' => 'CO-AMOXICLAV MEPROFARM 125/500 MG', 'harga' => 6803, 'tipe' => 'obat'],
+            ['nama' => 'AMOXICILLIN HEXPHARM 500 MG STRIP 10 KAPLET', 'harga' => 11339, 'tipe' => 'obat'],
+            ['nama' => 'CIPROFLOXACIN HEXPHARM 500 MG STRIP', 'harga' => 11339, 'tipe' => 'obat'],
+            ['nama' => 'ACICLOVIR HEXPHARM 400 MG STRIP 10 TABLET', 'harga' => 11339, 'tipe' => 'obat'],
+            ['nama' => 'CANDESARTAN CILEXETIL OGB DEXA MEDICA 16 MG', 'harga' => 18141, 'tipe' => 'obat'],
+            ['nama' => 'GABAPENTIN OGB DEXA MEDICA 300 MG STRIP 10', 'harga' => 24943, 'tipe' => 'obat'],
+            ['nama' => 'CEFADROXIL HEXPHARM JAYA 500 MG KAPSUL', 'harga' => 22676, 'tipe' => 'obat'],
+            ['nama' => 'DRAGON MINYAK SEREH 60 ML', 'harga' => 19842, 'tipe' => 'obat'],
+            ['nama' => 'EPEXOL 30 MG STRIP 10 TABLET', 'harga' => 14740, 'tipe' => 'obat'],
+            ['nama' => 'YUSIMOX 125 MG/5 ML DRY SYRUP 60 ML BOTOL', 'harga' => 13606, 'tipe' => 'obat'],
+            ['nama' => 'ASPILLETS 80 MG STRIP 10 TABLET', 'harga' => 13606, 'tipe' => 'obat'],
+            ['nama' => 'EPRISONE MEDIKON 50 MG TABLET', 'harga' => 1701, 'tipe' => 'obat'],
+            ['nama' => 'DEXAMETHASONE HARSEN 0.75 MG KAPLET', 'harga' => 454, 'tipe' => 'obat'],
+            ['nama' => 'ALLERON 4 MG STRIP 10 TABLET', 'harga' => 3402, 'tipe' => 'obat'],
+            ['nama' => 'FUROSEMIDE YARINDO 40 MG TABLET', 'harga' => 567, 'tipe' => 'obat'],
+            ['nama' => 'KONSULTASI DOKTER', 'harga' => 200000, 'tipe' => 'jasa'],
+        ];
+
+        $counters = ['obat' => 0, 'jasa' => 0, 'lainnya' => 0];
+
+        foreach ($seedItems as $item) {
+            $tipe = $item['tipe'];
+            $counters[$tipe]++;
+            $idItem = $this->formatId($tipe, $counters[$tipe]);
+            $kodeAkun = $this->resolveKodeAkun($tipe);
+
             Item::updateOrCreate(
-                ['id_item' => $item['id_item']],
+                ['id_item' => $idItem],
                 [
-                    'nama_item' => $item['nama_item'],
-                    'tipe_item' => $item['tipe_item'],
-                    'satuan' => $item['satuan'],
-                    'harga_default' => (int) $item['harga_default'],
-                    'kode_akun_pendapatan' => $item['kode_akun_pendapatan'],
-                    'is_active' => (bool) $item['is_active'],
+                    'nama_item' => $item['nama'],
+                    'tipe_item' => $tipe,
+                    'satuan' => $this->inferSatuan($item['nama']),
+                    'harga_default' => (int) $item['harga'],
+                    'kode_akun_pendapatan' => $kodeAkun,
+                    'is_active' => true,
                 ]
             );
         }
+    }
+
+    private function resolveKodeAkun(string $tipe): string
+    {
+        if ($tipe === 'jasa') {
+            return '412';
+        }
+
+        return '411';
+    }
+
+    private function formatId(string $tipe, int $index): string
+    {
+        $prefix = match ($tipe) {
+            'jasa' => 'JSA',
+            'lainnya' => 'ITM',
+            default => 'OBT',
+        };
+
+        return $prefix.str_pad((string) $index, 3, '0', STR_PAD_LEFT);
+    }
+
+    private function inferSatuan(string $name): ?string
+    {
+        $upper = strtoupper($name);
+
+        if (str_contains($upper, 'TABLET') || str_contains($upper, ' TAB')) {
+            return 'tablet';
+        }
+        if (str_contains($upper, 'KAPSUL')) {
+            return 'kapsul';
+        }
+        if (str_contains($upper, 'KAPLET')) {
+            return 'kaplet';
+        }
+        if (str_contains($upper, 'BOTOL')) {
+            return 'botol';
+        }
+        if (str_contains($upper, 'TUBE')) {
+            return 'tube';
+        }
+        if (str_contains($upper, ' ML')) {
+            return 'ml';
+        }
+
+        return null;
     }
 }
