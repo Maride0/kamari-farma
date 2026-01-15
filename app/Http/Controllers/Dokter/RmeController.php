@@ -77,7 +77,13 @@ class RmeController extends Controller
             return response()->json(['message' => 'Dokter tidak ditemukan.'], 403);
         }
 
+        $payload = $request->validated();
+        if (isset($payload['tanggal_kunjungan']) && ! isset($payload['tgl_kunjungan'])) {
+            $payload['tgl_kunjungan'] = $payload['tanggal_kunjungan'];
+        }
+
         try {
+            $service->updateDraft($rme, $dokter, $payload);
             $updated = $service->finalize($rme, $dokter);
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);

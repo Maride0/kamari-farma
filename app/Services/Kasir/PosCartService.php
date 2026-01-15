@@ -3,6 +3,7 @@
 namespace App\Services\Kasir;
 
 use App\Models\DetailTransaksi;
+use App\Models\Dokter;
 use App\Models\EResep;
 use App\Models\EResepItem;
 use App\Models\Item;
@@ -10,6 +11,7 @@ use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Illuminate\Support\Str;
 
 class PosCartService
 {
@@ -19,10 +21,15 @@ class PosCartService
             return true;
         }
 
-        return Pembayaran::where('id_transaksi', $trx->id_transaksi)
+        $inProgressStatuses = ['pending', 'created', 'authorize', 'unpaid'];
+
+        $latestQris = Pembayaran::where('id_transaksi', $trx->id_transaksi)
             ->where('metode_pembayaran', 'qris')
-            ->where('status_pembayaran', 'unpaid')
-            ->exists();
+            ->latest('created_at')
+            ->first();
+
+        return $latestQris
+            && in_array($latestQris->status_pembayaran, $inProgressStatuses, true);
     }
 
     public function assertEditable(TransaksiPenjualan $trx): void
@@ -107,5 +114,137 @@ class PosCartService
 
             return $added;
         });
+    }
+
+    public function ensureEresepDraft(TransaksiPenjualan $trx): EResep
+    {
+        return DB::transaction(function () use ($trx) {
+            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $trx->id_pasien) {
+                throw new RuntimeException('Pilih pasien terlebih dahulu.');
+            }
+
+            if ($trx->id_eresep) {
+                $eresep = EResep::whereKey($trx->id_eresep)->lockForUpdate()->first();
+                if ($eresep) {
+                    if (! $eresep->id_pasien && $trx->id_pasien) {
+                        $eresep->id_pasien = $trx->id_pasien;
+                        $eresep->save();
+                    }
+                    return $eresep->refresh();
+                }
+            }
+
+            if ($trx->id_rme) {
+                $existing = EResep::where('id_rme', $trx->id_rme)->lockForUpdate()->first();
+                if ($existing) {
+                    if (! $existing->id_pasien && $trx->id_pasien) {
+                        $existing->id_pasien = $trx->id_pasien;
+                        $existing->save();
+                    }
+                    $trx->id_eresep = $existing->id_eresep;
+                    $trx->save();
+                    return $existing->refresh();
+                }
+            }
+
+            $eresep = new EResep();
+            $eresep->id_eresep = $this->generateId('ERSP');
+            $eresep->id_rme = $trx->id_rme;
+            $eresep->id_pasien = $trx->id_pasien;
+            $eresep->tgl_eresep = now()->toDateString();
+            $eresep->status_eresep = 'draft';
+            $eresep->source = $trx->id_rme ? 'internal' : 'external';
+            if (! $trx->id_rme && $trx->id_dokter) {
+                $dokter = Dokter::with('user')->whereKey($trx->id_dokter)->first();
+                $eresep->external_doctor_name = $dokter?->user?->name ?? $trx->id_dokter;
+            }
+            $eresep->save();
+
+            $trx->id_eresep = $eresep->id_eresep;
+            $trx->save();
+
+            return $eresep->refresh();
+        });
+    }
+
+    public function addEresepItem(TransaksiPenjualan $trx, string $idItem, int $qty = 1): DetailTransaksi
+    {
+        return DB::transaction(function () use ($trx, $idItem, $qty) {
+            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $eresep = $this->ensureEresepDraft($trx);
+            if ($eresep->status_eresep === 'final') {
+                throw new RuntimeException('e-Resep sudah final, tidak bisa diubah.');
+            }
+            $item = Item::whereKey($idItem)->firstOrFail();
+
+            $qty = max($qty, 1);
+            $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                ->where('id_item', $item->id_item)
+                ->where('source', 'eresep')
+                ->first();
+
+            if ($detail && $detail->eresep_item_id) {
+                $eItem = EResepItem::whereKey($detail->eresep_item_id)->first();
+                if ($eItem) {
+                    $eItem->qty = (int) $eItem->qty + $qty;
+                    $eItem->save();
+                }
+                $detail->qty += $qty;
+                $detail->subtotal = $detail->qty * (int) $detail->harga_satuan;
+                $detail->save();
+
+                return $detail;
+            }
+
+            $eItem = EResepItem::create([
+                'id_eresep' => $eresep->id_eresep,
+                'id_item' => $item->id_item,
+                'nama_item_snapshot' => $item->nama_item,
+                'qty' => $qty,
+                'catatan_item' => 'kasir_pos',
+            ]);
+
+            $detail = DetailTransaksi::create([
+                'id_transaksi' => $trx->id_transaksi,
+                'id_item' => $item->id_item,
+                'eresep_item_id' => $eItem->id,
+                'nama_item_snapshot' => $item->nama_item,
+                'satuan_snapshot' => $item->satuan,
+                'qty' => $qty,
+                'harga_satuan' => (int) $item->harga_default,
+                'subtotal' => $qty * (int) $item->harga_default,
+                'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
+                'source' => 'eresep',
+            ]);
+
+            return $detail;
+        });
+    }
+
+    public function removeEresepDetail(TransaksiPenjualan $trx, int $detailId): void
+    {
+        DB::transaction(function () use ($trx, $detailId) {
+            $detail = DetailTransaksi::whereKey($detailId)
+                ->where('id_transaksi', $trx->id_transaksi)
+                ->where('source', 'eresep')
+                ->first();
+
+            if (! $detail) {
+                return;
+            }
+            $detail->delete();
+        });
+    }
+
+    private function generateId(string $prefix): string
+    {
+        return $prefix.now()->format('YmdHis').Str::upper(Str::random(6));
     }
 }

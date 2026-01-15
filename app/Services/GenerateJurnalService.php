@@ -8,6 +8,7 @@ use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Carbon;
 use RuntimeException;
 
@@ -38,23 +39,22 @@ class GenerateJurnalService
                 throw new RuntimeException('Tidak ada detail transaksi untuk diposting ke jurnal.');
             }
 
+            $totals = $this->calculateRevenueTotals($trx, $details);
+            $netAllocations = $this->allocateNetAmounts($details, $totals['dpp']);
+
             $arCode = $this->resolveCoaCode(self::COA_AR);
             $vatCode = null;
 
-            $totalNet = 0;
-            $totalVat = 0;
+            $totalNet = $totals['dpp'];
+            $totalVat = $totals['ppn'];
             $entries = [];
 
             foreach ($details as $detail) {
-                $netAmount = $this->getDetailNetAmount($detail);
-                $vatAmount = $this->getDetailVatAmount($detail);
+                $netAmount = (int) ($netAllocations[$detail->id_detail] ?? 0);
 
                 if (! $detail->kode_akun_pendapatan) {
                     throw new RuntimeException('Kode akun pendapatan wajib di detail transaksi.');
                 }
-
-                $totalNet += $netAmount;
-                $totalVat += $vatAmount;
 
                 $entries[] = $this->makeEntry([
                     'tgl_jurnal' => $trx->tgl_transaksi,
@@ -89,7 +89,7 @@ class GenerateJurnalService
                 'keterangan' => 'Accounts receivable',
                 'kode_akun' => $arCode,
                 'posisi_dr_cr' => 'D',
-                'nominal' => $totalNet + $totalVat,
+                'nominal' => $totals['total'],
                 'assignment' => $trx->no_transaksi,
             ]);
 
@@ -309,6 +309,60 @@ class GenerateJurnalService
         $vat = data_get($detail, 'ppn_amount');
 
         return $this->normalizeAmount($vat);
+    }
+
+    private function calculateRevenueTotals(TransaksiPenjualan $trx, $details): array
+    {
+        $subtotal = (int) $details->sum('subtotal');
+        $discountPercent = (float) ($trx->diskon ?? 0);
+        $discountAmount = (int) round($subtotal * ($discountPercent / 100));
+        $dpp = max($subtotal - $discountAmount, 0);
+
+        $table = 'transaksi_penjualans';
+        if (Schema::hasColumn($table, 'dpp_amount') && $trx->dpp_amount !== null) {
+            $dpp = (int) $trx->dpp_amount;
+        } elseif (Schema::hasColumn($table, 'subtotal_net') && $trx->subtotal_net !== null) {
+            $dpp = (int) $trx->subtotal_net;
+        }
+
+        $ppn = (int) round($dpp * 0.11);
+        if (Schema::hasColumn($table, 'ppn_amount') && $trx->ppn_amount !== null) {
+            $ppn = (int) $trx->ppn_amount;
+        } elseif (Schema::hasColumn($table, 'total_ppn') && $trx->total_ppn !== null) {
+            $ppn = (int) $trx->total_ppn;
+        }
+
+        return [
+            'subtotal' => $subtotal,
+            'diskon' => $discountAmount,
+            'dpp' => $dpp,
+            'ppn' => $ppn,
+            'total' => $dpp + $ppn,
+        ];
+    }
+
+    private function allocateNetAmounts($details, int $dpp): array
+    {
+        $subtotal = (int) $details->sum('subtotal');
+        $allocations = [];
+        $allocated = 0;
+        $lastIndex = $details->count() - 1;
+
+        foreach ($details as $index => $detail) {
+            if ($subtotal <= 0) {
+                $net = 0;
+            } elseif ($index === $lastIndex) {
+                $net = $dpp - $allocated;
+            } else {
+                $share = ((int) $detail->subtotal) / $subtotal;
+                $net = (int) round($share * $dpp);
+            }
+
+            $allocated += $net;
+            $allocations[$detail->id_detail] = $net;
+        }
+
+        return $allocations;
     }
 
     private function normalizeAmount($value): int

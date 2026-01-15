@@ -20,10 +20,6 @@ class EResepService
 
             $this->ensureDoctorOwnsRme($rme, $dokter);
 
-            if ($rme->status_rme !== 'final') {
-                throw new RuntimeException('RME belum final, e-Resep tidak bisa dibuat.');
-            }
-
             $existing = $rme->eResep()->first();
             if ($existing) {
                 if (! $existing->id_pasien && $rme->id_pasien) {
@@ -65,15 +61,15 @@ class EResepService
             $eresep->save();
 
             if (is_array($itemsPayload)) {
-                $existing = $eresep->items()->get()->keyBy('id_item');
+                $existing = $eresep->items()->get()->keyBy('id');
                 $incomingIds = [];
 
                 foreach ($itemsPayload as $payload) {
+                    $rowId = $payload['id'] ?? null;
                     $itemId = $payload['id_item'] ?? null;
                     if (! $itemId) {
                         continue;
                     }
-                    $incomingIds[] = $itemId;
 
                     $item = Item::whereKey($itemId)->firstOrFail();
 
@@ -87,15 +83,17 @@ class EResepService
                         'catatan_item' => $payload['catatan_item'] ?? null,
                     ];
 
-                    if ($existing->has($itemId)) {
-                        $existing->get($itemId)->update($data);
+                    if ($rowId && $existing->has($rowId)) {
+                        $existing->get($rowId)->update($data);
+                        $incomingIds[] = $rowId;
                     } else {
-                        EResepItem::create($data);
+                        $created = EResepItem::create($data);
+                        $incomingIds[] = $created->getKey();
                     }
                 }
 
                 if ($incomingIds !== []) {
-                    $eresep->items()->whereNotIn('id_item', $incomingIds)->delete();
+                    $eresep->items()->whereNotIn('id', $incomingIds)->delete();
                 } else {
                     $eresep->items()->delete();
                 }

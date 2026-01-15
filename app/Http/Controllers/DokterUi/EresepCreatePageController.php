@@ -72,10 +72,6 @@ class EresepCreatePageController extends Controller
             return back()->withErrors(['rme' => 'RME tidak ditemukan.']);
         }
 
-        if ($rme->status_rme !== 'final') {
-            return back()->withErrors(['rme' => 'Finalisasi RME untuk membuat e-Resep.']);
-        }
-
         if ($rme->id_dokter && $rme->id_dokter !== $dokter->id_dokter) {
             return back()->withErrors(['rme' => 'RME sudah diklaim dokter lain.']);
         }

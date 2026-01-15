@@ -55,14 +55,22 @@ class EResepPageController extends Controller
         return back()->with('success', 'e-Resep tersimpan.');
     }
 
-    public function finalize(EResep $eresep, EResepService $service): RedirectResponse
+    public function finalize(EResepUpdateRequest $request, EResep $eresep, EResepService $service): RedirectResponse
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
             abort(403, 'Dokter tidak ditemukan.');
         }
 
+        $payload = $request->validated();
+        $header = [
+            'tgl_eresep' => $payload['tgl_eresep'] ?? null,
+            'catatan' => $payload['catatan'] ?? null,
+        ];
+        $items = $payload['items'] ?? null;
+
         try {
+            $service->updateDraft($eresep, $dokter, $header, $items);
             $service->finalize($eresep, $dokter);
         } catch (RuntimeException $e) {
             return back()->withErrors(['eresep' => $e->getMessage()]);

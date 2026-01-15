@@ -3,12 +3,15 @@
 namespace App\Services;
 
 use App\Models\Pembayaran;
+use App\Models\JurnalEntry;
 use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use RuntimeException;
+use App\Services\TransaksiPostingService;
 
 class PaymentService
 {
@@ -20,6 +23,8 @@ class PaymentService
             if ($trx->detailTransaksis->isEmpty()) {
                 throw new RuntimeException('Transaksi harus memiliki minimal 1 detail.');
             }
+
+            $this->ensureFinalized($trx);
 
             $totalTagihan = $this->resolveTotalTagihan($trx);
 
@@ -48,6 +53,8 @@ class PaymentService
             $trx->status_pembayaran = 'paid';
             $trx->save();
 
+            app(InvoiceNumberService::class)->ensureInvoiceNumber($trx);
+
             app(PaymentJournalService::class)->postCustomerPayment($pembayaran);
 
             return $pembayaran->refresh();
@@ -63,6 +70,8 @@ class PaymentService
             if ($trx->detailTransaksis->isEmpty()) {
                 throw new RuntimeException('Transaksi harus memiliki minimal 1 detail.');
             }
+
+            $this->ensureFinalized($trx);
 
             $totalTagihan = (int) $this->resolveTotalTagihan($trx);
 
@@ -164,6 +173,8 @@ class PaymentService
         if ($trx) {
             $trx->status_pembayaran = 'paid';
             $trx->save();
+
+            app(InvoiceNumberService::class)->ensureInvoiceNumber($trx);
         }
 
         app(PaymentJournalService::class)->postQrisSettlement($pembayaran);
@@ -173,34 +184,9 @@ class PaymentService
 
     private function resolveTotalTagihan(TransaksiPenjualan $trx): int
     {
-        $table = 'transaksi_penjualans';
+        $totals = $this->calculateTotals($trx);
 
-        if (Schema::hasColumn($table, 'total_tagihan') && $trx->total_tagihan !== null) {
-            return (int) $trx->total_tagihan;
-        }
-        if (Schema::hasColumn($table, 'grand_total') && $trx->grand_total !== null) {
-            return (int) $trx->grand_total;
-        }
-        if (Schema::hasColumn($table, 'total') && $trx->total !== null) {
-            return (int) $trx->total;
-        }
-
-        $totalNet = 0;
-        $totalPpn = 0;
-
-        foreach ($trx->detailTransaksis as $detail) {
-            $net = data_get($detail, 'subtotal_net');
-            if ($net === null) {
-                $net = $detail->subtotal;
-            }
-
-            $ppn = data_get($detail, 'ppn_amount', 0);
-
-            $totalNet += (int) $net;
-            $totalPpn += (int) $ppn;
-        }
-
-        return $totalNet + $totalPpn;
+        return $totals['total'];
     }
 
     private function generateOrderId(TransaksiPenjualan $trx): string
@@ -214,6 +200,12 @@ class PaymentService
     {
         $pasien = $trx->pasien;
 
+        $totals = $this->calculateTotals($trx);
+        $subtotal = $totals['subtotal'];
+        $discountPercent = $totals['discount_percent'];
+        $discountAmount = $totals['diskon'];
+        $ppn = $totals['ppn'];
+
         $items = $trx->detailTransaksis->map(function ($detail) {
             return [
                 'id' => $detail->id_item ?? $detail->id_detail,
@@ -222,6 +214,34 @@ class PaymentService
                 'name' => $detail->nama_item_snapshot ?? $detail->id_item ?? 'Item',
             ];
         })->values()->all();
+
+        if ($discountAmount > 0) {
+            $items[] = [
+                'id' => 'DISKON',
+                'price' => -$discountAmount,
+                'quantity' => 1,
+                'name' => sprintf('Diskon (%.2f%%)', $discountPercent),
+            ];
+        }
+        if ($ppn > 0) {
+            $items[] = [
+                'id' => 'PPN',
+                'price' => $ppn,
+                'quantity' => 1,
+                'name' => 'PPN 11%',
+            ];
+        }
+
+        $itemsTotal = collect($items)->sum(fn ($item) => (int) $item['price'] * (int) $item['quantity']);
+        if ($itemsTotal !== $grossAmount && $items !== []) {
+            $delta = $grossAmount - $itemsTotal;
+            $items[] = [
+                'id' => 'PENYESUAIAN',
+                'price' => $delta,
+                'quantity' => 1,
+                'name' => 'Penyesuaian',
+            ];
+        }
 
         $customerDetails = [
             'first_name' => $pasien?->no_rm ?? $pasien?->id_pasien ?? 'Customer',
@@ -250,6 +270,61 @@ class PaymentService
         if (Schema::hasColumn('pembayarans', $field)) {
             $pembayaran->{$field} = $value;
         }
+    }
+
+    public function calculateTotals(TransaksiPenjualan $trx): array
+    {
+        $details = $trx->relationLoaded('detailTransaksis')
+            ? $trx->detailTransaksis
+            : $trx->detailTransaksis()->get();
+
+        $subtotal = 0;
+        foreach ($details as $detail) {
+            $subtotal += (int) $detail->qty * (int) $detail->harga_satuan;
+        }
+
+        $discountPercent = (float) ($trx->diskon ?? 0);
+        $discountAmount = (int) round($subtotal * ($discountPercent / 100));
+        $dpp = max($subtotal - $discountAmount, 0);
+        $ppn = (int) round($dpp * 0.11);
+        $total = (int) ($dpp + $ppn);
+
+        if ($ppn > 0 && Schema::hasColumn('transaksi_penjualans', 'total') && $trx->total !== null) {
+            if ((int) $trx->total === $dpp) {
+                Log::warning('transaksi.total_missing_ppn', [
+                    'id_transaksi' => $trx->id_transaksi,
+                    'subtotal' => $subtotal,
+                    'diskon_percent' => $discountPercent,
+                    'dpp' => $dpp,
+                    'ppn' => $ppn,
+                    'total_db' => (int) $trx->total,
+                ]);
+            }
+        }
+
+        return [
+            'subtotal' => $subtotal,
+            'discount_percent' => $discountPercent,
+            'diskon' => $discountAmount,
+            'dpp' => $dpp,
+            'ppn' => $ppn,
+            'total' => $total,
+        ];
+    }
+
+    private function ensureFinalized(TransaksiPenjualan $trx): void
+    {
+        $hasRevenue = JurnalEntry::where('ref_type', 'revenue')
+            ->where('ref_id', $trx->id_transaksi)
+            ->exists();
+
+        if ($hasRevenue) {
+            return;
+        }
+
+        // Revenue journals were missing because some POS flows created payments before finalize(),
+        // so postRevenue never ran; finalize-before-payment guarantees the revenue entries exist.
+        app(TransaksiPostingService::class)->finalize($trx);
     }
 
     private function generatePembayaranId(): string

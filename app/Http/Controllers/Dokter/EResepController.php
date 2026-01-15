@@ -56,14 +56,22 @@ class EResepController extends Controller
         ]);
     }
 
-    public function finalize(EResep $eresep, EResepService $service): JsonResponse
+    public function finalize(EResepUpdateRequest $request, EResep $eresep, EResepService $service): JsonResponse
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
             return response()->json(['message' => 'Dokter tidak ditemukan.'], 403);
         }
 
+        $payload = $request->validated();
+        $header = [
+            'tgl_eresep' => $payload['tgl_eresep'] ?? null,
+            'catatan' => $payload['catatan'] ?? null,
+        ];
+        $items = $payload['items'] ?? null;
+
         try {
+            $service->updateDraft($eresep, $dokter, $header, $items);
             $updated = $service->finalize($eresep, $dokter);
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);

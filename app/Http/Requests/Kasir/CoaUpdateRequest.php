@@ -13,11 +13,24 @@ class CoaUpdateRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $amount = $this->input('opening_amount');
+        if ($amount !== null) {
+            $this->merge([
+                'opening_amount' => preg_replace('/\\D+/', '', (string) $amount),
+            ]);
+        }
+    }
+
     public function rules(): array
     {
         $rules = [
             'nama_akun' => ['required', 'string', 'max:255'],
             'tipe' => ['required', 'string', 'max:20', Rule::in(['asset', 'liability', 'equity', 'revenue', 'expense'])],
+            'opening_as_of_date' => ['nullable', 'date', 'required_with:opening_amount'],
+            'opening_amount' => ['nullable', 'integer', 'required_with:opening_as_of_date'],
+            'opening_notes' => ['nullable', 'string', 'max:255'],
         ];
 
         if (Schema::hasColumn('coas', 'is_active')) {

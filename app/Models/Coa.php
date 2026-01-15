@@ -35,4 +35,9 @@ class Coa extends Model
     {
         return $this->hasMany(JurnalEntry::class, 'kode_akun', 'kode_akun');
     }
+
+    public function openingBalances(): HasMany
+    {
+        return $this->hasMany(CoaOpeningBalance::class, 'kode_akun', 'kode_akun');
+    }
 }

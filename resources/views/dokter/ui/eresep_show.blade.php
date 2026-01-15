@@ -42,9 +42,15 @@
     </div>
 
     <div class="mb-6">
-        <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.eresep.index') }}">
-            ← Kembali ke Daftar e-Resep
-        </a>
+        @if ($eresep->id_rme)
+            <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.rme.show', $eresep->id_rme) }}">
+                ← Kembali ke RME
+            </a>
+        @else
+            <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.eresep.index') }}">
+                ← Kembali ke Daftar e-Resep
+            </a>
+        @endif
     </div>
 
     @if ($isFinal)
@@ -136,6 +142,13 @@
                                                     placeholder="Cari nama obat"
                                                     class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                                                     data-item-input
+                                                />
+                                                <p class="mt-1 hidden text-xs font-medium text-red-600" data-row-error></p>
+                                                <input
+                                                    type="hidden"
+                                                    name="items[{{ $index }}][id]"
+                                                    value="{{ old("items.$index.id", $item->id) }}"
+                                                    data-item-row-id
                                                 />
                                                 <input
                                                     type="hidden"
@@ -243,6 +256,7 @@
             <form
                 method="POST"
                 action="{{ route('dokter.ui.eresep.finalize', $eresep) }}"
+                id="eresep-finalize-form"
                 onsubmit="return confirm('⚠️ PERINGATAN: Finalisasi e-Resep tidak dapat dibatalkan.\n\nApakah Anda yakin ingin memfinalisasi e-Resep ini? Pastikan semua obat sudah benar.')"
             >
                 @csrf
@@ -275,6 +289,7 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Obat</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Jumlah</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Satuan</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Dosis</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Aturan Pakai</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Catatan</th>
@@ -288,13 +303,14 @@
                                     <div class="mt-1 text-xs text-slate-500">ID: {{ $item->id_item }}</div>
                                 </td>
                                 <td class="px-6 py-4 text-slate-700">{{ $item->qty }}</td>
+                                <td class="px-6 py-4 text-slate-700">{{ $item->item?->satuan ?? '-' }}</td>
                                 <td class="px-6 py-4 text-slate-700">{{ $item->dosis ?? '-' }}</td>
                                 <td class="px-6 py-4 text-slate-700">{{ $item->aturan_pakai ?? '-' }}</td>
                                 <td class="px-6 py-4 text-slate-700">{{ $item->catatan_item ?? '-' }}</td>
                             </tr>
                         @empty
                             <tr>
-                                <td class="px-6 py-8 text-center text-slate-500" colspan="5">
+                                <td class="px-6 py-8 text-center text-slate-500" colspan="6">
                                     <div class="text-sm">Tidak ada obat dalam resep ini.</div>
                                 </td>
                             </tr>
@@ -325,6 +341,8 @@
                                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                                 data-item-input
                             />
+                            <p class="mt-1 hidden text-xs font-medium text-red-600" data-row-error></p>
+                            <input type="hidden" name="__NAME__[id]" value="" data-item-row-id />
                             <input type="hidden" name="__NAME__[id_item]" value="" data-item-id />
                             <div
                                 class="item-results absolute z-10 mt-1 hidden w-full rounded-lg border border-slate-200 bg-white shadow-lg"
@@ -390,13 +408,32 @@
                 const addButton = document.getElementById('add-row');
                 const template = document.getElementById('row-template');
                 const searchUrl = "{{ route('dokter.ui.items.search') }}";
-                let index = body ? body.querySelectorAll('input[name*="[id_item]"]').length : 0;
+                const extractIndex = (name) => {
+                    const match = name.match(/items\[(\d+)]/);
+                    return match ? Number(match[1]) : null;
+                };
+                const getNextIndex = () => {
+                    if (!body) {
+                        return 0;
+                    }
+                    const inputs = body.querySelectorAll('input[name^="items["]');
+                    let maxIndex = -1;
+                    inputs.forEach((input) => {
+                        const idx = extractIndex(input.name || '');
+                        if (idx !== null && idx > maxIndex) {
+                            maxIndex = idx;
+                        }
+                    });
+                    return maxIndex + 1;
+                };
+                let index = getNextIndex();
 
                 const attachSearch = (row) => {
                     const input = row.querySelector('[data-item-input]');
                     const hidden = row.querySelector('[data-item-id]');
                     const results = row.querySelector('.item-results');
                     const idDisplay = row.querySelector('input[readonly]');
+                    const error = row.querySelector('[data-row-error]');
 
                     if (!input || !hidden || !results) {
                         return;
@@ -452,6 +489,10 @@
                         if (idDisplay) {
                             idDisplay.value = '';
                         }
+                        if (error) {
+                            error.textContent = '';
+                            error.classList.add('hidden');
+                        }
                         const query = input.value.trim();
                         if (!query) {
                             results.innerHTML = '';
@@ -483,6 +524,10 @@
                         hidden.value = target.dataset.id || '';
                         if (idDisplay) {
                             idDisplay.value = target.dataset.id || '';
+                        }
+                        if (error) {
+                            error.textContent = '';
+                            error.classList.add('hidden');
                         }
                         hideResults();
                     });
@@ -520,21 +565,60 @@
                 }
 
                 if (form) {
-                    form.addEventListener('submit', () => {
+                    form.addEventListener('submit', (event) => {
                         const rows = body ? Array.from(body.querySelectorAll('tr')) : [];
+                        let hasError = false;
                         rows.forEach((row) => {
                             const idItem = row.querySelector('input[name*="[id_item]"]');
                             const qty = row.querySelector('input[name*="[qty]"]');
-                            if (idItem && idItem.value.trim() === '') {
-                                row.remove();
-                                return;
-                            }
-                            if (qty && qty.value.trim() === '') {
-                                row.remove();
+                            const name = row.querySelector('input[name*="[nama_item]"]');
+                            const dosis = row.querySelector('input[name*="[dosis]"]');
+                            const aturan = row.querySelector('input[name*="[aturan_pakai]"]');
+                            const catatan = row.querySelector('input[name*="[catatan_item]"]');
+                            const error = row.querySelector('[data-row-error]');
+                            const hasContent = [name, qty, dosis, aturan, catatan]
+                                .some((field) => field && field.value.trim() !== '');
+                            if (hasContent && idItem && idItem.value.trim() === '') {
+                                hasError = true;
+                                if (error) {
+                                    error.textContent = 'Pilih obat dari hasil pencarian.';
+                                    error.classList.remove('hidden');
+                                }
+                            } else if (error) {
+                                error.textContent = '';
+                                error.classList.add('hidden');
                             }
                         });
+                        if (hasError) {
+                            event.preventDefault();
+                        }
                     });
                 }
+            })();
+        </script>
+
+        <script>
+            (function () {
+                const draftForm = document.getElementById('eresep-form');
+                const finalizeForm = document.getElementById('eresep-finalize-form');
+                if (!draftForm || !finalizeForm) {
+                    return;
+                }
+                finalizeForm.addEventListener('submit', () => {
+                    finalizeForm.querySelectorAll('input[data-clone]').forEach((input) => input.remove());
+                    const data = new FormData(draftForm);
+                    data.forEach((value, key) => {
+                        if (key === '_token' || key === '_method') {
+                            return;
+                        }
+                        const hidden = document.createElement('input');
+                        hidden.type = 'hidden';
+                        hidden.name = key;
+                        hidden.value = value;
+                        hidden.setAttribute('data-clone', '1');
+                        finalizeForm.appendChild(hidden);
+                    });
+                });
             })();
         </script>
     @endif

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Kasir\CoaStoreRequest;
 use App\Http\Requests\Kasir\CoaUpdateRequest;
 use App\Models\Coa;
+use App\Models\CoaOpeningBalance;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,7 @@ class CoaController extends Controller
         'revenue' => 'Revenue',
         'expense' => 'Expense',
     ];
+    private const OPENING_ALLOWED_TYPES = ['asset', 'liability', 'equity'];
 
     public function index(Request $request): View
     {
@@ -57,6 +59,7 @@ class CoaController extends Controller
         return view('kasir.coa.create', [
             'tipeOptions' => self::TIPE_OPTIONS,
             'hasIsActive' => $hasIsActive,
+            'openingBalance' => null,
         ]);
     }
 
@@ -73,6 +76,7 @@ class CoaController extends Controller
         }
 
         $coa->save();
+        $this->upsertOpeningBalance($request, $coa);
 
         return redirect()
             ->route('kasir.coa.index')
@@ -82,11 +86,19 @@ class CoaController extends Controller
     public function edit(Coa $coa): View
     {
         $hasIsActive = Schema::hasColumn('coas', 'is_active');
+        $openingBalance = null;
+        if (Schema::hasTable('coa_opening_balances')) {
+            $openingBalance = CoaOpeningBalance::where('kode_akun', $coa->kode_akun)
+                ->orderByDesc('as_of_date')
+                ->with(['createdBy', 'updatedBy'])
+                ->first();
+        }
 
         return view('kasir.coa.edit', [
             'coa' => $coa,
             'tipeOptions' => self::TIPE_OPTIONS,
             'hasIsActive' => $hasIsActive,
+            'openingBalance' => $openingBalance,
         ]);
     }
 
@@ -102,6 +114,7 @@ class CoaController extends Controller
         }
 
         $coa->save();
+        $this->upsertOpeningBalance($request, $coa);
 
         return redirect()
             ->route('kasir.coa.index')
@@ -121,5 +134,50 @@ class CoaController extends Controller
         return redirect()
             ->back()
             ->with('success', 'COA berhasil dihapus.');
+    }
+
+    private function upsertOpeningBalance(Request $request, Coa $coa): void
+    {
+        if (! in_array($coa->tipe, self::OPENING_ALLOWED_TYPES, true)) {
+            return;
+        }
+
+        if (! Schema::hasTable('coa_opening_balances')) {
+            return;
+        }
+
+        $asOf = $request->input('opening_as_of_date');
+        $amount = $request->input('opening_amount');
+
+        if ($asOf === null || $asOf === '' || $amount === null || $amount === '') {
+            return;
+        }
+
+        $notes = $request->input('opening_notes');
+        $userId = auth()->id();
+
+        $opening = CoaOpeningBalance::where('kode_akun', $coa->kode_akun)
+            ->where('as_of_date', $asOf)
+            ->first();
+
+        if ($opening) {
+            $opening->amount = (int) $amount;
+            $opening->notes = $notes;
+            if ($userId) {
+                $opening->updated_by = $userId;
+            }
+            $opening->save();
+            return;
+        }
+
+        $opening = new CoaOpeningBalance([
+            'kode_akun' => $coa->kode_akun,
+            'as_of_date' => $asOf,
+            'amount' => (int) $amount,
+            'notes' => $notes,
+            'created_by' => $userId,
+            'updated_by' => $userId,
+        ]);
+        $opening->save();
     }
 }

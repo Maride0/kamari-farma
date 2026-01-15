@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Schema;
 
 class TransaksiPenjualan extends Model
 {
@@ -74,5 +75,33 @@ class TransaksiPenjualan extends Model
     public function pembayarans(): HasMany
     {
         return $this->hasMany(Pembayaran::class, 'id_transaksi', 'id_transaksi');
+    }
+
+    public static function invoiceColumn(): ?string
+    {
+        static $column = null;
+
+        if ($column !== null) {
+            return $column !== '' ? $column : null;
+        }
+
+        foreach (['no_invoice', 'invoice_no', 'nomor_invoice', 'invoice_number'] as $candidate) {
+            if (Schema::hasColumn('transaksi_penjualans', $candidate)) {
+                $column = $candidate;
+
+                return $column;
+            }
+        }
+
+        $column = '';
+
+        return null;
+    }
+
+    public function invoiceNumber(): ?string
+    {
+        $column = self::invoiceColumn();
+
+        return $column ? ($this->{$column} ?? null) : null;
     }
 }

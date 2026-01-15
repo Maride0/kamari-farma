@@ -70,6 +70,11 @@ class RmeService
                 throw new RuntimeException('Keluhan dan diagnosis wajib diisi sebelum final.');
             }
 
+            $draftEresep = $rme->eResep()->first();
+            if ($draftEresep && $draftEresep->status_eresep !== 'final') {
+                throw new RuntimeException('Masih ada e-Resep draft. Finalisasi e-Resep dulu sebelum finalisasi RME.');
+            }
+
             $rme->status_rme = 'final';
             $rme->save();
 

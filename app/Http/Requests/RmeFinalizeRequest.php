@@ -13,7 +13,25 @@ class RmeFinalizeRequest extends FormRequest
 
     public function rules(): array
     {
-        return [];
+        return [
+            'tanggal_kunjungan' => ['nullable', 'date'],
+            'tgl_kunjungan' => ['nullable', 'date'],
+            'keluhan' => ['nullable', 'string'],
+            'pemeriksaan' => ['nullable', 'string'],
+            'diagnosis' => ['nullable', 'string'],
+            'icd10_code_id' => ['nullable', 'integer', 'exists:icd10_codes,id'],
+            'diagnosis_text' => ['nullable', 'string'],
+            'assessment' => ['nullable', 'string'],
+            'tindakan' => ['nullable', 'string'],
+            'catatan_tambahan' => ['nullable', 'string'],
+            'tekanan_darah' => ['nullable', 'string', 'max:20'],
+            'nadi' => ['nullable', 'integer', 'min:0'],
+            'suhu' => ['nullable', 'numeric', 'min:0'],
+            'rr' => ['nullable', 'integer', 'min:0'],
+            'spo2' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'berat_badan' => ['nullable', 'numeric', 'min:0'],
+            'tinggi_badan' => ['nullable', 'numeric', 'min:0'],
+        ];
     }
 
     public function withValidator($validator): void
@@ -25,9 +43,41 @@ class RmeFinalizeRequest extends FormRequest
                 return;
             }
 
-            if (! $rme->keluhan || ! $rme->diagnosis) {
+            if ($rme->eResep && $rme->eResep->status_eresep !== 'final') {
+                $validator->errors()->add('rme', 'Masih ada e-Resep draft. Finalisasi e-Resep dulu sebelum finalisasi RME.');
+            }
+
+            $keluhan = $this->input('keluhan', $rme->keluhan);
+            $diagnosis = $this->input('diagnosis', $rme->diagnosis);
+
+            if (! $keluhan || ! $diagnosis) {
                 $validator->errors()->add('rme', 'Keluhan dan diagnosis wajib diisi sebelum final.');
             }
         });
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->merge($this->nullifyEmpty([
+            'tekanan_darah',
+            'nadi',
+            'suhu',
+            'rr',
+            'spo2',
+            'berat_badan',
+            'tinggi_badan',
+        ]));
+    }
+
+    private function nullifyEmpty(array $fields): array
+    {
+        $updates = [];
+        foreach ($fields as $field) {
+            if ($this->has($field) && $this->input($field) === '') {
+                $updates[$field] = null;
+            }
+        }
+
+        return $updates;
     }
 }

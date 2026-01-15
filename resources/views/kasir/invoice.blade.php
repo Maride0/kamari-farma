@@ -140,6 +140,11 @@
         $dokter = $trx->dokter;
         $kasir = $trx->kasir;
         $fmt = fn ($value) => number_format((int) $value, 0, ',', '.');
+        $rawTrx = preg_replace('/[^A-Za-z0-9]/', '', (string) $trx->id_transaksi);
+        $invoiceFallback = 'INV-'.($trx->tgl_transaksi?->format('Ymd') ?? now()->format('Ymd')).'-'.substr($rawTrx, -6);
+        $displayInvoice = $trx->invoiceNumber() ?: $invoiceFallback;
+        $dokterSpesialisasi = trim((string) ($dokter?->spesialisasi ?? ''));
+        $showSpesialisasi = $dokterSpesialisasi !== '' && strtolower($dokterSpesialisasi) !== 'umum';
     @endphp
     <div class="container">
         <div class="actions no-print">
@@ -149,7 +154,8 @@
         <div class="header">
             <div>
                 <div class="title">INVOICE / STRUK</div>
-                <div class="muted">No. Transaksi: {{ $trx->no_transaksi }} ({{ $trx->id_transaksi }})</div>
+                <div class="muted">No. Invoice: {{ $displayInvoice }}</div>
+                <div class="muted">No. Transaksi: {{ $trx->id_transaksi }}</div>
                 <div class="muted">Tanggal: {{ optional($trx->tgl_transaksi)->format('d M Y') ?? '-' }}</div>
             </div>
             <div class="meta">
@@ -171,12 +177,16 @@
                 <div class="card">
                     <strong>Dokter</strong><br>
                     {{ $dokter?->user?->name ?? $dokter?->id_dokter ?? '-' }}<br>
-                    <span class="muted">{{ $dokter?->spesialisasi ?? '-' }}</span>
+                    @if ($showSpesialisasi)
+                        <span class="muted">{{ $dokterSpesialisasi }}</span>
+                    @endif
                 </div>
                 <div class="card">
                     <strong>Kasir</strong><br>
                     {{ $kasir?->user?->name ?? $kasir?->id_kasir ?? '-' }}<br>
-                    <span class="muted">Shift: {{ $kasir?->shift_jaga ?? '-' }}</span>
+                    @if (! empty($kasir?->shift_jaga))
+                        <span class="muted">Shift: {{ $kasir->shift_jaga }}</span>
+                    @endif
                 </div>
             </div>
         </div>
@@ -188,9 +198,9 @@
                     <tr>
                         <th>Nama Item</th>
                         <th class="text-right">Qty</th>
+                        <th>Satuan</th>
                         <th class="text-right">Harga Satuan</th>
                         <th class="text-right">Subtotal</th>
-                        <th>Kode Akun</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -198,9 +208,9 @@
                         <tr>
                             <td>{{ $detail->nama_item_snapshot ?? '-' }}</td>
                             <td class="text-right">{{ $detail->qty }}</td>
+                            <td>{{ $detail->satuan_snapshot ?? $detail->item?->satuan ?? '-' }}</td>
                             <td class="text-right">{{ $fmt($detail->harga_satuan) }}</td>
                             <td class="text-right">{{ $fmt($detail->subtotal) }}</td>
-                            <td class="muted">{{ $detail->kode_akun_pendapatan ?? '-' }}</td>
                         </tr>
                     @empty
                         <tr>

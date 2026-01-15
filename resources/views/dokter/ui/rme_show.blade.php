@@ -384,23 +384,17 @@
             <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">E-Resep</p>
                 <div class="mt-4 space-y-3">
-                    @if ($status === 'final')
-                        <form method="POST" action="{{ route('dokter.ui.eresep.store-from-rme') }}">
-                            @csrf
-                            <input type="hidden" name="id_rme" value="{{ $rme->id_rme }}" />
-                            <button
-                                type="submit"
-                                class="inline-flex w-full items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition-all hover:bg-slate-800"
-                            >
-                                Buat / Buka e-Resep
-                            </button>
-                        </form>
-                    @else
-                        <span class="inline-flex w-full items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                            e-Resep belum tersedia
-                        </span>
-                        <p class="text-xs text-slate-500">Finalisasi RME untuk membuat e-Resep.</p>
-                    @endif
+                    <form method="POST" action="{{ route('dokter.ui.eresep.store-from-rme') }}">
+                        @csrf
+                        <input type="hidden" name="id_rme" value="{{ $rme->id_rme }}" />
+                        <button
+                            type="submit"
+                            class="inline-flex w-full items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition-all hover:bg-slate-800"
+                        >
+                            Buat / Buka e-Resep
+                        </button>
+                    </form>
+                    <p class="text-xs text-slate-500">e-Resep dapat dibuat sebelum RME difinalkan.</p>
                 </div>
             </div>
         </div>
@@ -453,10 +447,14 @@
                     <p class="mt-1 text-xs text-amber-700">
                         Setelah difinalisasi, RME tidak dapat diubah lagi. Pastikan semua data sudah lengkap dan benar.
                     </p>
+                    @error('rme')
+                        <p class="mt-2 text-xs font-semibold text-rose-700">{{ $message }}</p>
+                    @enderror
                 </div>
                 <form
                     method="POST"
                     action="{{ route('dokter.ui.rme.finalize', $rme) }}"
+                    id="rme-finalize-form"
                     onsubmit="return confirm('Setelah difinalisasi, data tidak dapat diubah. Lanjutkan?')"
                 >
                     @csrf
@@ -503,6 +501,33 @@
 
             icdInput.addEventListener('input', syncIcd10Id);
             icdInput.addEventListener('change', syncIcd10Id);
+        })();
+    </script>
+
+    <script>
+        (function () {
+            var draftForm = document.getElementById('rme-draft-form');
+            var finalizeForm = document.getElementById('rme-finalize-form');
+            if (!draftForm || !finalizeForm) {
+                return;
+            }
+            finalizeForm.addEventListener('submit', function () {
+                finalizeForm.querySelectorAll('input[data-clone]').forEach(function (input) {
+                    input.remove();
+                });
+                var data = new FormData(draftForm);
+                data.forEach(function (value, key) {
+                    if (key === '_token' || key === '_method') {
+                        return;
+                    }
+                    var hidden = document.createElement('input');
+                    hidden.type = 'hidden';
+                    hidden.name = key;
+                    hidden.value = value;
+                    hidden.setAttribute('data-clone', '1');
+                    finalizeForm.appendChild(hidden);
+                });
+            });
         })();
     </script>
 @endsection

@@ -12,59 +12,29 @@
         $statusLabel = $selected?->status_pembayaran ?? null;
         $qrisStatus = $qrisPayment['status_pembayaran'] ?? null;
         $qrisHasPayment = ! empty($qrisPayment);
-        $qrisIsUnpaid = $qrisStatus === 'unpaid';
-        $qrisIsFailed = in_array($qrisStatus, ['expired', 'failed'], true);
+        $qrisIsInProgress = $qrisFlags['is_in_progress'] ?? false;
+        $qrisIsFailed = $qrisFlags['is_failed'] ?? false;
+        $canResetPayment = $selected && ($qrisIsInProgress || $qrisIsFailed);
+        $isPaid = $selected
+            && ($statusLabel === 'paid'
+                || ($qrisStatus && in_array($qrisStatus, $settledStatuses ?? [], true)));
     @endphp
 
-    <div class="min-h-[calc(100vh-120px)] bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
+    <div class="bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
         <div class="grid gap-6 lg:grid-cols-[300px_1fr_360px]">
-            <aside class="space-y-4">
-                <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div class="flex items-center justify-between">
-                        <h3 class="text-sm font-semibold text-slate-800">Kunjungan siap kasir</h3>
-                        <span class="text-xs text-slate-500">{{ $rmeVisits->count() }} kunjungan</span>
-                    </div>
-                    <div class="mt-4 max-h-[360px] space-y-3 overflow-y-auto pr-1">
-                        @forelse ($rmeVisits as $rme)
-                            @php
-                                $pasienLabel = $rme->pasien?->no_rm ?? $rme->id_pasien ?? '-';
-                                $dokterLabel = $rme->dokter?->nama_dokter ?? $rme->id_dokter ?? '-';
-                            @endphp
-                            <div class="rounded-xl border border-slate-200 bg-white px-3 py-3">
-                                <div class="text-xs text-slate-500">RME {{ $rme->id_rme }}</div>
-                                <div class="mt-1 text-sm font-semibold text-slate-800">{{ $pasienLabel }}</div>
-                                <div class="mt-1 text-xs text-slate-500">Dokter: {{ $dokterLabel }}</div>
-                                <div class="mt-1 text-xs text-slate-500">Kunjungan: {{ optional($rme->tgl_kunjungan)->format('d-m-Y') }}</div>
-                                <form method="POST" action="{{ route('kasir.pos.transaksi.create') }}" class="mt-3">
-                                    @csrf
-                                    <input type="hidden" name="id_rme" value="{{ $rme->id_rme }}" />
-                                    <button
-                                        type="submit"
-                                        class="inline-flex w-full items-center justify-center rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-700"
-                                    >
-                                        Pilih
-                                    </button>
-                                </form>
-                            </div>
-                        @empty
-                            <div class="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-500">
-                                Belum ada RME final.
-                            </div>
-                        @endforelse
-                    </div>
-                </div>
-
-                <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div class="flex items-center justify-between">
-                        <h3 class="text-sm font-semibold text-slate-800">Transaksi</h3>
+            <aside class="flex flex-col">
+                <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div class="flex items-center justify-between shrink-0">
+                        <h3 class="text-sm font-semibold text-slate-800">Transaksi draft</h3>
                         <span class="text-xs text-slate-500">{{ $transactions->count() }} daftar</span>
                     </div>
-                    <div class="mt-4 max-h-[360px] space-y-3 overflow-y-auto pr-1">
+                    <div class="mt-3 max-h-[72vh] space-y-2 overflow-y-auto pr-1">
                         @forelse ($transactions as $trx)
                             @php
                                 $isActive = $selectedId === $trx->id_transaksi;
                                 $amount = $trx->total ?? $trx->subtotal ?? 0;
                                 $kasirName = $trx->kasir?->user?->name ?? $trx->kasir?->id_kasir ?? '-';
+                                $displayRef = $trx->display_ref ?? ($trx->no_transaksi ?? $trx->id_transaksi);
                             @endphp
                             <form method="POST" action="{{ route('kasir.pos.transaksi.select', $trx->id_transaksi) }}">
                                 @csrf
@@ -74,7 +44,7 @@
                                 >
                                     <div class="flex items-start justify-between gap-2">
                                         <div>
-                                            <div class="text-xs text-slate-500">#{{ $trx->no_transaksi ?? $trx->id_transaksi }}</div>
+                                            <div class="text-xs text-slate-500">#{{ $displayRef }}</div>
                                             <div class="mt-1 text-sm font-semibold text-slate-800">Rp {{ number_format($amount, 0, ',', '.') }}</div>
                                         </div>
                                         <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
@@ -90,150 +60,41 @@
                             </div>
                         @endforelse
                     </div>
+                    <div class="shrink-0 pt-3">
+                        <form method="POST" action="{{ route('kasir.pos.transaksi.create') }}">
+                            @csrf
+                            <button
+                                type="submit"
+                                class="w-full rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50"
+                            >
+                                + Penjualan
+                            </button>
+                        </form>
+                    </div>
                 </div>
-
-                <form method="POST" action="{{ route('kasir.pos.transaksi.create') }}">
-                    @csrf
-                    <button
-                        type="submit"
-                        class="flex w-full items-center justify-center rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
-                    >
-                        + Penjualan
-                    </button>
-                </form>
             </aside>
 
-            <section class="space-y-4">
-                <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div class="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                            <h3 class="text-sm font-semibold text-slate-800">Keranjang</h3>
-                            <p class="text-xs text-slate-500">Kelola item transaksi kasir.</p>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <button
-                                type="button"
-                                data-open-eresep
-                                class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-teal-700 hover:border-teal-200 disabled:cursor-not-allowed disabled:opacity-60"
-                                @if (! $selected || $isLocked) disabled @endif
-                            >
-                                Ambil dari e-Resep
-                            </button>
+            <section class="flex flex-col">
+                <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div class="flex items-center justify-between gap-3 shrink-0">
+                        <div class="flex flex-1 items-center gap-2">
                             <button
                                 type="button"
                                 data-open-product
-                                class="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-600 hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-60"
-                                @if (! $selected || $isLocked) disabled @endif
+                                class="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 shadow-sm hover:border-slate-300 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                                @if (! $selected || $isLocked || $isPaid) disabled @endif
                             >
-                                <span class="text-slate-500">Cari barang (Shift + Space)</span>
+                                <span class="text-slate-400">Cari barang (Shift + Space)</span>
                             </button>
-                        </div>
-                    </div>
-
-                    @if ($selected && $isLocked)
-                        <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
-                            {{ $lockMessage }}
-                        </div>
-                    @endif
-
-                    @if (! $selected)
-                        <div class="mt-6 rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
-                            Pilih transaksi di sisi kiri atau pilih RME untuk mulai.
-                        </div>
-                    @else
-                        <div class="mt-6 overflow-x-auto">
-                            <table class="min-w-full divide-y divide-slate-200">
-                                <thead class="bg-slate-50">
-                                    <tr>
-                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Barang</th>
-                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Harga @</th>
-                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Jumlah</th>
-                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Satuan</th>
-                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Diskon</th>
-                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Subtotal</th>
-                                        <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Aksi</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-slate-100 bg-white">
-                                    @forelse ($cartItems as $detail)
-                                        <tr class="hover:bg-slate-50">
-                                            <td class="px-4 py-3">
-                                                <div class="flex items-center gap-2 text-sm font-semibold text-slate-800">
-                                                    <span>{{ $detail->nama_item_snapshot ?? $detail->item?->nama_item ?? '-' }}</span>
-                                                    @if ($detail->source === 'eresep')
-                                                        <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">e-Resep</span>
-                                                    @endif
-                                                </div>
-                                                <div class="text-xs text-slate-500">ID: {{ $detail->id_item ?? '-' }}</div>
-                                            </td>
-                                            <td class="px-4 py-3 text-sm text-slate-700">
-                                                Rp {{ number_format($detail->harga_satuan ?? 0, 0, ',', '.') }}
-                                            </td>
-                                            <td class="px-4 py-3">
-                                                <form
-                                                    method="POST"
-                                                    action="{{ route('kasir.pos.items.qty', [$selected->id_transaksi, $detail->id_detail]) }}"
-                                                    class="flex items-center gap-2"
-                                                >
-                                                    @csrf
-                                                    <input
-                                                        type="number"
-                                                        name="qty"
-                                                        min="1"
-                                                        value="{{ $detail->qty }}"
-                                                        class="w-20 rounded-lg border border-slate-200 px-2 py-1 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
-                                                        @if ($isLocked) disabled @endif
-                                                    />
-                                                    <button
-                                                        type="submit"
-                                                        class="text-xs font-semibold text-slate-600 hover:text-slate-900"
-                                                        @if ($isLocked) disabled @endif
-                                                    >
-                                                        Update
-                                                    </button>
-                                                </form>
-                                            </td>
-                                            <td class="px-4 py-3 text-sm text-slate-700">{{ $detail->satuan_snapshot ?? '-' }}</td>
-                                            <td class="px-4 py-3 text-sm text-slate-500">-</td>
-                                            <td class="px-4 py-3 text-sm font-semibold text-slate-800">
-                                                Rp {{ number_format($detail->subtotal ?? 0, 0, ',', '.') }}
-                                            </td>
-                                            <td class="px-4 py-3 text-right">
-                                                <form
-                                                    method="POST"
-                                                    action="{{ route('kasir.pos.items.remove', [$selected->id_transaksi, $detail->id_detail]) }}"
-                                                >
-                                                    @csrf
-                                                    <button
-                                                        type="submit"
-                                                        class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
-                                                        @if (($isLocked && ($statusLabel ?? 'unpaid') !== 'unpaid') || ($isLocked && ($statusLabel ?? 'unpaid') === 'unpaid' && $detail->source === 'eresep')) disabled @endif
-                                                    >
-                                                        Hapus
-                                                    </button>
-                                                </form>
-                                            </td>
-                                        </tr>
-                                    @empty
-                                        <tr>
-                                            <td class="px-4 py-8 text-center text-sm text-slate-500" colspan="7">
-                                                Belum ada barang di keranjang.
-                                            </td>
-                                        </tr>
-                                    @endforelse
-                                </tbody>
-                            </table>
-                        </div>
-                    @endif
-                </div>
-            </section>
-
-            <section class="space-y-4">
-                <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <h3 class="text-sm font-semibold text-slate-800">Ringkasan</h3>
-                            <p class="text-xs text-slate-500">Total transaksi saat ini.</p>
+                            <button
+                                type="button"
+                                data-cancel-transaction
+                                @if ($canResetPayment) data-reset-payment @endif
+                                class="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                                @if (! $selected || $isPaid) disabled @endif
+                            >
+                                {{ $canResetPayment ? 'Reset Pembayaran' : 'Batalkan' }}
+                            </button>
                         </div>
                         <button
                             type="button"
@@ -244,22 +105,266 @@
                             Bayar <span class="text-xs font-normal opacity-80">(Ctrl + Enter)</span>
                         </button>
                     </div>
-                    <div class="mt-4 space-y-3">
-                        <div class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
-                            <div class="text-xs text-slate-500">Subtotal</div>
-                            <div class="mt-1 text-lg font-semibold text-slate-800">Rp {{ number_format($summary['subtotal'], 0, ',', '.') }}</div>
+
+                    @if (session('pos_warning'))
+                        <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+                            {{ session('pos_warning') }}
                         </div>
-                        <div class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
-                            <div class="text-xs text-slate-500">Diskon</div>
-                            <div class="mt-1 text-lg font-semibold text-slate-800">Rp {{ number_format($summary['diskon'], 0, ',', '.') }}</div>
+                    @endif
+
+                    @if ($paidTransaksi)
+                        @php
+                            $paidInvoiceUrl = route('kasir.transaksi.invoice', $paidTransaksi);
+                            $paidDisplayRef = $paidTransaksi->display_ref ?? ($paidTransaksi->no_transaksi ?? $paidTransaksi->id_transaksi);
+                        @endphp
+                        <div class="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                            <div class="font-semibold">Pembayaran berhasil.</div>
+                            <div class="mt-1 text-xs text-emerald-700">
+                                Transaksi {{ $paidDisplayRef }} sudah lunas.
+                            </div>
+                            <a
+                                href="{{ $paidInvoiceUrl }}"
+                                class="mt-3 inline-flex items-center rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                            >
+                                Cetak Invoice
+                            </a>
                         </div>
-                        <div class="rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
-                            <div class="text-xs text-slate-500">Total</div>
-                            <div class="mt-1 text-2xl font-bold text-slate-900">Rp {{ number_format($summary['total'], 0, ',', '.') }}</div>
+                    @endif
+
+                    @if ($errors->any())
+                        <div class="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
+                            {{ $errors->first() }}
                         </div>
+                    @endif
+
+                    <div class="mt-4">
+                        @if (! $selected)
+                            <div class="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
+                                Pilih transaksi di sisi kiri untuk mulai.
+                            </div>
+                        @elseif ($cartItems->isEmpty())
+                            <div class="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
+                                Belum ada barang di transaksi ini.
+                            </div>
+                        @else
+                            <div class="overflow-x-auto">
+                                <table class="min-w-full divide-y divide-slate-200">
+                                    <thead class="bg-slate-50">
+                                        <tr>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Barang</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Harga @</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Jumlah</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Satuan</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Diskon</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Subtotal</th>
+                                            <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100 bg-white">
+                                        @foreach ($cartItems as $detail)
+                                            <tr class="hover:bg-slate-50">
+                                                <td class="px-4 py-3">
+                                                    <div class="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800">
+                                                        <span>{{ $detail->nama_item_snapshot ?? $detail->item?->nama_item ?? '-' }}</span>
+                                                        @if ($detail->source === 'eresep')
+                                                            <span class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                                                                e-Resep
+                                                            </span>
+                                                        @endif
+                                                    </div>
+                                                    <div class="text-xs text-slate-500">ID: {{ $detail->id_item ?? '-' }}</div>
+                                                </td>
+                                                <td class="px-4 py-3 text-sm text-slate-700">
+                                                    Rp {{ number_format($detail->harga_satuan ?? 0, 0, ',', '.') }}
+                                                </td>
+                                                <td class="px-4 py-3">
+                                                    <form
+                                                        method="POST"
+                                                        action="{{ route('kasir.pos.items.qty', [$selected->id_transaksi, $detail->id_detail]) }}"
+                                                        class="flex items-center gap-2"
+                                                    >
+                                                        @csrf
+                                                        <input
+                                                            type="number"
+                                                            name="qty"
+                                                            min="1"
+                                                            value="{{ $detail->qty }}"
+                                                            class="w-20 rounded-lg border border-slate-200 px-2 py-1 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                                                            @if ($isLocked || $isPaid) disabled @endif
+                                                        />
+                                                        <button
+                                                            type="submit"
+                                                            class="text-xs font-semibold text-slate-600 hover:text-slate-900"
+                                                            @if ($isLocked || $isPaid) disabled @endif
+                                                        >
+                                                            Update
+                                                        </button>
+                                                    </form>
+                                                </td>
+                                                <td class="px-4 py-3 text-sm text-slate-700">{{ $detail->satuan_snapshot ?? $detail->item?->satuan ?? '-' }}</td>
+                                                <td class="px-4 py-3 text-sm text-slate-500">-</td>
+                                                <td class="px-4 py-3 text-sm font-semibold text-slate-800">
+                                                    Rp {{ number_format($detail->subtotal ?? 0, 0, ',', '.') }}
+                                                </td>
+                                                <td class="px-4 py-3 text-right">
+                                                    <form
+                                                        method="POST"
+                                                        action="{{ route('kasir.pos.items.remove', [$selected->id_transaksi, $detail->id_detail]) }}"
+                                                    >
+                                                        @csrf
+                                                        <button
+                                                            type="submit"
+                                                            class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+                                                            @if ($isPaid || ($isLocked && ($statusLabel ?? 'unpaid') !== 'unpaid')) disabled @endif
+                                                        >
+                                                            Hapus
+                                                        </button>
+                                                    </form>
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @endif
+                    </div>
+
+                    <div class="mt-4 shrink-0 border-t border-slate-200 pt-4">
+                        <div class="flex items-center justify-between text-sm text-slate-600">
+                            <span>Subtotal</span>
+                            <span class="font-semibold text-slate-800">Rp {{ number_format($summary['subtotal'], 0, ',', '.') }}</span>
+                        </div>
+                        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+                            <span>Diskon</span>
+                            <form
+                                method="POST"
+                                action="{{ $selected ? route('kasir.pos.transaksi.discount', $selected->id_transaksi) : '#' }}"
+                                class="flex flex-wrap items-center justify-end gap-2"
+                            >
+                                @csrf
+                                <div class="flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1">
+                                    <input
+                                        type="number"
+                                        name="discount_percent"
+                                        min="0"
+                                        max="100"
+                                        step="0.01"
+                                        value="{{ old('discount_percent', $summary['discount_percent'] ?? ($selected?->diskon ?? 0)) }}"
+                                        class="w-20 border-0 p-0 text-xs text-slate-700 focus:ring-0"
+                                        placeholder="Diskon (%)"
+                                        @if (! $selected || $isLocked || $isPaid) disabled @endif
+                                    />
+                                </div>
+                                <button
+                                    type="submit"
+                                    class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                    @if (! $selected || $isLocked || $isPaid) disabled @endif
+                                >
+                                    Apply
+                                </button>
+                                <span class="text-sm font-semibold text-slate-800">
+                                    Rp {{ number_format($summary['diskon'], 0, ',', '.') }}
+                                </span>
+                            </form>
+                        </div>
+                        <div class="mt-2 flex items-center justify-between text-sm text-slate-600">
+                            <span>PPN</span>
+                            <span class="font-semibold text-slate-800">Rp {{ number_format($summary['ppn'] ?? 0, 0, ',', '.') }}</span>
+                        </div>
+                        <div class="mt-3 flex items-center justify-between text-base font-semibold text-slate-900">
+                            <span>Total</span>
+                            <span class="text-lg">Rp {{ number_format($summary['total'], 0, ',', '.') }}</span>
+                        </div>
+                        @if ($invoiceUrl && $isPaid)
+                            <a
+                                href="{{ $invoiceUrl }}"
+                                class="mt-3 inline-flex w-full items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                                Cetak Invoice
+                            </a>
+                        @endif
                     </div>
                 </div>
             </section>
+
+            <aside class="flex flex-col">
+                <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-semibold text-slate-800">Kunjungan siap kasir</h3>
+                        <span class="text-xs text-slate-500">{{ $rmeVisits->count() }} kunjungan</span>
+                    </div>
+                    <div class="mt-4 max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+                        @forelse ($rmeVisits as $rme)
+                            @php
+                                $pasienLabel = $rme->pasien?->nama_pasien ?? $rme->pasien?->no_rm ?? $rme->id_pasien ?? '-';
+                                $dokterLabel = $rme->dokter?->user?->name ?? $rme->dokter?->nama_dokter ?? $rme->id_dokter ?? '-';
+                                $eresepStatus = $rme->eResep?->status_eresep;
+                                $hasFinalEresep = $eresepStatus === 'final';
+                                $badgeText = $hasFinalEresep ? 'Ada e-Resep' : 'Tanpa e-Resep';
+                                $badgeClass = $hasFinalEresep ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600';
+                                $detailItems = [];
+                                if ($hasFinalEresep) {
+                                    $detailItems = $rme->eResep?->items?->map(function ($item) {
+                                        return [
+                                            'nama' => $item->nama_item_snapshot ?? $item->item?->nama_item ?? '-',
+                                            'qty' => (int) ($item->qty ?? 1),
+                                            'satuan' => $item->item?->satuan ?? '-',
+                                            'aturan_pakai' => $item->aturan_pakai ?? '-',
+                                            'dosis' => $item->dosis ?? '-',
+                                            'catatan' => $item->catatan_item ?? '-',
+                                        ];
+                                    })->values()->toArray() ?? [];
+                                }
+                                $detailPayload = [
+                                    'id_rme' => $rme->id_rme,
+                                    'pasien' => $pasienLabel,
+                                    'dokter' => $dokterLabel,
+                                    'tanggal' => optional($rme->tgl_kunjungan)->format('d-m-Y') ?? '-',
+                                    'status' => $hasFinalEresep ? 'final' : 'none',
+                                    'items' => $detailItems,
+                                ];
+                            @endphp
+                            <div class="rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs shadow-sm">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="text-slate-500">RME {{ $rme->id_rme }}</div>
+                                    <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $badgeClass }}">
+                                        {{ $badgeText }}
+                                    </span>
+                                </div>
+                                <div class="mt-1 font-semibold text-slate-800">{{ $pasienLabel }}</div>
+                                <div class="mt-1 text-slate-500">Dokter: {{ $dokterLabel }}</div>
+                                <div class="mt-1 text-slate-500">Kunjungan: {{ optional($rme->tgl_kunjungan)->format('d-m-Y') }}</div>
+                                <div class="mt-3 flex gap-2">
+                                    <form method="POST" action="{{ route('kasir.pos.transaksi.create') }}" class="flex-1">
+                                        @csrf
+                                        <input type="hidden" name="id_rme" value="{{ $rme->id_rme }}">
+                                        @if ($selectedId)
+                                            <input type="hidden" name="selected_transaksi_id" value="{{ $selectedId }}">
+                                        @endif
+                                        <button
+                                            type="submit"
+                                            class="w-full rounded-lg bg-teal-600 px-3 py-2 text-[11px] font-semibold text-white hover:bg-teal-700"
+                                        >
+                                            Pilih
+                                        </button>
+                                    </form>
+                                    <button
+                                        type="button"
+                                        class="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                        data-rme-detail='@json($detailPayload)'
+                                    >
+                                        Detail
+                                    </button>
+                                </div>
+                            </div>
+                        @empty
+                            <div class="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-500">
+                                Belum ada RME final.
+                            </div>
+                        @endforelse
+                    </div>
+                </div>
+            </aside>
         </div>
     </div>
 
@@ -268,6 +373,81 @@
         class="fixed inset-0 z-40 hidden bg-slate-900/30 backdrop-blur-sm"
         data-overlay
     ></div>
+
+    <div
+        id="cancel-modal"
+        class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 px-4"
+        role="dialog"
+        aria-modal="true"
+    >
+        <div class="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
+            <div class="text-sm font-semibold text-slate-800">Batalkan Transaksi</div>
+            <div class="mt-2 text-sm text-slate-600">
+                Transaksi ini masih draft dan akan dihapus permanen.
+            </div>
+            <div class="mt-5 flex items-center justify-end gap-2">
+                <button
+                    type="button"
+                    data-cancel-close
+                    class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                    Batal
+                </button>
+                <button
+                    type="button"
+                    data-cancel-confirm
+                    class="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-rose-300"
+                >
+                    Hapus Transaksi
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div
+        id="rme-detail-modal"
+        class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 px-4"
+        role="dialog"
+        aria-modal="true"
+    >
+        <div class="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+            <div class="flex items-center justify-between">
+                <div>
+                    <div class="text-sm font-semibold text-slate-800" data-rme-detail-title>Detail Kunjungan</div>
+                    <div class="mt-1 text-xs text-slate-500" data-rme-detail-subtitle>-</div>
+                </div>
+                <button
+                    type="button"
+                    data-rme-detail-close
+                    class="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
+                >
+                    Tutup
+                </button>
+            </div>
+            <div class="mt-4 space-y-3 text-sm">
+                <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                    <div class="text-xs text-slate-500">Pasien</div>
+                    <div class="font-semibold text-slate-800" data-rme-detail-pasien>-</div>
+                </div>
+                <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                    <div class="text-xs text-slate-500">Dokter</div>
+                    <div class="font-semibold text-slate-800" data-rme-detail-dokter>-</div>
+                </div>
+                <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                    <div class="text-xs text-slate-500">Tanggal Kunjungan</div>
+                    <div class="font-semibold text-slate-800" data-rme-detail-tanggal>-</div>
+                </div>
+                <div class="rounded-lg border border-slate-200 bg-white px-3 py-3">
+                    <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Resep</div>
+                    <div class="mt-2 space-y-2 text-xs text-slate-600" data-rme-detail-items>
+                        <div class="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-500">
+                            Tidak ada data.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <aside
         id="drawer"
@@ -280,9 +460,11 @@
                         <h3 class="text-sm font-semibold text-slate-800" data-drawer-title>Drawer</h3>
                         <p class="text-xs text-slate-500" data-drawer-subtitle>Gunakan untuk cari barang atau pembayaran.</p>
                     </div>
-                    <button type="button" data-close-drawer class="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">
-                        Tutup
-                    </button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" data-close-drawer class="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">
+                            Tutup
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -294,11 +476,13 @@
                             type="text"
                             placeholder="Cari barang..."
                             class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                            @if ($isPaid) disabled @endif
                         />
                         <button
                             type="button"
                             id="product-search-button"
                             class="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-700"
+                            @if ($isPaid) disabled @endif
                         >
                             Cari
                         </button>
@@ -311,51 +495,17 @@
 
                     <div class="mt-4 space-y-3" id="product-results">
                         <div class="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500">
-                            Ketik kata kunci untuk mencari barang.
+                            Menampilkan daftar barang.
                         </div>
                     </div>
-                </div>
-
-                <div id="drawer-eresep" class="hidden p-5">
-                    <div class="flex items-center gap-2">
-                        <input
-                            id="eresep-search-input"
-                            type="text"
-                            placeholder="Cari e-Resep atau pasien..."
-                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
-                        />
+                    <div id="product-error" class="mt-3 hidden rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"></div>
+                    <div class="mt-3">
                         <button
                             type="button"
-                            id="eresep-search-button"
-                            class="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-700"
+                            id="product-load-more"
+                            class="hidden w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                         >
-                            Cari
-                        </button>
-                    </div>
-
-                    <div class="mt-4 space-y-3" id="eresep-results">
-                        <div class="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500">
-                            Ketik kata kunci untuk mencari e-Resep final.
-                        </div>
-                    </div>
-
-                    <div id="eresep-items" class="mt-5 hidden">
-                        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-xs text-slate-600">
-                            <div class="font-semibold text-slate-800" id="eresep-selected-label">e-Resep terpilih</div>
-                            <button type="button" id="eresep-change-button" class="mt-2 text-xs font-semibold text-teal-700">Pilih e-Resep lain</button>
-                        </div>
-
-                        <div class="mt-4 space-y-2" id="eresep-item-list"></div>
-
-                        <div id="eresep-message" class="mt-3 hidden rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700"></div>
-
-                        <button
-                            type="button"
-                            id="eresep-attach-button"
-                            class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-                            @if (! $selected || $isLocked) disabled @endif
-                        >
-                            Tambahkan ke Keranjang
+                            Load more
                         </button>
                     </div>
                 </div>
@@ -405,7 +555,7 @@
                             <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-700">
                                 Lunas. Pembayaran sudah selesai.
                             </div>
-                        @elseif ($qrisHasPayment && $qrisIsUnpaid)
+                        @elseif ($qrisHasPayment && $qrisIsInProgress)
                             <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-800">
                                 QRIS sudah dibuat • Menunggu pembayaran.
                                 @if (! empty($qrisPayment['order_id']))
@@ -458,14 +608,6 @@
                         <div id="qris-result" class="mt-4 hidden rounded-lg border border-slate-200 bg-white px-3 py-3 text-xs text-slate-600"></div>
                     </div>
 
-                    @if ($invoiceUrl)
-                        <a
-                            href="{{ $invoiceUrl }}"
-                            class="mt-5 inline-flex w-full items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                            Lihat invoice
-                        </a>
-                    @endif
                 </div>
             </div>
         </div>
@@ -482,25 +624,29 @@
             const overlay = document.getElementById('drawer-overlay');
             const openProduct = document.querySelector('[data-open-product]');
             const openPayment = document.querySelector('[data-open-payment]');
+            const cancelButton = document.querySelector('[data-cancel-transaction]');
+            const resetPaymentButton = document.querySelector('[data-reset-payment]');
+            const cancelModal = document.getElementById('cancel-modal');
+            const cancelClose = document.querySelector('[data-cancel-close]');
+            const cancelConfirm = document.querySelector('[data-cancel-confirm]');
+            const rmeDetailModal = document.getElementById('rme-detail-modal');
+            const rmeDetailClose = document.querySelector('[data-rme-detail-close]');
+            const rmeDetailTitle = document.querySelector('[data-rme-detail-title]');
+            const rmeDetailSubtitle = document.querySelector('[data-rme-detail-subtitle]');
+            const rmeDetailPasien = document.querySelector('[data-rme-detail-pasien]');
+            const rmeDetailDokter = document.querySelector('[data-rme-detail-dokter]');
+            const rmeDetailTanggal = document.querySelector('[data-rme-detail-tanggal]');
+            const rmeDetailItems = document.querySelector('[data-rme-detail-items]');
             const closeButton = document.querySelector('[data-close-drawer]');
             const drawerTitle = document.querySelector('[data-drawer-title]');
             const drawerSubtitle = document.querySelector('[data-drawer-subtitle]');
             const productSection = document.getElementById('drawer-products');
-            const eresepSection = document.getElementById('drawer-eresep');
             const paymentSection = document.getElementById('drawer-payment');
             const searchInput = document.getElementById('product-search-input');
             const searchButton = document.getElementById('product-search-button');
             const resultsContainer = document.getElementById('product-results');
-            const openEresep = document.querySelector('[data-open-eresep]');
-            const eresepSearchInput = document.getElementById('eresep-search-input');
-            const eresepSearchButton = document.getElementById('eresep-search-button');
-            const eresepResults = document.getElementById('eresep-results');
-            const eresepItemsSection = document.getElementById('eresep-items');
-            const eresepItemList = document.getElementById('eresep-item-list');
-            const eresepSelectedLabel = document.getElementById('eresep-selected-label');
-            const eresepAttachButton = document.getElementById('eresep-attach-button');
-            const eresepChangeButton = document.getElementById('eresep-change-button');
-            const eresepMessage = document.getElementById('eresep-message');
+            const loadMoreButton = document.getElementById('product-load-more');
+            const productError = document.getElementById('product-error');
             const cashAmount = document.getElementById('cash-amount');
             const cashChange = document.getElementById('cash-change');
             const cashPayButton = document.getElementById('cash-pay-button');
@@ -514,8 +660,9 @@
             const totalAmount = @json($summary['total']);
             const qrisPayment = @json($qrisPayment);
             const paymentDisabled = @json($paymentDisabled);
-            let selectedEresepId = null;
-            let selectedEresepLabel = null;
+            const isPaid = @json($isPaid);
+            const isLocked = @json($isLocked);
+            let nextItemPage = null;
 
             const openDrawer = (mode) => {
                 if (!drawer || !overlay) {
@@ -527,23 +674,18 @@
 
                 if (productSection) productSection.classList.add('hidden');
                 if (paymentSection) paymentSection.classList.add('hidden');
-                if (eresepSection) eresepSection.classList.add('hidden');
 
                 if (mode === 'payment') {
                     if (drawerTitle) drawerTitle.textContent = 'Pembayaran';
                     if (drawerSubtitle) drawerSubtitle.textContent = 'Pilih metode pembayaran.';
                     paymentSection?.classList.remove('hidden');
                     setPaymentTab('cash');
-                } else if (mode === 'eresep') {
-                    if (drawerTitle) drawerTitle.textContent = 'Ambil dari e-Resep';
-                    if (drawerSubtitle) drawerSubtitle.textContent = 'Pilih resep final untuk ditambahkan.';
-                    eresepSection?.classList.remove('hidden');
-                    setTimeout(() => eresepSearchInput?.focus(), 50);
                 } else {
                     if (drawerTitle) drawerTitle.textContent = 'Cari barang';
                     if (drawerSubtitle) drawerSubtitle.textContent = 'Tambahkan barang ke keranjang.';
                     productSection?.classList.remove('hidden');
                     setTimeout(() => searchInput?.focus(), 50);
+                    runSearch();
                 }
             };
 
@@ -561,16 +703,161 @@
                 if (paymentQris) paymentQris.classList.toggle('hidden', tab !== 'qris');
             };
 
+            const openCancelModal = () => {
+                if (!cancelModal) {
+                    return;
+                }
+                cancelModal.classList.remove('hidden');
+                cancelModal.classList.add('flex');
+            };
+
+            const closeCancelModal = () => {
+                if (!cancelModal) {
+                    return;
+                }
+                cancelModal.classList.add('hidden');
+                cancelModal.classList.remove('flex');
+            };
+
+            const openRmeDetail = (payload) => {
+                if (!rmeDetailModal) {
+                    return;
+                }
+                if (rmeDetailTitle) {
+                    rmeDetailTitle.textContent = `Detail Kunjungan - RME ${payload.id_rme || '-'}`;
+                }
+                if (rmeDetailSubtitle) {
+                    rmeDetailSubtitle.textContent = payload.status === 'final'
+                        ? 'e-Resep final tersedia'
+                        : (payload.status === 'draft' ? 'e-Resep belum final' : 'Tanpa e-Resep');
+                }
+                if (rmeDetailPasien) rmeDetailPasien.textContent = payload.pasien || '-';
+                if (rmeDetailDokter) rmeDetailDokter.textContent = payload.dokter || '-';
+                if (rmeDetailTanggal) rmeDetailTanggal.textContent = payload.tanggal || '-';
+                if (rmeDetailItems) {
+                    rmeDetailItems.innerHTML = '';
+                    if (payload.status !== 'final') {
+                        const empty = document.createElement('div');
+                        empty.className = 'rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-500';
+                        empty.textContent = payload.status === 'draft'
+                            ? 'e-Resep belum final (menunggu dokter).'
+                            : 'Kunjungan tanpa resep obat.';
+                        rmeDetailItems.appendChild(empty);
+                    } else if (!Array.isArray(payload.items) || payload.items.length === 0) {
+                        const empty = document.createElement('div');
+                        empty.className = 'rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-500';
+                        empty.textContent = 'Tidak ada item resep.';
+                        rmeDetailItems.appendChild(empty);
+                    } else {
+                        payload.items.forEach((item) => {
+                            const row = document.createElement('div');
+                            row.className = 'rounded-lg border border-slate-200 bg-slate-50 px-3 py-2';
+                            row.innerHTML = `
+                                <div class="font-semibold text-slate-800">${item.nama || '-'}</div>
+                                <div class="mt-1 text-xs text-slate-500">Qty: ${item.qty ?? 1} ${item.satuan || ''}</div>
+                                <div class="mt-1 text-xs text-slate-500">Dosis: ${item.dosis || '-'}</div>
+                                <div class="mt-1 text-xs text-slate-500">Aturan pakai: ${item.aturan_pakai || '-'}</div>
+                                <div class="mt-1 text-xs text-slate-500">Catatan: ${item.catatan || '-'}</div>
+                            `;
+                            rmeDetailItems.appendChild(row);
+                        });
+                    }
+                }
+                rmeDetailModal.classList.remove('hidden');
+                rmeDetailModal.classList.add('flex');
+            };
+
+            const closeRmeDetail = () => {
+                if (!rmeDetailModal) {
+                    return;
+                }
+                rmeDetailModal.classList.add('hidden');
+                rmeDetailModal.classList.remove('flex');
+            };
+
+            const resetPayment = () => {
+                if (!selectedId) {
+                    return;
+                }
+                if (!confirm('Reset pembayaran QRIS? Anda bisa membuat QRIS baru setelah ini.')) {
+                    return;
+                }
+                fetch(`{{ route('kasir.pos.transaksi.reset-payment', '__ID__') }}`.replace('__ID__', selectedId), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken || '',
+                        Accept: 'application/json',
+                    },
+                }).then(() => window.location.reload());
+            };
+
             openProduct?.addEventListener('click', () => openDrawer('product'));
-            openEresep?.addEventListener('click', () => openDrawer('eresep'));
             openPayment?.addEventListener('click', () => openDrawer('payment'));
             closeButton?.addEventListener('click', closeDrawer);
             overlay?.addEventListener('click', closeDrawer);
+            if (resetPaymentButton) {
+                resetPaymentButton.addEventListener('click', () => {
+                    if (!selectedId || isPaid) {
+                        return;
+                    }
+                    resetPayment();
+                });
+            } else {
+                cancelButton?.addEventListener('click', () => {
+                    if (!selectedId || isLocked || isPaid) {
+                        return;
+                    }
+                    openCancelModal();
+                });
+            }
+            cancelClose?.addEventListener('click', closeCancelModal);
+            cancelModal?.addEventListener('click', (event) => {
+                if (event.target === cancelModal) {
+                    closeCancelModal();
+                }
+            });
+            rmeDetailClose?.addEventListener('click', closeRmeDetail);
+            rmeDetailModal?.addEventListener('click', (event) => {
+                if (event.target === rmeDetailModal) {
+                    closeRmeDetail();
+                }
+            });
+            cancelConfirm?.addEventListener('click', () => {
+                if (!selectedId || isLocked || isPaid) {
+                    return;
+                }
+                if (cancelConfirm) {
+                    cancelConfirm.disabled = true;
+                }
+                fetch(`{{ route('kasir.pos.transaksi.destroy', '__ID__') }}`.replace('__ID__', selectedId), {
+                    method: 'DELETE',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken || '',
+                        Accept: 'application/json',
+                    },
+                }).then(async (response) => {
+                    if (response.ok) {
+                        window.location.href = '{{ route('kasir.pos.index') }}';
+                        return;
+                    }
+                    const payload = await response.json().catch(() => ({}));
+                    const message = payload.message || 'Gagal membatalkan transaksi.';
+                    closeCancelModal();
+                    alert(message);
+                }).finally(() => {
+                    if (cancelConfirm) {
+                        cancelConfirm.disabled = false;
+                    }
+                });
+            });
 
             document.addEventListener('keydown', (event) => {
                 const isInput = ['INPUT', 'TEXTAREA'].includes(event.target.tagName);
                 if (event.key === 'Escape') {
                     closeDrawer();
+                    closeRmeDetail();
                 }
                 if (event.shiftKey && event.code === 'Space' && !isInput) {
                     event.preventDefault();
@@ -584,16 +871,29 @@
                 }
             });
 
-            const renderResults = (items) => {
+            const renderResults = (items, options = {}) => {
                 if (!resultsContainer) {
                     return;
                 }
-                resultsContainer.innerHTML = '';
-                if (!items.length) {
+                if (productError) {
+                    productError.classList.add('hidden');
+                    productError.textContent = '';
+                }
+                const append = options.append === true;
+                const nextPage = options.nextPage ?? null;
+
+                if (!append) {
+                    resultsContainer.innerHTML = '';
+                }
+
+                if (!items.length && !append) {
                     const empty = document.createElement('div');
                     empty.className = 'rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500';
                     empty.textContent = 'Tidak ada hasil.';
                     resultsContainer.appendChild(empty);
+                    if (loadMoreButton) {
+                        loadMoreButton.classList.add('hidden');
+                    }
                     return;
                 }
 
@@ -602,6 +902,8 @@
                     card.className = 'rounded-xl border border-slate-200 bg-white p-3 shadow-sm';
                     const price = new Intl.NumberFormat('id-ID').format(item.harga_default || 0);
                     const badge = item.is_active ? 'Aktif' : 'Nonaktif';
+                    const disabled = isPaid ? 'disabled' : '';
+                    const disabledClass = isPaid ? 'opacity-60 cursor-not-allowed' : '';
                     card.innerHTML = `
                         <div class="flex items-start justify-between gap-2">
                             <div>
@@ -612,171 +914,79 @@
                         </div>
                         <div class="mt-3 flex items-center justify-between">
                             <div class="text-sm font-semibold text-slate-800">Rp ${price}</div>
-                            <button class="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700" data-add-item="${item.id_item}">
+                            <button ${disabled} class="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 ${disabledClass}" data-add-item="${item.id_item}">
                                 + ${item.satuan || 'item'}
                             </button>
                         </div>
                     `;
                     resultsContainer.appendChild(card);
                 });
-            };
 
-            const setEresepMessage = (message) => {
-                if (!eresepMessage) {
-                    return;
-                }
-                if (!message) {
-                    eresepMessage.classList.add('hidden');
-                    eresepMessage.textContent = '';
-                    return;
-                }
-                eresepMessage.textContent = message;
-                eresepMessage.classList.remove('hidden');
-            };
-
-            const renderEresepResults = (items) => {
-                if (!eresepResults) {
-                    return;
-                }
-                eresepResults.innerHTML = '';
-                if (!items.length) {
-                    const empty = document.createElement('div');
-                    empty.className = 'rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500';
-                    empty.textContent = 'e-Resep final tidak ditemukan.';
-                    eresepResults.appendChild(empty);
-                    return;
-                }
-
-                items.forEach((item) => {
-                    const card = document.createElement('div');
-                    card.className = 'rounded-xl border border-slate-200 bg-white p-3 shadow-sm';
-                    const label = item.label || item.id_eresep;
-                    card.innerHTML = `
-                        <div class="flex items-start justify-between gap-2">
-                            <div>
-                                <div class="text-sm font-semibold text-slate-800">${label}</div>
-                                <div class="mt-1 text-xs text-slate-500">ID e-Resep: ${item.id_eresep}</div>
-                            </div>
-                            <button class="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700" data-select-eresep="${item.id_eresep}" data-label="${label}">
-                                Pilih
-                            </button>
-                        </div>
-                    `;
-                    eresepResults.appendChild(card);
-                });
-            };
-
-            const renderEresepItems = (items) => {
-                if (!eresepItemList || !eresepItemsSection) {
-                    return;
-                }
-                eresepItemList.innerHTML = '';
-                setEresepMessage('');
-
-                if (!items.length) {
-                    const empty = document.createElement('div');
-                    empty.className = 'rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500';
-                    empty.textContent = 'Tidak ada item di e-Resep.';
-                    eresepItemList.appendChild(empty);
-                    return;
-                }
-
-                items.forEach((item) => {
-                    const row = document.createElement('label');
-                    row.className = 'flex items-start gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm';
-                    row.innerHTML = `
-                        <input type="checkbox" class="mt-1 h-4 w-4 rounded border-slate-300 text-teal-600" value="${item.id}" data-eresep-item checked />
-                        <div>
-                            <div class="font-semibold text-slate-800">${item.nama_item || item.id_item}</div>
-                            <div class="mt-1 text-xs text-slate-500">Qty resep: ${item.qty} ${item.satuan || ''}</div>
-                        </div>
-                    `;
-                    eresepItemList.appendChild(row);
-                });
-
-                if (eresepAttachButton) {
-                    const checked = eresepItemList.querySelectorAll('[data-eresep-item]:checked');
-                    eresepAttachButton.disabled = checked.length === 0;
+                nextItemPage = nextPage;
+                if (loadMoreButton) {
+                    if (nextItemPage) {
+                        loadMoreButton.classList.remove('hidden');
+                    } else {
+                        loadMoreButton.classList.add('hidden');
+                    }
                 }
             };
 
-            const runSearch = () => {
-                const query = searchInput?.value.trim();
-                if (!query || !selectedId) {
+            const runSearch = (options = {}) => {
+                const query = searchInput?.value.trim() ?? '';
+                const page = options.page ?? 1;
+                const append = options.append === true;
+                if (!selectedId) {
                     return;
                 }
-                fetch(`{{ route('kasir.pos.items.search') }}?q=${encodeURIComponent(query)}`)
+                fetch(`{{ route('kasir.pos.items.search') }}?q=${encodeURIComponent(query)}&page=${page}`)
                     .then((response) => (response.ok ? response.json() : []))
-                    .then((data) => renderResults(Array.isArray(data) ? data : []))
-                    .catch(() => renderResults([]));
+                    .then((data) => {
+                        if (Array.isArray(data)) {
+                            renderResults(data, { append, nextPage: null });
+                            return;
+                        }
+                        renderResults(Array.isArray(data.items) ? data.items : [], {
+                            append,
+                            nextPage: data.next_page || null,
+                        });
+                    })
+                    .catch(() => renderResults([], { append: false, nextPage: null }));
             };
 
-            const runEresepSearch = () => {
-                const query = eresepSearchInput?.value.trim();
-                if (!query || !selectedId) {
-                    return;
-                }
-                fetch(`{{ route('kasir.pos.eresep.search') }}?q=${encodeURIComponent(query)}`)
-                    .then((response) => (response.ok ? response.json() : []))
-                    .then((data) => renderEresepResults(Array.isArray(data) ? data : []))
-                    .catch(() => renderEresepResults([]));
-            };
-
-            searchButton?.addEventListener('click', runSearch);
+            searchButton?.addEventListener('click', () => runSearch({ page: 1, append: false }));
             searchInput?.addEventListener('keydown', (event) => {
                 if (event.key === 'Enter') {
                     event.preventDefault();
-                    runSearch();
+                    runSearch({ page: 1, append: false });
                 }
             });
-
-            eresepSearchButton?.addEventListener('click', runEresepSearch);
-            eresepSearchInput?.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter') {
-                    event.preventDefault();
-                    runEresepSearch();
-                }
-            });
-
-            eresepResults?.addEventListener('click', (event) => {
-                const target = event.target.closest('[data-select-eresep]');
-                if (!target || !selectedId) {
+            loadMoreButton?.addEventListener('click', () => {
+                if (!nextItemPage) {
                     return;
                 }
-                selectedEresepId = target.getAttribute('data-select-eresep');
-                selectedEresepLabel = target.getAttribute('data-label');
-                if (eresepSelectedLabel) {
-                    eresepSelectedLabel.textContent = selectedEresepLabel || selectedEresepId;
-                }
-                if (eresepItemsSection) {
-                    eresepItemsSection.classList.remove('hidden');
-                }
-                if (eresepItemList) {
-                    eresepItemList.innerHTML = '';
-                }
-                setEresepMessage('');
-                fetch(`{{ route('kasir.pos.eresep.items', '__ID__') }}`.replace('__ID__', selectedEresepId), {
-                    headers: { Accept: 'application/json' },
-                })
-                    .then((response) => (response.ok ? response.json() : []))
-                    .then((data) => renderEresepItems(Array.isArray(data) ? data : []))
-                    .catch(() => renderEresepItems([]));
+                runSearch({ page: nextItemPage, append: true });
             });
 
-            eresepChangeButton?.addEventListener('click', () => {
-                selectedEresepId = null;
-                selectedEresepLabel = null;
-                if (eresepItemsSection) {
-                    eresepItemsSection.classList.add('hidden');
-                }
-                if (eresepItemList) {
-                    eresepItemList.innerHTML = '';
-                }
-                setEresepMessage('');
-                setTimeout(() => eresepSearchInput?.focus(), 50);
+            document.querySelectorAll('[data-rme-detail]').forEach((button) => {
+                button.addEventListener('click', () => {
+                    const payload = button.getAttribute('data-rme-detail');
+                    if (!payload) {
+                        return;
+                    }
+                    try {
+                        const parsed = JSON.parse(payload);
+                        openRmeDetail(parsed);
+                    } catch (_) {
+                        alert('Gagal membuka detail kunjungan.');
+                    }
+                });
             });
 
             resultsContainer?.addEventListener('click', (event) => {
+                if (isPaid) {
+                    return;
+                }
                 const target = event.target.closest('[data-add-item]');
                 if (!target || !selectedId) {
                     return;
@@ -787,54 +997,21 @@
                     headers: {
                         'Content-Type': 'application/json',
                         'X-CSRF-TOKEN': csrfToken || '',
-                    },
-                    body: JSON.stringify({ id_item: itemId }),
-                }).then(() => window.location.reload());
-            });
-
-            eresepItemList?.addEventListener('change', () => {
-                if (!eresepAttachButton) {
-                    return;
-                }
-                const checked = eresepItemList.querySelectorAll('[data-eresep-item]:checked');
-                eresepAttachButton.disabled = checked.length === 0;
-            });
-
-            eresepAttachButton?.addEventListener('click', () => {
-                if (!selectedId || !selectedEresepId || !eresepItemList) {
-                    return;
-                }
-                const selectedItems = Array.from(eresepItemList.querySelectorAll('[data-eresep-item]:checked'))
-                    .map((input) => parseInt(input.value, 10))
-                    .filter((value) => Number.isInteger(value));
-
-                if (!selectedItems.length) {
-                    setEresepMessage('Pilih minimal 1 item e-Resep.');
-                    return;
-                }
-
-                setEresepMessage('');
-                fetch(`{{ route('kasir.pos.eresep.attach', '__ID__') }}`.replace('__ID__', selectedId), {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': csrfToken || '',
                         Accept: 'application/json',
                     },
-                    body: JSON.stringify({
-                        id_eresep: selectedEresepId,
-                        selected_item_ids: selectedItems,
-                    }),
-                })
-                    .then(async (response) => {
-                        const payload = await response.json().catch(() => ({}));
-                        if (response.ok && payload.success) {
-                            window.location.reload();
-                            return;
-                        }
-                        setEresepMessage(payload.message || 'Gagal menambahkan e-Resep.');
-                    })
-                    .catch(() => setEresepMessage('Gagal menambahkan e-Resep.'));
+                    body: JSON.stringify({ id_item: itemId }),
+                }).then(async (response) => {
+                    if (response.ok) {
+                        window.location.reload();
+                        return;
+                    }
+                    const payload = await response.json().catch(() => ({}));
+                    const message = payload.message || 'Gagal menambahkan item. Coba lagi.';
+                    if (productError) {
+                        productError.textContent = message;
+                        productError.classList.remove('hidden');
+                    }
+                });
             });
 
             const updateChange = (value) => {
@@ -866,7 +1043,14 @@
                     headers: {
                         'X-CSRF-TOKEN': csrfToken || '',
                     },
-                }).then(() => window.location.reload());
+                }).then(async (response) => {
+                    const payload = await response.json().catch(() => ({}));
+                    if (response.ok && payload.success) {
+                        window.location.href = `{{ route('kasir.pos.index') }}?paid=${encodeURIComponent(selectedId)}`;
+                        return;
+                    }
+                    window.location.reload();
+                });
             });
 
             const showQrisMessage = (message) => {
@@ -888,7 +1072,13 @@
                     return;
                 }
                 window.snap.pay(snapToken, {
-                    onSuccess: () => window.location.reload(),
+                    onSuccess: () => {
+                        if (selectedId) {
+                            window.location.href = `{{ route('kasir.pos.index') }}?paid=${encodeURIComponent(selectedId)}`;
+                            return;
+                        }
+                        window.location.reload();
+                    },
                     onPending: () => {},
                     onError: () => showQrisMessage('Gagal memproses QRIS.'),
                     onClose: () => {},
@@ -934,7 +1124,7 @@
                 if (!selectedId || paymentDisabled) return;
                 const action = qrisPayButton.getAttribute('data-qris-action');
                 const isContinue = action === 'continue';
-                if (isContinue && qrisPayment?.status_pembayaran === 'unpaid' && qrisPayment?.snap_token) {
+                if (isContinue && qrisPayment?.snap_token) {
                     openSnap(qrisPayment.snap_token);
                     return;
                 }

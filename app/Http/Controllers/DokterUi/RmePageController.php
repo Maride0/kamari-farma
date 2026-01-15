@@ -104,7 +104,23 @@ class RmePageController extends Controller
             abort(403, 'Dokter tidak ditemukan.');
         }
 
+        $payload = $request->validated();
+        $icd10IdProvided = array_key_exists('icd10_code_id', $payload);
+        $icd10 = null;
+
+        if ($icd10IdProvided && $payload['icd10_code_id']) {
+            $icd10 = Icd10Code::find($payload['icd10_code_id']);
+            if ($icd10) {
+                $payload['diagnosis'] = $icd10->code.' - '.$icd10->name;
+                $payload['icd10_code_id'] = $icd10->id;
+            }
+        } elseif ($icd10IdProvided) {
+            $payload['icd10_code_id'] = null;
+            $payload['diagnosis'] = null;
+        }
+
         try {
+            $service->updateDraft($rme, $dokter, $payload);
             $service->finalize($rme, $dokter);
         } catch (RuntimeException $e) {
             return back()->withErrors(['rme' => $e->getMessage()]);
