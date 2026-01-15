@@ -10,6 +10,37 @@ class CoaSeeder extends Seeder
     public function run(): void
     {
         $coas = [
+            // ===== BASELINE BAB 3 =====
+            [
+                'kode_akun' => '111',
+                'nama_akun' => 'Kas / Bank',
+                'tipe' => 'asset',
+                'header_akun' => 'Aset Lancar',
+            ],
+            [
+                'kode_akun' => '411',
+                'nama_akun' => 'Penjualan Obat',
+                'tipe' => 'revenue',
+                'header_akun' => 'Pendapatan',
+            ],
+            [
+                'kode_akun' => '213',
+                'nama_akun' => 'PPN Keluaran',
+                'tipe' => 'liability',
+                'header_akun' => 'Kewajiban',
+            ],
+            [
+                'kode_akun' => '412',
+                'nama_akun' => 'Pendapatan Jasa Dokter (Bagian Apotek)',
+                'tipe' => 'revenue',
+                'header_akun' => 'Pendapatan',
+            ],
+            [
+                'kode_akun' => '212',
+                'nama_akun' => 'Utang Jasa Dokter',
+                'tipe' => 'liability',
+                'header_akun' => 'Kewajiban',
+            ],
             // ===== ASSET =====
             [
                 'kode_akun' => '1100',
