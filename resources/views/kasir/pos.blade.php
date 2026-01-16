@@ -98,7 +98,7 @@
                             type="button"
                             data-open-payment
                             class="gap-2"
-                            @if (! $selected || $paymentDisabled) disabled @endif
+                            :disabled="(! $selected) || $paymentDisabled"
                         >
                             Bayar <span class="text-xs font-normal opacity-80">(Ctrl + Enter)</span>
                         </x-ui.button>
