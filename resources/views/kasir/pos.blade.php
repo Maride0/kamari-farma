@@ -86,7 +86,7 @@
                                 type="button"
                                 variant="danger"
                                 data-cancel-transaction
-                                @if ($canResetPayment) data-reset-payment @endif
+                                {{ $canResetPayment ? 'data-reset-payment' : '' }}
                                 size="sm"
                                 class="text-rose-600 bg-white border border-rose-200 hover:bg-rose-50 disabled:opacity-60"
                                 :disabled="(! $selected) || $isPaid"
