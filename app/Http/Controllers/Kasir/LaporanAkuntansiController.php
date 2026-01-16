@@ -468,7 +468,23 @@ class LaporanAkuntansiController extends Controller
                 ->get();
         }
 
-        $entriesByGroup = $entries->groupBy(fn ($entry) => "{$entry->ref_type}|{$entry->ref_id}");
+        $entriesByGroup = $entries
+            ->groupBy(fn ($entry) => "{$entry->ref_type}|{$entry->ref_id}")
+            ->map(function ($groupEntries) {
+                $entriesWithAmounts = $groupEntries->map(function ($entry) {
+                    $debit = $entry->posisi_dr_cr === 'D' ? (float) $entry->nominal : 0;
+                    $credit = $entry->posisi_dr_cr === 'K' ? (float) $entry->nominal : 0;
+                    $entry->setAttribute('debit', $debit);
+                    $entry->setAttribute('kredit', $credit);
+
+                    return $entry;
+                })->values();
+
+                $debits = $entriesWithAmounts->filter(fn ($entry) => (float) $entry->debit > 0);
+                $credits = $entriesWithAmounts->filter(fn ($entry) => (float) $entry->kredit > 0);
+
+                return $debits->concat($credits)->values();
+            });
         $references = $this->buildReferenceMap($pairs);
         $groupDisplays = $this->buildJurnalUmumDisplays($groups, $references);
 
@@ -505,8 +521,8 @@ class LaporanAkuntansiController extends Controller
             $reference = $references[$key] ?? [];
             $displayRef = $this->resolveDisplayRef(
                 $reference['invoice_no'] ?? null,
-                $reference['trx_no'] ?? null,
                 $reference['order_id'] ?? null,
+                $reference['trx_no'] ?? null,
                 $group->ref_id
             );
 
@@ -522,10 +538,13 @@ class LaporanAkuntansiController extends Controller
         return $displays;
     }
 
-    private function resolveDisplayRef(?string $invoiceNo, ?string $trxNo, ?string $orderId, string $fallbackId): string
+    private function resolveDisplayRef(?string $invoiceNo, ?string $orderId, ?string $trxNo, string $fallbackId): string
     {
         if ($invoiceNo) {
             return $this->formatShortCode('INV', $invoiceNo);
+        }
+        if ($orderId) {
+            return $this->formatShortCode('ORD', $orderId);
         }
         if ($trxNo) {
             return $this->formatShortCode('TRX', $trxNo);

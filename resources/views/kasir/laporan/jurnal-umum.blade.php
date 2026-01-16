@@ -165,7 +165,9 @@
                                 <tbody class="divide-y divide-slate-100 bg-white">
                                     @forelse ($entries as $entry)
                                         @php
-                                            $isCredit = $entry->posisi_dr_cr === 'K';
+                                            $debitAmount = (float) ($entry->debit ?? 0);
+                                            $creditAmount = (float) ($entry->kredit ?? 0);
+                                            $isCredit = $creditAmount > 0;
                                         @endphp
                                         <tr>
                                             <td class="px-4 py-3 text-slate-700">{{ optional($entry->tgl_jurnal)->format('d-m-Y') }}</td>
@@ -175,10 +177,10 @@
                                             </td>
                                             <td class="px-4 py-3 text-slate-700 {{ $isCredit ? 'pl-6' : '' }}">{{ $entry->keterangan ?? '-' }}</td>
                                             <td class="px-4 py-3 text-right text-slate-700">
-                                                {{ $entry->posisi_dr_cr === 'D' ? number_format($entry->nominal, 0, ',', '.') : '-' }}
+                                                {{ $debitAmount > 0 ? number_format($debitAmount, 0, ',', '.') : '-' }}
                                             </td>
                                             <td class="px-4 py-3 text-right text-slate-700">
-                                                {{ $entry->posisi_dr_cr === 'K' ? number_format($entry->nominal, 0, ',', '.') : '-' }}
+                                                {{ $creditAmount > 0 ? number_format($creditAmount, 0, ',', '.') : '-' }}
                                             </td>
                                         </tr>
                                     @empty

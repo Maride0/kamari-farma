@@ -179,24 +179,18 @@
                 @php
                     $groupKey = $group['key'];
                     $display = $groupDisplays[$groupKey] ?? [];
-                    $entries = collect($entriesByGroup[$groupKey] ?? [])
-                        ->sortBy(function ($entry) use ($get) {
-                            $kredit = (float) $get($entry, 'kredit', 0);
-                            $posisi = (string) $get($entry, 'posisi_dr_cr', '');
-                            return ($kredit > 0 || $posisi === 'CR') ? 1 : 0;
-                        })
-                        ->values();
+                    $entries = collect($entriesByGroup[$groupKey] ?? [])->values();
                     $rowIndex = 0;
                 @endphp
 
                 @foreach ($entries as $entry)
                     @php
                         $kreditValue = (float) $get($entry, 'kredit', 0);
-                        $posisi = (string) $get($entry, 'posisi_dr_cr', '');
-                        $isCredit = $kreditValue > 0 || $posisi === 'CR';
+                        $debitValue = (float) $get($entry, 'debit', 0);
+                        $isCredit = $kreditValue > 0;
                         $tanggalCell = $rowIndex === 0 ? ($display['tanggal_fmt'] ?? $get($entry, 'tanggal_fmt', '')) : '';
                         $refCell = $rowIndex === 0 ? ($display['display_ref'] ?? '') : '';
-                        $totalDebit += (float) $get($entry, 'debit', 0);
+                        $totalDebit += $debitValue;
                         $totalKredit += $kreditValue;
                         $rowIndex++;
                     @endphp
@@ -207,7 +201,7 @@
                             <div class="keterangan-line">{{ $translateKeterangan($get($entry, 'keterangan', '')) }}</div>
                         </td>
                         <td class="col-ref">{{ $refCell }}</td>
-                        <td class="col-debit">{{ $formatAmount($get($entry, 'debit', 0)) }}</td>
+                        <td class="col-debit">{{ $formatAmount($debitValue) }}</td>
                         <td class="col-kredit">{{ $formatAmount($kreditValue) }}</td>
                     </tr>
                 @endforeach
