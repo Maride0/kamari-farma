@@ -24,5 +24,23 @@
 
             {{ $slot }}
         </x-layouts.app-shell>
+        <script>
+            (function () {
+                const root = document.documentElement;
+                const key = 'ui.sidebar.collapsed';
+                const isCollapsed = localStorage.getItem(key) === 'true';
+                if (isCollapsed) {
+                    root.classList.add('sidebar-collapsed');
+                }
+
+                if (!window.toggleSidebar) {
+                    window.toggleSidebar = function toggleSidebar() {
+                        const next = !root.classList.contains('sidebar-collapsed');
+                        root.classList.toggle('sidebar-collapsed', next);
+                        localStorage.setItem(key, next ? 'true' : 'false');
+                    };
+                }
+            })();
+        </script>
     </body>
 </html>

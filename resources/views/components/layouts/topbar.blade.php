@@ -12,10 +12,9 @@
         <div class="flex items-center gap-3">
             <button
                 type="button"
-                class="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
-                @click="toggleSidebar()"
+                class="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                 aria-label="Toggle sidebar"
-                :aria-expanded="collapsed ? 'false' : 'true'"
+                onclick="window.toggleSidebar && window.toggleSidebar()"
             >
                 <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
