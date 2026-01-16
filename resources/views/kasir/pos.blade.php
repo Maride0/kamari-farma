@@ -78,7 +78,7 @@
                                 variant="secondary"
                                 data-open-product
                                 class="w-full justify-start gap-2 text-slate-600 disabled:bg-slate-100 disabled:text-slate-400"
-                                @if (! $selected || $isLocked || $isPaid) disabled @endif
+                                :disabled="(! $selected) || $isLocked || $isPaid"
                             >
                                 <span class="text-slate-400">Cari barang (Shift + Space)</span>
                             </x-ui.button>
@@ -89,7 +89,7 @@
                                 @if ($canResetPayment) data-reset-payment @endif
                                 size="sm"
                                 class="text-rose-600 bg-white border border-rose-200 hover:bg-rose-50 disabled:opacity-60"
-                                @if (! $selected || $isPaid) disabled @endif
+                                :disabled="(! $selected) || $isPaid"
                             >
                                 {{ $canResetPayment ? 'Reset Pembayaran' : 'Batalkan' }}
                             </x-ui.button>
@@ -182,9 +182,9 @@
                                                             min="1"
                                                             value="{{ $detail->qty }}"
                                                             class="w-20 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                                            @if ($isLocked || $isPaid) disabled @endif
+                                                            @disabled($isLocked || $isPaid)
                                                         />
-                                                        <x-ui.button type="submit" variant="ghost" size="sm" @if ($isLocked || $isPaid) disabled @endif>
+                                                        <x-ui.button type="submit" variant="ghost" size="sm" :disabled="$isLocked || $isPaid">
                                                             Update
                                                         </x-ui.button>
                                                     </form>
@@ -205,7 +205,7 @@
                                                             variant="danger"
                                                             size="sm"
                                                             class="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
-                                                            @if ($isPaid || ($isLocked && ($statusLabel ?? 'unpaid') !== 'unpaid')) disabled @endif
+                                                            :disabled="$isPaid || ($isLocked && ($statusLabel ?? 'unpaid') !== 'unpaid')"
                                                         >
                                                             Hapus
                                                         </x-ui.button>
@@ -242,10 +242,10 @@
                                         value="{{ old('discount_percent', $summary['discount_percent'] ?? ($selected?->diskon ?? 0)) }}"
                                         class="w-20 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                                         placeholder="Diskon (%)"
-                                        @if (! $selected || $isLocked || $isPaid) disabled @endif
+                                        @disabled(! $selected || $isLocked || $isPaid)
                                     />
                                 </div>
-                                <x-ui.button type="submit" variant="secondary" size="sm" @if (! $selected || $isLocked || $isPaid) disabled @endif>
+                                <x-ui.button type="submit" variant="secondary" size="sm" :disabled="(! $selected) || $isLocked || $isPaid">
                                     Apply
                                 </x-ui.button>
                                 <span class="text-sm font-semibold text-slate-800">
@@ -440,14 +440,14 @@
                             type="text"
                             placeholder="Cari barang..."
                             class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                            @if ($isPaid) disabled @endif
+                            @disabled($isPaid)
                         />
                         <x-ui.button
                             type="button"
                             id="product-search-button"
                             size="sm"
                             class="bg-teal-600 text-white hover:bg-teal-700"
-                            @if ($isPaid) disabled @endif
+                            :disabled="$isPaid"
                         >
                             Cari
                         </x-ui.button>
@@ -501,7 +501,7 @@
                             min="0"
                             class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                             placeholder="0"
-                            @if (! $selected || $isLocked) disabled @endif
+                            @disabled(! $selected || $isLocked)
                         />
                         <div class="mt-3 flex flex-wrap gap-2">
                             <x-ui.button type="button" variant="secondary" size="sm" class="rounded-full" data-cash-quick="exact">Uang pas</x-ui.button>
@@ -515,7 +515,7 @@
                             type="button"
                             id="cash-pay-button"
                             class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
-                            @if (! $selected || $isLocked) disabled @endif
+                            :disabled="(! $selected) || $isLocked"
                         >
                             Proses Tunai
                         </x-ui.button>
@@ -542,7 +542,7 @@
                                 id="qris-pay-button"
                                 data-qris-action="continue"
                                 class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
-                                @if (! $selected || $paymentDisabled) disabled @endif
+                                :disabled="(! $selected) || $paymentDisabled"
                             >
                                 Lanjutkan pembayaran
                             </x-ui.button>
@@ -558,7 +558,7 @@
                                 id="qris-pay-button"
                                 data-qris-action="retry"
                                 class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
-                                @if (! $selected || $paymentDisabled) disabled @endif
+                                :disabled="(! $selected) || $paymentDisabled"
                             >
                                 Buat QRIS baru
                             </x-ui.button>
@@ -571,7 +571,7 @@
                                 id="qris-pay-button"
                                 data-qris-action="create"
                                 class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
-                                @if (! $selected || $paymentDisabled) disabled @endif
+                                :disabled="(! $selected) || $paymentDisabled"
                             >
                                 Buat QRIS
                             </x-ui.button>
