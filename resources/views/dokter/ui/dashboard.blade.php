@@ -62,8 +62,8 @@
                             <p class="font-semibold text-slate-900">{{ $displayName }}</p>
                             <div class="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                                 <span>No RM: {{ $pasien?->no_rm ?? '-' }}</span>
-                                <span>Tel: {{ $pasien?->phone ?? '-' }}</span>
-                                <span>Jam: {{ $rme->created_at?->format('H:i') ?? '-' }}</span>
+                                <span>Tel: {{ $pasien?->no_telp ?? '-' }}</span>
+                                <span>Jam: {{ $rme->created_at?->timezone(config('app.timezone'))->format('H:i') ?? '-' }}</span>
                             </div>
                         </div>
                         <div class="flex flex-wrap items-center gap-3">
@@ -116,11 +116,11 @@
                     </div>
                     <div class="flex items-center justify-between px-3 py-2">
                         <span class="text-xs text-slate-500">Telepon</span>
-                        <span class="font-medium text-slate-900">{{ $pasien?->phone ?? '-' }}</span>
+                        <span class="font-medium text-slate-900">{{ $pasien?->no_telp ?? '-' }}</span>
                     </div>
                     <div class="flex items-center justify-between px-3 py-2">
                         <span class="text-xs text-slate-500">Jam Kunjungan</span>
-                        <span class="font-medium text-slate-900">{{ $nextPatient->created_at?->format('H:i') ?? '-' }}</span>
+                        <span class="font-medium text-slate-900">{{ $nextPatient->created_at?->timezone(config('app.timezone'))->format('H:i') ?? '-' }}</span>
                     </div>
                 </div>
                 <div class="mt-6 flex flex-col gap-3">

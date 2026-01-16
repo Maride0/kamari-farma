@@ -10,8 +10,9 @@
         $dokterName = $rme->dokter?->user?->name ?? $dokter?->user?->name ?? '-';
         $dokterSip = $rme->dokter?->sip ?? $dokter?->sip ?? '-';
         $tglKunjungan = $rme->tgl_kunjungan?->format('d/m/Y') ?? $rme->created_at?->format('d/m/Y') ?? '-';
-        $waktuKunjungan = $rme->created_at?->format('H:i') ?? '-';
-        $updatedAt = $rme->updated_at?->format('d M Y H:i') ?? '-';
+        $timezone = config('app.timezone');
+        $waktuKunjungan = $rme->created_at?->timezone($timezone)->format('H:i') ?? '-';
+        $updatedAt = $rme->updated_at?->timezone($timezone)->format('d M Y H:i') ?? '-';
         $selectedIcd10Label = $rme->icd10Code
             ? $rme->icd10Code->code.' - '.$rme->icd10Code->name
             : '';
@@ -108,7 +109,7 @@
                         </div>
                         <div>
                             <p class="mb-2 text-sm text-slate-600">No Handphone</p>
-                            <p class="text-sm font-semibold text-slate-900">{{ $pasien?->phone ?? '-' }}</p>
+                            <p class="text-sm font-semibold text-slate-900">{{ $pasien?->no_telp ?? '-' }}</p>
                         </div>
                     </div>
                 </div>

@@ -73,7 +73,7 @@
                                 {{ $dob ? $dob->age.' th' : '-' }}
                             </div>
                         </td>
-                        <td class="px-6 py-4 text-sm text-slate-700">{{ $pasien?->phone ?? '-' }}</td>
+                        <td class="px-6 py-4 text-sm text-slate-700">{{ $pasien?->no_telp ?? '-' }}</td>
                         <td class="px-6 py-4 text-sm text-slate-700">{{ $pasien?->no_rm ?? '-' }}</td>
                         <td class="px-6 py-4 text-sm text-slate-700">{{ $doctorName }}</td>
                         <td class="px-6 py-4">

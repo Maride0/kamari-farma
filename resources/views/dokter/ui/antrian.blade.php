@@ -77,7 +77,7 @@
                     @php
                         $pasien = $rme->pasien;
                         $displayName = $pasien?->nama_pasien ?? $pasien?->id_pasien ?? '-';
-                        $phone = $pasien?->phone ?? '-';
+                        $phone = $pasien?->no_telp ?? '-';
                         $status = $rme->status_rme ?? 'draft';
                         $isFinal = $status === 'final';
                         $isScheduled = ! $isFinal && $rme->id_dokter !== null && $status === 'draft';
@@ -99,7 +99,7 @@
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">{{ $phone }}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">
-                            {{ $rme->created_at?->timezone('Asia/Jakarta')->format('H:i') ?? '-' }}
+                            {{ $rme->created_at?->timezone(config('app.timezone'))->format('H:i') ?? '-' }}
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap">
                             @if ($isFinal)
