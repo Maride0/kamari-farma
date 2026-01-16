@@ -68,15 +68,14 @@
 @endphp
 
 <aside
-    class="hidden h-screen border-r border-slate-200 bg-white lg:flex lg:flex-col"
-    :class="collapsed ? 'lg:w-20' : 'lg:w-64'"
+    class="hidden h-screen border-r border-slate-200 bg-white lg:flex lg:w-64 lg:flex-col [.sidebar-collapsed_&]:lg:w-20"
 >
     <div class="flex h-full flex-col px-4 py-6">
-        <div class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+        <div class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 justify-start [.sidebar-collapsed_&]:justify-center">
             <div class="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-sm font-semibold text-white">
                 {{ Str::upper(Str::substr($user?->name ?? 'U', 0, 1)) }}
             </div>
-            <div class="min-w-0" x-show="!collapsed">
+            <div class="min-w-0 [.sidebar-collapsed_&]:hidden">
                 <p class="truncate text-sm font-semibold text-slate-900">{{ $user?->name ?? '-' }}</p>
                 <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">{{ $role }}</p>
             </div>
@@ -85,16 +84,16 @@
         <div class="mt-6 space-y-6">
             @foreach ($sections as $section => $items)
                 <div>
-                    <p class="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400" x-show="!collapsed">{{ $section }}</p>
+                    <p class="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400 [.sidebar-collapsed_&]:hidden">{{ $section }}</p>
                     <nav class="mt-2 space-y-1">
                         @foreach ($items as $item)
                             <a
-                                class="{{ $navItem(request()->routeIs($item['active'])) }}"
+                                class="{{ $navItem(request()->routeIs($item['active'])) }} justify-start [.sidebar-collapsed_&]:justify-center [.sidebar-collapsed_&]:gap-0"
                                 href="{{ route($item['route']) }}"
                                 title="{{ $item['label'] }}"
                             >
                                 <span class="text-slate-500" aria-hidden="true">{!! $icon($item['icon']) !!}</span>
-                                <span class="truncate" x-show="!collapsed">{{ $item['label'] }}</span>
+                                <span class="truncate [.sidebar-collapsed_&]:hidden">{{ $item['label'] }}</span>
                             </a>
                         @endforeach
                     </nav>
