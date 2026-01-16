@@ -18,6 +18,7 @@ class Pasien extends Model
         'id_pasien',
         'no_rm',
         'nama_pasien',
+        'nik',
         'tgl_lahir',
         'jenis_kelamin',
         'alamat',

@@ -47,6 +47,7 @@ class PasienController extends Controller
     {
         $validated = $request->validate([
             'nama_pasien' => ['required', 'string', 'max:255'],
+            'nik' => ['nullable', 'digits:16'],
             'tgl_lahir' => ['required', 'date'],
             'jenis_kelamin' => ['required', 'in:L,P'],
             'alamat' => ['nullable', 'string', 'max:255'],
@@ -72,6 +73,7 @@ class PasienController extends Controller
     {
         $validated = $request->validate([
             'nama_pasien' => ['required', 'string', 'max:255'],
+            'nik' => ['nullable', 'digits:16'],
             'tgl_lahir' => ['required', 'date'],
             'jenis_kelamin' => ['required', 'in:L,P'],
             'alamat' => ['nullable', 'string', 'max:255'],

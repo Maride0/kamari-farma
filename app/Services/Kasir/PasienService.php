@@ -17,6 +17,7 @@ class PasienService
                 'id_pasien' => $idPasien,
                 'no_rm' => $noRm,
                 'nama_pasien' => $validated['nama_pasien'],
+                'nik' => $validated['nik'] ?? null,
                 'tgl_lahir' => $validated['tgl_lahir'],
                 'jenis_kelamin' => $validated['jenis_kelamin'],
                 'alamat' => $validated['alamat'] ?? null,
@@ -29,6 +30,7 @@ class PasienService
     {
         $pasien->update([
             'nama_pasien' => $validated['nama_pasien'],
+            'nik' => $validated['nik'] ?? null,
             'tgl_lahir' => $validated['tgl_lahir'],
             'jenis_kelamin' => $validated['jenis_kelamin'],
             'alamat' => $validated['alamat'] ?? null,

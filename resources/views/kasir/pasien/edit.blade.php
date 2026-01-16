@@ -54,6 +54,20 @@
                         @enderror
                     </div>
                     <div>
+                        <label class="text-sm font-semibold text-slate-700">NIK (opsional)</label>
+                        <input
+                            type="text"
+                            name="nik"
+                            inputmode="numeric"
+                            maxlength="16"
+                            value="{{ old('nik', $pasien->nik) }}"
+                            class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
+                        />
+                        @error('nik')
+                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <div>
                         <label class="text-sm font-semibold text-slate-700">Tanggal Lahir</label>
                         <input
                             type="date"
