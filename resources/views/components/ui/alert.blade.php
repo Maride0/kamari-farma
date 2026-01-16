@@ -1,5 +1,6 @@
 @props([
     'type' => 'info',
+    'title' => null,
 ])
 
 @php
@@ -12,5 +13,8 @@
 @endphp
 
 <div {{ $attributes->merge(['class' => 'rounded-lg border px-4 py-3 text-sm '.($variants[$type] ?? $variants['info'])]) }}>
+    @if ($title)
+        <div class="mb-1 font-semibold">{{ $title }}</div>
+    @endif
     {{ $slot }}
 </div>

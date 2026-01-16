@@ -1,7 +1,13 @@
 @props([
     'class' => '',
+    'padding' => 'p-5',
+    'as' => 'div',
 ])
 
-<div {{ $attributes->merge(['class' => 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm '.$class]) }}>
+@php
+    $classes = trim('rounded-2xl border border-slate-200 bg-white shadow-sm '.$padding.' '.$class);
+@endphp
+
+<{{ $as }} {{ $attributes->merge(['class' => $classes]) }}>
     {{ $slot }}
-</div>
+</{{ $as }}>

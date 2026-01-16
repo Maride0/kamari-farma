@@ -1,9 +1,6 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-xl font-semibold text-slate-800">Kasir</h2>
-            <div class="text-xs text-slate-500">POS transaksi</div>
-        </div>
+        <x-ui.page-header title="Kasir" subtitle="POS transaksi" />
     </x-slot>
 
     @php
@@ -23,7 +20,7 @@
     <div class="bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
         <div class="grid gap-6 lg:grid-cols-[300px_1fr_360px]">
             <aside class="flex flex-col">
-                <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <x-ui.card class="flex flex-col" padding="p-4">
                     <div class="flex items-center justify-between shrink-0">
                         <h3 class="text-sm font-semibold text-slate-800">Transaksi draft</h3>
                         <span class="text-xs text-slate-500">{{ $transactions->count() }} daftar</span>
@@ -38,8 +35,9 @@
                             @endphp
                             <form method="POST" action="{{ route('kasir.pos.transaksi.select', $trx->id_transaksi) }}">
                                 @csrf
-                                <button
+                                <x-ui.button
                                     type="submit"
+                                    variant="ghost"
                                     class="w-full rounded-xl border px-3 py-3 text-left transition-all {{ $isActive ? 'border-teal-500 bg-teal-50 shadow-sm' : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm' }}"
                                 >
                                     <div class="flex items-start justify-between gap-2">
@@ -52,7 +50,7 @@
                                         </span>
                                     </div>
                                     <div class="mt-2 text-xs text-slate-500">Kasir: {{ $kasirName }}</div>
-                                </button>
+                                </x-ui.button>
                             </form>
                         @empty
                             <div class="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-500">
@@ -63,53 +61,53 @@
                     <div class="shrink-0 pt-3">
                         <form method="POST" action="{{ route('kasir.pos.transaksi.create') }}">
                             @csrf
-                            <button
-                                type="submit"
-                                class="w-full rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50"
-                            >
+                            <x-ui.button type="submit" variant="secondary" class="w-full">
                                 + Penjualan
-                            </button>
+                            </x-ui.button>
                         </form>
                     </div>
-                </div>
+                </x-ui.card>
             </aside>
 
             <section class="flex flex-col">
-                <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <x-ui.card class="flex flex-col" padding="p-4">
                     <div class="flex items-center justify-between gap-3 shrink-0">
                         <div class="flex flex-1 items-center gap-2">
-                            <button
+                            <x-ui.button
                                 type="button"
+                                variant="secondary"
                                 data-open-product
-                                class="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 shadow-sm hover:border-slate-300 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                                class="w-full justify-start gap-2 text-slate-600 disabled:bg-slate-100 disabled:text-slate-400"
                                 @if (! $selected || $isLocked || $isPaid) disabled @endif
                             >
                                 <span class="text-slate-400">Cari barang (Shift + Space)</span>
-                            </button>
-                            <button
+                            </x-ui.button>
+                            <x-ui.button
                                 type="button"
+                                variant="danger"
                                 data-cancel-transaction
                                 @if ($canResetPayment) data-reset-payment @endif
-                                class="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                                size="sm"
+                                class="text-rose-600 bg-white border border-rose-200 hover:bg-rose-50 disabled:opacity-60"
                                 @if (! $selected || $isPaid) disabled @endif
                             >
                                 {{ $canResetPayment ? 'Reset Pembayaran' : 'Batalkan' }}
-                            </button>
+                            </x-ui.button>
                         </div>
-                        <button
+                        <x-ui.button
                             type="button"
                             data-open-payment
-                            class="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                            class="gap-2"
                             @if (! $selected || $paymentDisabled) disabled @endif
                         >
                             Bayar <span class="text-xs font-normal opacity-80">(Ctrl + Enter)</span>
-                        </button>
+                        </x-ui.button>
                     </div>
 
                     @if (session('pos_warning'))
-                        <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+                        <x-ui.alert type="warning" class="mt-4">
                             {{ session('pos_warning') }}
-                        </div>
+                        </x-ui.alert>
                     @endif
 
                     @if ($paidTransaksi)
@@ -117,24 +115,20 @@
                             $paidInvoiceUrl = route('kasir.transaksi.invoice', $paidTransaksi);
                             $paidDisplayRef = $paidTransaksi->display_ref ?? ($paidTransaksi->no_transaksi ?? $paidTransaksi->id_transaksi);
                         @endphp
-                        <div class="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-                            <div class="font-semibold">Pembayaran berhasil.</div>
+                        <x-ui.alert type="success" class="mt-4" title="Pembayaran berhasil.">
                             <div class="mt-1 text-xs text-emerald-700">
                                 Transaksi {{ $paidDisplayRef }} sudah lunas.
                             </div>
-                            <a
-                                href="{{ $paidInvoiceUrl }}"
-                                class="mt-3 inline-flex items-center rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
-                            >
+                            <x-ui.button href="{{ $paidInvoiceUrl }}" variant="secondary" size="sm" class="mt-3">
                                 Cetak Invoice
-                            </a>
-                        </div>
+                            </x-ui.button>
+                        </x-ui.alert>
                     @endif
 
                     @if ($errors->any())
-                        <div class="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
+                        <x-ui.alert type="error" class="mt-4">
                             {{ $errors->first() }}
-                        </div>
+                        </x-ui.alert>
                     @endif
 
                     <div class="mt-4">
@@ -167,9 +161,7 @@
                                                     <div class="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800">
                                                         <span>{{ $detail->nama_item_snapshot ?? $detail->item?->nama_item ?? '-' }}</span>
                                                         @if ($detail->source === 'eresep')
-                                                            <span class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
-                                                                e-Resep
-                                                            </span>
+                                                            <x-ui.badge variant="emerald">e-Resep</x-ui.badge>
                                                         @endif
                                                     </div>
                                                     <div class="text-xs text-slate-500">ID: {{ $detail->id_item ?? '-' }}</div>
@@ -189,16 +181,12 @@
                                                             name="qty"
                                                             min="1"
                                                             value="{{ $detail->qty }}"
-                                                            class="w-20 rounded-lg border border-slate-200 px-2 py-1 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                                                            class="w-20 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                                                             @if ($isLocked || $isPaid) disabled @endif
                                                         />
-                                                        <button
-                                                            type="submit"
-                                                            class="text-xs font-semibold text-slate-600 hover:text-slate-900"
-                                                            @if ($isLocked || $isPaid) disabled @endif
-                                                        >
+                                                        <x-ui.button type="submit" variant="ghost" size="sm" @if ($isLocked || $isPaid) disabled @endif>
                                                             Update
-                                                        </button>
+                                                        </x-ui.button>
                                                     </form>
                                                 </td>
                                                 <td class="px-4 py-3 text-sm text-slate-700">{{ $detail->satuan_snapshot ?? $detail->item?->satuan ?? '-' }}</td>
@@ -212,13 +200,15 @@
                                                         action="{{ route('kasir.pos.items.remove', [$selected->id_transaksi, $detail->id_detail]) }}"
                                                     >
                                                         @csrf
-                                                        <button
+                                                        <x-ui.button
                                                             type="submit"
-                                                            class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+                                                            variant="danger"
+                                                            size="sm"
+                                                            class="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
                                                             @if ($isPaid || ($isLocked && ($statusLabel ?? 'unpaid') !== 'unpaid')) disabled @endif
                                                         >
                                                             Hapus
-                                                        </button>
+                                                        </x-ui.button>
                                                     </form>
                                                 </td>
                                             </tr>
@@ -242,7 +232,7 @@
                                 class="flex flex-wrap items-center justify-end gap-2"
                             >
                                 @csrf
-                                <div class="flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1">
+                                <div class="flex items-center">
                                     <input
                                         type="number"
                                         name="discount_percent"
@@ -250,18 +240,14 @@
                                         max="100"
                                         step="0.01"
                                         value="{{ old('discount_percent', $summary['discount_percent'] ?? ($selected?->diskon ?? 0)) }}"
-                                        class="w-20 border-0 p-0 text-xs text-slate-700 focus:ring-0"
+                                        class="w-20 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                                         placeholder="Diskon (%)"
                                         @if (! $selected || $isLocked || $isPaid) disabled @endif
                                     />
                                 </div>
-                                <button
-                                    type="submit"
-                                    class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
-                                    @if (! $selected || $isLocked || $isPaid) disabled @endif
-                                >
+                                <x-ui.button type="submit" variant="secondary" size="sm" @if (! $selected || $isLocked || $isPaid) disabled @endif>
                                     Apply
-                                </button>
+                                </x-ui.button>
                                 <span class="text-sm font-semibold text-slate-800">
                                     Rp {{ number_format($summary['diskon'], 0, ',', '.') }}
                                 </span>
@@ -276,19 +262,16 @@
                             <span class="text-lg">Rp {{ number_format($summary['total'], 0, ',', '.') }}</span>
                         </div>
                         @if ($invoiceUrl && $isPaid)
-                            <a
-                                href="{{ $invoiceUrl }}"
-                                class="mt-3 inline-flex w-full items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                            >
+                            <x-ui.button href="{{ $invoiceUrl }}" variant="secondary" class="mt-3 w-full">
                                 Cetak Invoice
-                            </a>
+                            </x-ui.button>
                         @endif
                     </div>
-                </div>
+                </x-ui.card>
             </section>
 
             <aside class="flex flex-col">
-                <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <x-ui.card class="flex flex-col" padding="p-4">
                     <div class="flex items-center justify-between">
                         <h3 class="text-sm font-semibold text-slate-800">Kunjungan siap kasir</h3>
                         <span class="text-xs text-slate-500">{{ $rmeVisits->count() }} kunjungan</span>
@@ -341,20 +324,13 @@
                                         @if ($selectedId)
                                             <input type="hidden" name="selected_transaksi_id" value="{{ $selectedId }}">
                                         @endif
-                                        <button
-                                            type="submit"
-                                            class="w-full rounded-lg bg-teal-600 px-3 py-2 text-[11px] font-semibold text-white hover:bg-teal-700"
-                                        >
-                                            Pilih
-                                        </button>
-                                    </form>
-                                    <button
-                                        type="button"
-                                        class="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                                        data-rme-detail='@json($detailPayload)'
-                                    >
+                                    <x-ui.button type="submit" size="sm" class="w-full">
+                                        Pilih
+                                    </x-ui.button>
+                                </form>
+                                    <x-ui.button type="button" variant="secondary" size="sm" data-rme-detail='@json($detailPayload)'>
                                         Detail
-                                    </button>
+                                    </x-ui.button>
                                 </div>
                             </div>
                         @empty
@@ -363,7 +339,7 @@
                             </div>
                         @endforelse
                     </div>
-                </div>
+                </x-ui.card>
             </aside>
         </div>
     </div>
@@ -386,20 +362,12 @@
                 Transaksi ini masih draft dan akan dihapus permanen.
             </div>
             <div class="mt-5 flex items-center justify-end gap-2">
-                <button
-                    type="button"
-                    data-cancel-close
-                    class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                >
+                <x-ui.button type="button" size="sm" variant="secondary" data-cancel-close>
                     Batal
-                </button>
-                <button
-                    type="button"
-                    data-cancel-confirm
-                    class="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-rose-300"
-                >
+                </x-ui.button>
+                <x-ui.button type="button" size="sm" variant="danger" data-cancel-confirm>
                     Hapus Transaksi
-                </button>
+                </x-ui.button>
             </div>
         </div>
     </div>
@@ -416,13 +384,9 @@
                     <div class="text-sm font-semibold text-slate-800" data-rme-detail-title>Detail Kunjungan</div>
                     <div class="mt-1 text-xs text-slate-500" data-rme-detail-subtitle>-</div>
                 </div>
-                <button
-                    type="button"
-                    data-rme-detail-close
-                    class="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
-                >
+                <x-ui.button type="button" size="sm" variant="secondary" data-rme-detail-close>
                     Tutup
-                </button>
+                </x-ui.button>
             </div>
             <div class="mt-4 space-y-3 text-sm">
                 <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
@@ -461,9 +425,9 @@
                         <p class="text-xs text-slate-500" data-drawer-subtitle>Gunakan untuk cari barang atau pembayaran.</p>
                     </div>
                     <div class="flex items-center gap-2">
-                        <button type="button" data-close-drawer class="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">
+                        <x-ui.button type="button" size="sm" variant="secondary" data-close-drawer>
                             Tutup
-                        </button>
+                        </x-ui.button>
                     </div>
                 </div>
             </div>
@@ -475,22 +439,27 @@
                             id="product-search-input"
                             type="text"
                             placeholder="Cari barang..."
-                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                             @if ($isPaid) disabled @endif
                         />
-                        <button
+                        <x-ui.button
                             type="button"
                             id="product-search-button"
-                            class="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-700"
+                            size="sm"
+                            class="bg-teal-600 text-white hover:bg-teal-700"
                             @if ($isPaid) disabled @endif
                         >
                             Cari
-                        </button>
+                        </x-ui.button>
                     </div>
 
                     <div class="mt-4 flex items-center gap-2 text-xs font-semibold text-slate-600">
-                        <button class="rounded-full bg-teal-50 px-3 py-1 text-teal-700">Barang</button>
-                        <button class="rounded-full border border-slate-200 px-3 py-1 text-slate-400" disabled>Paket barang</button>
+                        <x-ui.button size="sm" class="rounded-full bg-teal-50 text-teal-700 hover:bg-teal-100">
+                            Barang
+                        </x-ui.button>
+                        <x-ui.button size="sm" variant="secondary" class="rounded-full text-slate-400" disabled>
+                            Paket barang
+                        </x-ui.button>
                     </div>
 
                     <div class="mt-4 space-y-3" id="product-results">
@@ -500,13 +469,15 @@
                     </div>
                     <div id="product-error" class="mt-3 hidden rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"></div>
                     <div class="mt-3">
-                        <button
+                        <x-ui.button
                             type="button"
                             id="product-load-more"
-                            class="hidden w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            variant="secondary"
+                            size="sm"
+                            class="hidden w-full"
                         >
                             Load more
-                        </button>
+                        </x-ui.button>
                     </div>
                 </div>
 
@@ -517,9 +488,9 @@
                     </div>
 
                     <div class="mt-5 grid gap-2">
-                        <button type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-payment-tab="cash">Tunai</button>
-                        <button type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-payment-tab="qris">QRIS</button>
-                        <button type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-400" disabled>Transfer</button>
+                        <x-ui.button type="button" variant="secondary" size="sm" data-payment-tab="cash">Tunai</x-ui.button>
+                        <x-ui.button type="button" variant="secondary" size="sm" data-payment-tab="qris">QRIS</x-ui.button>
+                        <x-ui.button type="button" variant="secondary" size="sm" class="text-slate-400" disabled>Transfer</x-ui.button>
                     </div>
 
                     <div id="payment-cash" class="mt-5 hidden">
@@ -528,26 +499,26 @@
                             id="cash-amount"
                             type="number"
                             min="0"
-                            class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                            class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                             placeholder="0"
                             @if (! $selected || $isLocked) disabled @endif
                         />
                         <div class="mt-3 flex flex-wrap gap-2">
-                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="exact">Uang pas</button>
-                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="60000">60.000</button>
-                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="100000">100.000</button>
+                            <x-ui.button type="button" variant="secondary" size="sm" class="rounded-full" data-cash-quick="exact">Uang pas</x-ui.button>
+                            <x-ui.button type="button" variant="secondary" size="sm" class="rounded-full" data-cash-quick="60000">60.000</x-ui.button>
+                            <x-ui.button type="button" variant="secondary" size="sm" class="rounded-full" data-cash-quick="100000">100.000</x-ui.button>
                         </div>
                         <div class="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
                             Kembali: <span id="cash-change" class="font-semibold">Rp 0</span>
                         </div>
-                        <button
+                        <x-ui.button
                             type="button"
                             id="cash-pay-button"
-                            class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                            class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
                             @if (! $selected || $isLocked) disabled @endif
                         >
                             Proses Tunai
-                        </button>
+                        </x-ui.button>
                     </div>
 
                     <div id="payment-qris" class="mt-5 hidden">
@@ -566,15 +537,15 @@
                                 @endif
                                 <div class="mt-1 text-xs text-amber-700">Keranjang terkunci selama menunggu pembayaran.</div>
                             </div>
-                            <button
+                            <x-ui.button
                                 type="button"
                                 id="qris-pay-button"
                                 data-qris-action="continue"
-                                class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                                class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
                                 @if (! $selected || $paymentDisabled) disabled @endif
                             >
                                 Lanjutkan pembayaran
-                            </button>
+                            </x-ui.button>
                         @elseif ($qrisHasPayment && $qrisIsFailed)
                             <div class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-700">
                                 QRIS kadaluarsa/gagal. Silakan buat QRIS baru.
@@ -582,28 +553,28 @@
                                     <div class="mt-1 text-xs text-rose-600">Order ID terakhir: {{ $qrisPayment['order_id'] }}</div>
                                 @endif
                             </div>
-                            <button
+                            <x-ui.button
                                 type="button"
                                 id="qris-pay-button"
                                 data-qris-action="retry"
-                                class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                                class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
                                 @if (! $selected || $paymentDisabled) disabled @endif
                             >
                                 Buat QRIS baru
-                            </button>
+                            </x-ui.button>
                         @else
                             <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-600">
                                 QRIS akan dibuat untuk transaksi ini.
                             </div>
-                            <button
+                            <x-ui.button
                                 type="button"
                                 id="qris-pay-button"
                                 data-qris-action="create"
-                                class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                                class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
                                 @if (! $selected || $paymentDisabled) disabled @endif
                             >
                                 Buat QRIS
-                            </button>
+                            </x-ui.button>
                         @endif
                         <div id="qris-result" class="mt-4 hidden rounded-lg border border-slate-200 bg-white px-3 py-3 text-xs text-slate-600"></div>
                     </div>
