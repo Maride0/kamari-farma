@@ -8,7 +8,7 @@
 @endphp
 
 <header class="border-b border-slate-200 bg-white">
-    <div class="flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
+    <div class="flex h-14 items-center justify-between px-4 sm:px-6 lg:px-8">
         <div class="flex items-center gap-3">
             <button
                 type="button"
@@ -21,7 +21,7 @@
                 </svg>
             </button>
             <div>
-                <p class="text-sm font-semibold text-slate-900">{{ $title ?? 'Kamari Farma' }}</p>
+                <p class="text-sm font-semibold text-slate-900">{{ $title ?? 'Kasir' }}</p>
                 <p class="text-xs text-slate-500">{{ $roleLabel }}</p>
             </div>
         </div>
