@@ -21,28 +21,20 @@
         $mutedClass = $editable ? '' : 'bg-slate-50 text-slate-500';
     @endphp
 
-    <div class="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-            <h1 class="text-2xl font-bold text-slate-900">Catat Rekam Medis</h1>
-            <p class="mt-1 text-sm text-slate-500">RME ID {{ $rme->id_rme }}</p>
-        </div>
-        <div class="flex items-center gap-3">
+    <x-ui.page-header title="Catat Rekam Medis" subtitle="RME ID {{ $rme->id_rme }}">
+        <x-slot name="actions">
             @if ($status === 'final')
-                <span class="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase text-emerald-700 ring-1 ring-emerald-200">
-                    FINAL
-                </span>
+                <x-ui.badge variant="success">FINAL</x-ui.badge>
             @else
-                <span class="inline-flex items-center rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold uppercase text-orange-700 ring-1 ring-orange-200">
-                    DRAFT
-                </span>
+                <x-ui.badge variant="warning">DRAFT</x-ui.badge>
             @endif
-        </div>
-    </div>
+        </x-slot>
+    </x-ui.page-header>
 
     <div class="mb-6">
-        <a class="text-sm text-slate-600 transition-colors hover:text-slate-900" href="{{ route('dokter.ui.antrian.index') }}">
+        <x-ui.button tag="a" variant="ghost" href="{{ route('dokter.ui.antrian.index') }}">
             ← Kembali ke Rekam Medis
-        </a>
+        </x-ui.button>
     </div>
 
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">

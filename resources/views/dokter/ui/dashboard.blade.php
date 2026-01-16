@@ -1,54 +1,45 @@
 @extends('dokter.ui.layout')
 
 @section('content')
-    <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
-        <div>
-            <h1 class="text-2xl font-bold text-slate-900">Dashboard</h1>
-            <p class="mt-1 text-sm text-slate-600">Ringkasan klinis hari ini — {{ $todayLabel }}</p>
-        </div>
-        <div class="flex items-center gap-3">
-            <a
-                class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-                href="{{ route('dokter.ui.antrian.index') }}"
-            >
+    <x-ui.page-header title="Dashboard" subtitle="Ringkasan klinis hari ini — {{ $todayLabel }}">
+        <x-slot name="actions">
+            <x-ui.button tag="a" variant="secondary" href="{{ route('dokter.ui.antrian.index') }}">
                 Lihat Antrian
-            </a>
-        </div>
-    </div>
+            </x-ui.button>
+        </x-slot>
+    </x-ui.page-header>
 
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <x-ui.card class="p-6">
             <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Today's Queue</p>
             <p class="mt-3 text-4xl font-bold text-slate-900">{{ $todayQueueCount }}</p>
             <p class="mt-2 text-sm text-slate-500">RME draft untuk hari ini</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        </x-ui.card>
+        <x-ui.card class="p-6">
             <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">In Progress</p>
             <p class="mt-3 text-4xl font-bold text-slate-900">{{ $inProgressCount }}</p>
             <p class="mt-2 text-sm text-slate-500">Sedang Anda tangani</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        </x-ui.card>
+        <x-ui.card class="p-6">
             <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Completed RME</p>
             <p class="mt-3 text-4xl font-bold text-slate-900">{{ $completedCount }}</p>
             <p class="mt-2 text-sm text-slate-500">RME final hari ini</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        </x-ui.card>
+        <x-ui.card class="p-6">
             <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Final e-Prescriptions</p>
             <p class="mt-3 text-4xl font-bold text-slate-900">{{ $finalEResepCount }}</p>
             <p class="mt-2 text-sm text-slate-500">e-Resep final hari ini</p>
-        </div>
+        </x-ui.card>
     </div>
 
     <div class="mt-8 grid gap-6 lg:grid-cols-3">
-        <div class="rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-2">
+        <x-ui.card class="p-0 lg:col-span-2">
             <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
                 <div>
                     <p class="text-sm font-semibold text-slate-900">Today's Queue</p>
                     <p class="text-xs text-slate-500">Maksimal 8 pasien teratas</p>
                 </div>
-                <a class="text-xs font-semibold text-blue-600 hover:text-blue-700" href="{{ route('dokter.ui.antrian.index') }}">
-                    Lihat semua
-                </a>
+                <x-ui.button tag="a" variant="ghost" href="{{ route('dokter.ui.antrian.index') }}">Lihat semua</x-ui.button>
             </div>
             <div class="divide-y divide-slate-100">
                 @forelse ($queueItems as $rme)
@@ -68,24 +59,15 @@
                         </div>
                         <div class="flex flex-wrap items-center gap-3">
                             @if ($status === 'final')
-                                <span class="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
-                                    FINAL
-                                </span>
+                                <x-ui.badge variant="success">FINAL</x-ui.badge>
                             @elseif ($status === 'claimed')
-                                <span class="inline-flex items-center rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-800">
-                                    CLAIMED
-                                </span>
+                                <x-ui.badge variant="info">CLAIMED</x-ui.badge>
                             @else
-                                <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-                                    DRAFT
-                                </span>
+                                <x-ui.badge variant="warning">DRAFT</x-ui.badge>
                             @endif
-                            <a
-                                class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
-                                href="{{ route('dokter.ui.rme.show', $rme) }}"
-                            >
+                            <x-ui.button tag="a" href="{{ route('dokter.ui.rme.show', $rme) }}">
                                 🩺 Open RME
-                            </a>
+                            </x-ui.button>
                         </div>
                     </div>
                 @empty
@@ -94,9 +76,9 @@
                     </div>
                 @endforelse
             </div>
-        </div>
+        </x-ui.card>
 
-        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <x-ui.card class="p-5">
             <p class="text-sm font-semibold text-slate-900">Next Patient</p>
             <p class="mt-1 text-xs text-slate-500">Pasien teratas di antrian hari ini</p>
 
@@ -124,24 +106,18 @@
                     </div>
                 </div>
                 <div class="mt-6 flex flex-col gap-3">
-                    <a
-                        class="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
-                        href="{{ route('dokter.ui.rme.show', $nextPatient) }}"
-                    >
+                    <x-ui.button tag="a" href="{{ route('dokter.ui.rme.show', $nextPatient) }}">
                         🩺 Open RME
-                    </a>
-                    <a
-                        class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-                        href="{{ route('dokter.ui.antrian.index') }}"
-                    >
+                    </x-ui.button>
+                    <x-ui.button tag="a" variant="secondary" href="{{ route('dokter.ui.antrian.index') }}">
                         View Full Queue
-                    </a>
+                    </x-ui.button>
                 </div>
             @else
                 <div class="mt-6 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
                     No patients in queue today.
                 </div>
             @endif
-        </div>
+        </x-ui.card>
     </div>
 @endsection

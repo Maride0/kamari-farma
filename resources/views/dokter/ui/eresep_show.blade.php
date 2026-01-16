@@ -9,52 +9,30 @@
         $isFinal = $status === 'final';
     @endphp
 
-    <div class="mb-6">
-        <h1 class="text-2xl font-bold text-slate-900">e-Resep</h1>
-        <div class="mt-2 flex flex-wrap items-center gap-4 text-sm">
-            <div>
-                <span class="text-slate-600">Pasien:</span>
-                <span class="ml-1 font-semibold text-slate-900">{{ $displayName }}</span>
-            </div>
-            @if ($pasien?->no_rm)
-                <div>
-                    <span class="text-slate-600">No RM:</span>
-                    <span class="ml-1 font-semibold text-slate-900">{{ $pasien->no_rm }}</span>
-                </div>
+    <x-ui.page-header title="e-Resep" subtitle="Pasien: {{ $displayName }} · e-Resep ID: {{ $eresep->id_eresep }}">
+        <x-slot name="actions">
+            @if ($isFinal)
+                <x-ui.badge variant="success">FINAL</x-ui.badge>
+            @else
+                <x-ui.badge variant="warning">DRAFT</x-ui.badge>
             @endif
-            <div>
-                <span class="text-slate-600">e-Resep ID:</span>
-                <span class="ml-1 font-semibold text-slate-900">{{ $eresep->id_eresep }}</span>
-            </div>
-        </div>
-    </div>
-
-    <div class="mb-4 flex items-center gap-3">
-        @if ($isFinal)
-            <span class="inline-flex items-center rounded-full bg-green-100 px-4 py-1.5 text-sm font-semibold text-green-800">
-                FINAL
-            </span>
-        @else
-            <span class="inline-flex items-center rounded-full bg-yellow-100 px-4 py-1.5 text-sm font-semibold text-yellow-800">
-                DRAFT
-            </span>
-        @endif
-    </div>
+        </x-slot>
+    </x-ui.page-header>
 
     <div class="mb-6">
         @if ($eresep->id_rme)
-            <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.rme.show', $eresep->id_rme) }}">
+            <x-ui.button tag="a" variant="ghost" href="{{ route('dokter.ui.rme.show', $eresep->id_rme) }}">
                 ← Kembali ke RME
-            </a>
+            </x-ui.button>
         @else
-            <a class="text-sm text-slate-600 hover:text-slate-900 transition-colors" href="{{ route('dokter.ui.eresep.index') }}">
+            <x-ui.button tag="a" variant="ghost" href="{{ route('dokter.ui.eresep.index') }}">
                 ← Kembali ke Daftar e-Resep
-            </a>
+            </x-ui.button>
         @endif
     </div>
 
     @if ($isFinal)
-        <div class="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <x-ui.card class="mb-6">
             <div class="grid gap-4 sm:grid-cols-2">
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tanggal Resep</p>
@@ -65,7 +43,7 @@
                     <p class="mt-2 whitespace-pre-wrap text-slate-900">{{ $eresep->catatan ?? '-' }}</p>
                 </div>
             </div>
-        </div>
+        </x-ui.card>
     @endif
 
     @if (!$isFinal)
@@ -73,7 +51,7 @@
             @csrf
             @method('PUT')
 
-            <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <x-ui.card>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
                         <label class="block text-sm font-semibold text-slate-900">Tanggal Resep</label>
@@ -100,22 +78,18 @@
                         @enderror
                     </div>
                 </div>
-            </div>
+            </x-ui.card>
 
-            <div class="rounded-xl border border-slate-200 bg-white shadow-sm">
+            <x-ui.card class="p-0">
                 <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
                     <div>
                         <h2 class="text-sm font-semibold text-slate-900">Daftar Obat</h2>
                         <p class="mt-1 text-xs text-slate-500">Cari obat berdasarkan nama. Baris kosong akan diabaikan.</p>
                     </div>
-                    <button
-                        type="button"
-                        id="add-row"
-                        class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition-all hover:bg-slate-50 hover:shadow-md active:scale-[0.98]"
-                    >
+                    <x-ui.button type="button" id="add-row" variant="secondary" size="sm">
                         <span>+</span>
                         Tambah Obat
-                    </button>
+                    </x-ui.button>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-slate-200">
@@ -239,7 +213,7 @@
                         </tbody>
                     </table>
                 </div>
-            </div>
+            </x-ui.card>
 
             <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-6">
                 <button
@@ -262,12 +236,9 @@
                 @csrf
                 <div class="rounded-lg border-2 border-blue-200 bg-blue-50 p-4">
                     <div class="flex items-start gap-3">
-                        <button
-                            type="submit"
-                            class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-lg ring-2 ring-blue-600/20 transition-all hover:bg-blue-700 hover:shadow-xl hover:ring-blue-600/30 active:scale-[0.97]"
-                        >
+                        <x-ui.button type="submit">
                             ✓ Finalisasi e-Resep
-                        </button>
+                        </x-ui.button>
                         <div class="flex-1">
                             <p class="text-sm font-semibold text-blue-900">Finalisasi e-Resep</p>
                             <p class="mt-1 text-xs text-blue-700">
@@ -279,7 +250,7 @@
             </form>
         </div>
     @else
-        <div class="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <x-ui.card class="p-0">
             <div class="border-b border-slate-200 px-6 py-4">
                 <h2 class="text-sm font-semibold text-slate-900">Daftar Obat</h2>
             </div>
@@ -318,14 +289,14 @@
                     </tbody>
                 </table>
             </div>
-        </div>
+        </x-ui.card>
 
-        <div class="mt-6 rounded-lg border border-green-200 bg-green-50 px-5 py-4">
+        <x-ui.alert type="success" class="mt-6">
             <div class="flex items-center gap-2">
-                <span class="text-green-600">✓</span>
-                <p class="text-sm font-semibold text-green-900">e-Resep final. Siap ditarik kasir.</p>
+                <span>✓</span>
+                <p class="text-sm font-semibold">e-Resep final. Siap ditarik kasir.</p>
             </div>
-        </div>
+        </x-ui.alert>
     @endif
 
     @if ($status === 'draft')
