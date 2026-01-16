@@ -151,53 +151,49 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="overflow-x-auto">
-                            <table class="min-w-full divide-y divide-slate-200 text-sm">
-                                <thead class="bg-slate-50">
-                                    <tr>
-                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Tanggal</th>
-                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Akun</th>
-                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Keterangan</th>
-                                        <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Debit</th>
-                                        <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Kredit</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-slate-100 bg-white">
-                                    @forelse ($entries as $entry)
-                                        @php
-                                            $debitAmount = (float) ($entry->debit ?? 0);
-                                            $creditAmount = (float) ($entry->kredit ?? 0);
-                                            $isCredit = $creditAmount > 0;
-                                        @endphp
-                                        <tr>
-                                            <td class="px-4 py-3 text-slate-700">{{ optional($entry->tgl_jurnal)->format('d-m-Y') }}</td>
-                                            <td class="px-4 py-3 text-slate-700">
-                                                <div class="font-semibold text-slate-800">{{ $entry->kode_akun }}</div>
-                                                <div class="text-xs text-slate-500">{{ $entry->coa?->nama_akun ?? '-' }}</div>
-                                            </td>
-                                            <td class="px-4 py-3 text-slate-700 {{ $isCredit ? 'pl-6' : '' }}">{{ $entry->keterangan ?? '-' }}</td>
-                                            <td class="px-4 py-3 text-right text-slate-700">
-                                                {{ $debitAmount > 0 ? number_format($debitAmount, 0, ',', '.') : '-' }}
-                                            </td>
-                                            <td class="px-4 py-3 text-right text-slate-700">
-                                                {{ $creditAmount > 0 ? number_format($creditAmount, 0, ',', '.') : '-' }}
-                                            </td>
-                                        </tr>
-                                    @empty
-                                        <tr>
-                                            <td colspan="5" class="px-4 py-6 text-center text-sm text-slate-500">Tidak ada jurnal.</td>
-                                        </tr>
-                                    @endforelse
-                                </tbody>
-                                <tfoot class="bg-slate-50">
-                                    <tr>
-                                        <td class="px-4 py-3 text-sm font-semibold text-slate-600" colspan="3">Total</td>
-                                        <td class="px-4 py-3 text-right text-sm font-semibold text-slate-700">{{ number_format($totals['debit'], 0, ',', '.') }}</td>
-                                        <td class="px-4 py-3 text-right text-sm font-semibold text-slate-700">{{ number_format($totals['credit'], 0, ',', '.') }}</td>
-                                    </tr>
-                                </tfoot>
-                            </table>
-                        </div>
+                        <x-ui.table>
+                            <x-slot name="head">
+                                <tr>
+                                    <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Tanggal</th>
+                                    <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Akun</th>
+                                    <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Keterangan</th>
+                                    <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Debit</th>
+                                    <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Kredit</th>
+                                </tr>
+                            </x-slot>
+                            @forelse ($entries as $entry)
+                                @php
+                                    $debitAmount = (float) ($entry->debit ?? 0);
+                                    $creditAmount = (float) ($entry->kredit ?? 0);
+                                    $isCredit = $creditAmount > 0;
+                                @endphp
+                                <tr>
+                                    <td class="px-4 py-3 text-slate-700">{{ optional($entry->tgl_jurnal)->format('d-m-Y') }}</td>
+                                    <td class="px-4 py-3 text-slate-700">
+                                        <div class="font-semibold text-slate-800">{{ $entry->kode_akun }}</div>
+                                        <div class="text-xs text-slate-500">{{ $entry->coa?->nama_akun ?? '-' }}</div>
+                                    </td>
+                                    <td class="px-4 py-3 text-slate-700 {{ $isCredit ? 'pl-6' : '' }}">{{ $entry->keterangan ?? '-' }}</td>
+                                    <td class="px-4 py-3 text-right text-slate-700">
+                                        {{ $debitAmount > 0 ? number_format($debitAmount, 0, ',', '.') : '-' }}
+                                    </td>
+                                    <td class="px-4 py-3 text-right text-slate-700">
+                                        {{ $creditAmount > 0 ? number_format($creditAmount, 0, ',', '.') : '-' }}
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="5" class="px-4 py-6 text-center text-sm text-slate-500">Tidak ada jurnal.</td>
+                                </tr>
+                            @endforelse
+                            <tfoot class="bg-slate-50">
+                                <tr>
+                                    <td class="px-4 py-3 text-sm font-semibold text-slate-600" colspan="3">Total</td>
+                                    <td class="px-4 py-3 text-right text-sm font-semibold text-slate-700">{{ number_format($totals['debit'], 0, ',', '.') }}</td>
+                                    <td class="px-4 py-3 text-right text-sm font-semibold text-slate-700">{{ number_format($totals['credit'], 0, ',', '.') }}</td>
+                                </tr>
+                            </tfoot>
+                        </x-ui.table>
                     </div>
                 @empty
                     <div class="rounded-xl border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
