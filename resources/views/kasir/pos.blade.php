@@ -1,7 +1,4 @@
-<x-app-layout>
-    <x-slot name="header">
-        <x-ui.page-header title="Kasir" subtitle="POS transaksi" />
-    </x-slot>
+<x-kasir-pos-layout title="Kasir">
 
     @php
         $selectedId = $selected?->id_transaksi;
@@ -17,10 +14,10 @@
                 || ($qrisStatus && in_array($qrisStatus, $settledStatuses ?? [], true)));
     @endphp
 
-    <div class="bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
-        <div class="grid gap-6 lg:grid-cols-[300px_1fr_360px]">
+    <div class="px-2 pb-6 sm:px-4 lg:px-6">
+        <div class="grid w-full min-w-0 gap-6 lg:grid-cols-[220px_minmax(0,1fr)_280px] xl:grid-cols-[260px_minmax(0,1fr)_320px] 2xl:grid-cols-[300px_minmax(0,1fr)_340px]">
             <aside class="flex flex-col">
-                <x-ui.card class="flex flex-col" padding="p-4">
+                <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div class="flex items-center justify-between shrink-0">
                         <h3 class="text-sm font-semibold text-slate-800">Transaksi draft</h3>
                         <span class="text-xs text-slate-500">{{ $transactions->count() }} daftar</span>
@@ -35,9 +32,8 @@
                             @endphp
                             <form method="POST" action="{{ route('kasir.pos.transaksi.select', $trx->id_transaksi) }}">
                                 @csrf
-                                <x-ui.button
+                                <button
                                     type="submit"
-                                    variant="ghost"
                                     class="w-full rounded-xl border px-3 py-3 text-left transition-all {{ $isActive ? 'border-teal-500 bg-teal-50 shadow-sm' : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm' }}"
                                 >
                                     <div class="flex items-start justify-between gap-2">
@@ -50,7 +46,7 @@
                                         </span>
                                     </div>
                                     <div class="mt-2 text-xs text-slate-500">Kasir: {{ $kasirName }}</div>
-                                </x-ui.button>
+                                </button>
                             </form>
                         @empty
                             <div class="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-500">
@@ -61,53 +57,53 @@
                     <div class="shrink-0 pt-3">
                         <form method="POST" action="{{ route('kasir.pos.transaksi.create') }}">
                             @csrf
-                            <x-ui.button type="submit" variant="secondary" class="w-full">
+                            <button
+                                type="submit"
+                                class="w-full rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50"
+                            >
                                 + Penjualan
-                            </x-ui.button>
+                            </button>
                         </form>
                     </div>
-                </x-ui.card>
+                </div>
             </aside>
 
-            <section class="flex flex-col">
-                <x-ui.card class="flex flex-col" padding="p-4">
+            <section class="flex w-full min-w-0 max-w-none flex-col">
+                <div class="flex w-full min-w-0 max-w-none flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div class="flex items-center justify-between gap-3 shrink-0">
                         <div class="flex flex-1 items-center gap-2">
-                            <x-ui.button
+                            <button
                                 type="button"
-                                variant="secondary"
                                 data-open-product
-                                class="w-full justify-start gap-2 text-slate-600 disabled:bg-slate-100 disabled:text-slate-400"
-                                :disabled="(! $selected) || $isLocked || $isPaid"
+                                class="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 shadow-sm hover:border-slate-300 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                                @if (! $selected || $isLocked || $isPaid) disabled @endif
                             >
                                 <span class="text-slate-400">Cari barang (Shift + Space)</span>
-                            </x-ui.button>
-                            <x-ui.button
+                            </button>
+                            <button
                                 type="button"
-                                variant="danger"
                                 data-cancel-transaction
-                                {{ $canResetPayment ? 'data-reset-payment' : '' }}
-                                size="sm"
-                                class="text-rose-600 bg-white border border-rose-200 hover:bg-rose-50 disabled:opacity-60"
-                                :disabled="(! $selected) || $isPaid"
+                                @if ($canResetPayment) data-reset-payment @endif
+                                class="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                                @if (! $selected || $isPaid) disabled @endif
                             >
                                 {{ $canResetPayment ? 'Reset Pembayaran' : 'Batalkan' }}
-                            </x-ui.button>
+                            </button>
                         </div>
-                        <x-ui.button
+                        <button
                             type="button"
                             data-open-payment
-                            class="gap-2"
-                            :disabled="(! $selected) || $paymentDisabled"
+                            class="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                            @if (! $selected || $paymentDisabled) disabled @endif
                         >
                             Bayar <span class="text-xs font-normal opacity-80">(Ctrl + Enter)</span>
-                        </x-ui.button>
+                        </button>
                     </div>
 
                     @if (session('pos_warning'))
-                        <x-ui.alert type="warning" class="mt-4">
+                        <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
                             {{ session('pos_warning') }}
-                        </x-ui.alert>
+                        </div>
                     @endif
 
                     @if ($paidTransaksi)
@@ -115,65 +111,91 @@
                             $paidInvoiceUrl = route('kasir.transaksi.invoice', $paidTransaksi);
                             $paidDisplayRef = $paidTransaksi->display_ref ?? ($paidTransaksi->no_transaksi ?? $paidTransaksi->id_transaksi);
                         @endphp
-                        <x-ui.alert type="success" class="mt-4" title="Pembayaran berhasil.">
+                        <div class="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                            <div class="font-semibold">Pembayaran berhasil.</div>
                             <div class="mt-1 text-xs text-emerald-700">
                                 Transaksi {{ $paidDisplayRef }} sudah lunas.
                             </div>
-                            <x-ui.button href="{{ $paidInvoiceUrl }}" variant="secondary" size="sm" class="mt-3">
+                            <a
+                                href="{{ $paidInvoiceUrl }}"
+                                class="mt-3 inline-flex items-center rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                            >
                                 Cetak Invoice
-                            </x-ui.button>
-                        </x-ui.alert>
+                            </a>
+                        </div>
                     @endif
 
                     @if ($errors->any())
-                        <x-ui.alert type="error" class="mt-4">
+                        <div class="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
                             {{ $errors->first() }}
-                        </x-ui.alert>
+                        </div>
                     @endif
 
                     <div class="mt-4">
                         @if (! $selected)
-                            <div class="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
+                            <div class="flex min-h-[320px] h-full items-center justify-center rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
                                 Pilih transaksi di sisi kiri untuk mulai.
                             </div>
                         @elseif ($cartItems->isEmpty())
-                            <div class="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
+                            <div class="flex min-h-[320px] h-full items-center justify-center rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
                                 Belum ada barang di transaksi ini.
                             </div>
                         @else
-                            <div class="overflow-x-auto">
-                                <table class="min-w-full divide-y divide-slate-200">
+                            <div class="min-w-0 overflow-x-hidden">
+                                <table class="w-full table-auto divide-y divide-slate-200">
                                     <thead class="bg-slate-50">
                                         <tr>
-                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Barang</th>
-                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Harga @</th>
-                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Jumlah</th>
-                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Satuan</th>
-                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Diskon</th>
-                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Subtotal</th>
-                                            <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Aksi</th>
+                                            <th class="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Barang</th>
+                                            <th class="w-[120px] px-4 py-2 text-right text-xs font-semibold uppercase tracking-wider text-slate-600 whitespace-nowrap">Harga @</th>
+                                            <th class="w-[90px] px-4 py-2 text-center text-xs font-semibold uppercase tracking-wider text-slate-600">Jumlah</th>
+                                            <th class="w-[120px] px-4 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Satuan</th>
+                                            <th class="w-[140px] px-4 py-2 text-right text-xs font-semibold uppercase tracking-wider text-slate-600 whitespace-nowrap">Subtotal</th>
+                                            <th class="w-[110px] px-4 py-2 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Aksi</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100 bg-white">
                                         @foreach ($cartItems as $detail)
                                             <tr class="hover:bg-slate-50">
-                                                <td class="px-4 py-3">
-                                                    <div class="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800">
-                                                        <span>{{ $detail->nama_item_snapshot ?? $detail->item?->nama_item ?? '-' }}</span>
+                                                <td class="px-4 py-2">
+                                                    <div class="flex min-w-0 items-start gap-2 text-sm font-semibold text-slate-800">
+                                                        <span class="pos-line-clamp-2 min-w-0 flex-1 font-semibold leading-snug break-normal">
+                                                            {{ $detail->nama_item_snapshot ?? $detail->item?->nama_item ?? '-' }}
+                                                        </span>
+                                                    </div>
+                                                    <div class="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-slate-500">
+                                                        <span class="min-w-0 break-normal">ID: {{ $detail->id_item ?? '-' }}</span>
                                                         @if ($detail->source === 'eresep')
-                                                            <x-ui.badge variant="emerald">e-Resep</x-ui.badge>
+                                                            <span class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                                                                E-Resep
+                                                            </span>
+                                                        @endif
+                                                        @if (! empty($detail->keterangan))
+                                                            <span class="pos-line-clamp-2 min-w-0 break-normal text-xs text-slate-500">
+                                                                {{ $detail->keterangan }}
+                                                            </span>
                                                         @endif
                                                     </div>
-                                                    <div class="text-xs text-slate-500">ID: {{ $detail->id_item ?? '-' }}</div>
                                                 </td>
-                                                <td class="px-4 py-3 text-sm text-slate-700">
+                                                <td class="px-4 py-2 text-right text-sm text-slate-700 tabular-nums whitespace-nowrap">
                                                     Rp {{ number_format($detail->harga_satuan ?? 0, 0, ',', '.') }}
                                                 </td>
-                                                <td class="px-4 py-3">
+                                                <td class="px-4 py-2 text-center">
+                                                    @php
+                                                        $unitSelected = strtolower($detail->satuan_snapshot ?? $detail->item?->satuan ?? 'item');
+                                                        $itemName = strtoupper($detail->item?->nama_item ?? '');
+                                                        $isServiceItem = ($detail->item?->tipe_item ?? '') === 'jasa'
+                                                            || str_starts_with((string) $detail->id_item, 'JSA');
+                                                        $hasStripUnit = ! $isServiceItem
+                                                            && (str_contains($itemName, 'STRIP')
+                                                                || in_array($unitSelected, ['strip', 'tablet'], true));
+                                                        $unitOptions = $hasStripUnit ? ['strip', 'tablet'] : [$unitSelected];
+                                                        $unitOptions = array_values(array_unique(array_filter($unitOptions)));
+                                                    @endphp
                                                     <form
                                                         method="POST"
                                                         action="{{ route('kasir.pos.items.qty', [$selected->id_transaksi, $detail->id_detail]) }}"
-                                                        class="flex items-center gap-2"
+                                                        class="flex items-center justify-center"
+                                                        data-qty-form
                                                     >
                                                         @csrf
                                                         <input
@@ -181,34 +203,57 @@
                                                             name="qty"
                                                             min="1"
                                                             value="{{ $detail->qty }}"
-                                                            class="w-20 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                                            @disabled($isLocked || $isPaid)
+                                                            class="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-sm tabular-nums focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                                                            data-qty-input
+                                                            @if ($isLocked || $isPaid) disabled @endif
                                                         />
-                                                        <x-ui.button type="submit" variant="ghost" size="sm" :disabled="$isLocked || $isPaid">
-                                                            Update
-                                                        </x-ui.button>
                                                     </form>
                                                 </td>
-                                                <td class="px-4 py-3 text-sm text-slate-700">{{ $detail->satuan_snapshot ?? $detail->item?->satuan ?? '-' }}</td>
-                                                <td class="px-4 py-3 text-sm text-slate-500">-</td>
-                                                <td class="px-4 py-3 text-sm font-semibold text-slate-800">
+                                                <td class="px-4 py-2 text-sm text-slate-700">
+                                                    @if (count($unitOptions) > 1)
+                                                        <form
+                                                            method="POST"
+                                                            action="{{ route('kasir.pos.items.unit', [$selected->id_transaksi, $detail->id_detail]) }}"
+                                                            class="flex items-center justify-center"
+                                                        >
+                                                            @csrf
+                                                            <select
+                                                                name="satuan"
+                                                                class="w-[110px] rounded-lg border border-slate-200 bg-white px-2 py-1 pr-8 text-xs text-slate-700 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                                                                onchange="this.form.requestSubmit()"
+                                                                @if ($isLocked || $isPaid) disabled @endif
+                                                            >
+                                                                @foreach ($unitOptions as $unitOption)
+                                                                    <option value="{{ $unitOption }}" @selected($unitOption === $unitSelected)>
+                                                                        {{ strtoupper($unitOption) }}
+                                                                    </option>
+                                                                @endforeach
+                                                            </select>
+                                                        </form>
+                                                    @else
+                                                        @if ($isServiceItem)
+                                                            <span class="text-slate-400">-</span>
+                                                        @else
+                                                            {{ $detail->satuan_snapshot ?? $detail->item?->satuan ?? '-' }}
+                                                        @endif
+                                                    @endif
+                                                </td>
+                                                <td class="px-4 py-2 text-right text-sm font-semibold text-slate-800 tabular-nums whitespace-nowrap">
                                                     Rp {{ number_format($detail->subtotal ?? 0, 0, ',', '.') }}
                                                 </td>
-                                                <td class="px-4 py-3 text-right">
+                                                <td class="px-4 py-2 text-right whitespace-nowrap">
                                                     <form
                                                         method="POST"
                                                         action="{{ route('kasir.pos.items.remove', [$selected->id_transaksi, $detail->id_detail]) }}"
                                                     >
                                                         @csrf
-                                                        <x-ui.button
+                                                        <button
                                                             type="submit"
-                                                            variant="danger"
-                                                            size="sm"
-                                                            class="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
-                                                            :disabled="$isPaid || ($isLocked && ($statusLabel ?? 'unpaid') !== 'unpaid')"
+                                                            class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap"
+                                                            @if ($isPaid || ($isLocked && ($statusLabel ?? 'unpaid') !== 'unpaid')) disabled @endif
                                                         >
                                                             Hapus
-                                                        </x-ui.button>
+                                                        </button>
                                                     </form>
                                                 </td>
                                             </tr>
@@ -232,7 +277,7 @@
                                 class="flex flex-wrap items-center justify-end gap-2"
                             >
                                 @csrf
-                                <div class="flex items-center">
+                                <div class="flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1">
                                     <input
                                         type="number"
                                         name="discount_percent"
@@ -240,14 +285,18 @@
                                         max="100"
                                         step="0.01"
                                         value="{{ old('discount_percent', $summary['discount_percent'] ?? ($selected?->diskon ?? 0)) }}"
-                                        class="w-20 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                        class="w-20 border-0 p-0 text-xs text-slate-700 focus:ring-0"
                                         placeholder="Diskon (%)"
-                                        @disabled(! $selected || $isLocked || $isPaid)
+                                        @if (! $selected || $isLocked || $isPaid) disabled @endif
                                     />
                                 </div>
-                                <x-ui.button type="submit" variant="secondary" size="sm" :disabled="(! $selected) || $isLocked || $isPaid">
+                                <button
+                                    type="submit"
+                                    class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                    @if (! $selected || $isLocked || $isPaid) disabled @endif
+                                >
                                     Apply
-                                </x-ui.button>
+                                </button>
                                 <span class="text-sm font-semibold text-slate-800">
                                     Rp {{ number_format($summary['diskon'], 0, ',', '.') }}
                                 </span>
@@ -262,16 +311,19 @@
                             <span class="text-lg">Rp {{ number_format($summary['total'], 0, ',', '.') }}</span>
                         </div>
                         @if ($invoiceUrl && $isPaid)
-                            <x-ui.button href="{{ $invoiceUrl }}" variant="secondary" class="mt-3 w-full">
+                            <a
+                                href="{{ $invoiceUrl }}"
+                                class="mt-3 inline-flex w-full items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                            >
                                 Cetak Invoice
-                            </x-ui.button>
+                            </a>
                         @endif
                     </div>
-                </x-ui.card>
+                </div>
             </section>
 
             <aside class="flex flex-col">
-                <x-ui.card class="flex flex-col" padding="p-4">
+                <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div class="flex items-center justify-between">
                         <h3 class="text-sm font-semibold text-slate-800">Kunjungan siap kasir</h3>
                         <span class="text-xs text-slate-500">{{ $rmeVisits->count() }} kunjungan</span>
@@ -324,13 +376,20 @@
                                         @if ($selectedId)
                                             <input type="hidden" name="selected_transaksi_id" value="{{ $selectedId }}">
                                         @endif
-                                    <x-ui.button type="submit" size="sm" class="w-full">
-                                        Pilih
-                                    </x-ui.button>
-                                </form>
-                                    <x-ui.button type="button" variant="secondary" size="sm" data-rme-detail='@json($detailPayload)'>
+                                        <button
+                                            type="submit"
+                                            class="w-full rounded-lg bg-teal-600 px-3 py-2 text-[11px] font-semibold text-white hover:bg-teal-700"
+                                        >
+                                            Pilih
+                                        </button>
+                                    </form>
+                                    <button
+                                        type="button"
+                                        class="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                        data-rme-detail='@json($detailPayload)'
+                                    >
                                         Detail
-                                    </x-ui.button>
+                                    </button>
                                 </div>
                             </div>
                         @empty
@@ -339,7 +398,7 @@
                             </div>
                         @endforelse
                     </div>
-                </x-ui.card>
+                </div>
             </aside>
         </div>
     </div>
@@ -362,12 +421,20 @@
                 Transaksi ini masih draft dan akan dihapus permanen.
             </div>
             <div class="mt-5 flex items-center justify-end gap-2">
-                <x-ui.button type="button" size="sm" variant="secondary" data-cancel-close>
+                <button
+                    type="button"
+                    data-cancel-close
+                    class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
                     Batal
-                </x-ui.button>
-                <x-ui.button type="button" size="sm" variant="danger" data-cancel-confirm>
+                </button>
+                <button
+                    type="button"
+                    data-cancel-confirm
+                    class="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-rose-300"
+                >
                     Hapus Transaksi
-                </x-ui.button>
+                </button>
             </div>
         </div>
     </div>
@@ -384,9 +451,13 @@
                     <div class="text-sm font-semibold text-slate-800" data-rme-detail-title>Detail Kunjungan</div>
                     <div class="mt-1 text-xs text-slate-500" data-rme-detail-subtitle>-</div>
                 </div>
-                <x-ui.button type="button" size="sm" variant="secondary" data-rme-detail-close>
+                <button
+                    type="button"
+                    data-rme-detail-close
+                    class="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
+                >
                     Tutup
-                </x-ui.button>
+                </button>
             </div>
             <div class="mt-4 space-y-3 text-sm">
                 <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
@@ -425,9 +496,9 @@
                         <p class="text-xs text-slate-500" data-drawer-subtitle>Gunakan untuk cari barang atau pembayaran.</p>
                     </div>
                     <div class="flex items-center gap-2">
-                        <x-ui.button type="button" size="sm" variant="secondary" data-close-drawer>
+                        <button type="button" data-close-drawer class="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">
                             Tutup
-                        </x-ui.button>
+                        </button>
                     </div>
                 </div>
             </div>
@@ -439,27 +510,22 @@
                             id="product-search-input"
                             type="text"
                             placeholder="Cari barang..."
-                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                            @disabled($isPaid)
+                            class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                            @if ($isPaid) disabled @endif
                         />
-                        <x-ui.button
+                        <button
                             type="button"
                             id="product-search-button"
-                            size="sm"
-                            class="bg-teal-600 text-white hover:bg-teal-700"
-                            :disabled="$isPaid"
+                            class="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-700"
+                            @if ($isPaid) disabled @endif
                         >
                             Cari
-                        </x-ui.button>
+                        </button>
                     </div>
 
                     <div class="mt-4 flex items-center gap-2 text-xs font-semibold text-slate-600">
-                        <x-ui.button size="sm" class="rounded-full bg-teal-50 text-teal-700 hover:bg-teal-100">
-                            Barang
-                        </x-ui.button>
-                        <x-ui.button size="sm" variant="secondary" class="rounded-full text-slate-400" disabled>
-                            Paket barang
-                        </x-ui.button>
+                        <button class="rounded-full bg-teal-50 px-3 py-1 text-teal-700">Barang</button>
+                        <button class="rounded-full border border-slate-200 px-3 py-1 text-slate-400" disabled>Paket barang</button>
                     </div>
 
                     <div class="mt-4 space-y-3" id="product-results">
@@ -469,15 +535,13 @@
                     </div>
                     <div id="product-error" class="mt-3 hidden rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"></div>
                     <div class="mt-3">
-                        <x-ui.button
+                        <button
                             type="button"
                             id="product-load-more"
-                            variant="secondary"
-                            size="sm"
-                            class="hidden w-full"
+                            class="hidden w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                         >
                             Load more
-                        </x-ui.button>
+                        </button>
                     </div>
                 </div>
 
@@ -488,9 +552,9 @@
                     </div>
 
                     <div class="mt-5 grid gap-2">
-                        <x-ui.button type="button" variant="secondary" size="sm" data-payment-tab="cash">Tunai</x-ui.button>
-                        <x-ui.button type="button" variant="secondary" size="sm" data-payment-tab="qris">QRIS</x-ui.button>
-                        <x-ui.button type="button" variant="secondary" size="sm" class="text-slate-400" disabled>Transfer</x-ui.button>
+                        <button type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-payment-tab="cash">Tunai</button>
+                        <button type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-payment-tab="qris">QRIS</button>
+                        <button type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-400" disabled>Transfer</button>
                     </div>
 
                     <div id="payment-cash" class="mt-5 hidden">
@@ -499,26 +563,26 @@
                             id="cash-amount"
                             type="number"
                             min="0"
-                            class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                            class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
                             placeholder="0"
-                            @disabled(! $selected || $isLocked)
+                            @if (! $selected || $isLocked) disabled @endif
                         />
                         <div class="mt-3 flex flex-wrap gap-2">
-                            <x-ui.button type="button" variant="secondary" size="sm" class="rounded-full" data-cash-quick="exact">Uang pas</x-ui.button>
-                            <x-ui.button type="button" variant="secondary" size="sm" class="rounded-full" data-cash-quick="60000">60.000</x-ui.button>
-                            <x-ui.button type="button" variant="secondary" size="sm" class="rounded-full" data-cash-quick="100000">100.000</x-ui.button>
+                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="exact">Uang pas</button>
+                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="60000">60.000</button>
+                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="100000">100.000</button>
                         </div>
                         <div class="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
                             Kembali: <span id="cash-change" class="font-semibold">Rp 0</span>
                         </div>
-                        <x-ui.button
+                        <button
                             type="button"
                             id="cash-pay-button"
-                            class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
-                            :disabled="(! $selected) || $isLocked"
+                            class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                            @if (! $selected || $isLocked) disabled @endif
                         >
                             Proses Tunai
-                        </x-ui.button>
+                        </button>
                     </div>
 
                     <div id="payment-qris" class="mt-5 hidden">
@@ -537,15 +601,15 @@
                                 @endif
                                 <div class="mt-1 text-xs text-amber-700">Keranjang terkunci selama menunggu pembayaran.</div>
                             </div>
-                            <x-ui.button
+                            <button
                                 type="button"
                                 id="qris-pay-button"
                                 data-qris-action="continue"
-                                class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
-                                :disabled="(! $selected) || $paymentDisabled"
+                                class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                                @if (! $selected || $paymentDisabled) disabled @endif
                             >
                                 Lanjutkan pembayaran
-                            </x-ui.button>
+                            </button>
                         @elseif ($qrisHasPayment && $qrisIsFailed)
                             <div class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-700">
                                 QRIS kadaluarsa/gagal. Silakan buat QRIS baru.
@@ -553,28 +617,28 @@
                                     <div class="mt-1 text-xs text-rose-600">Order ID terakhir: {{ $qrisPayment['order_id'] }}</div>
                                 @endif
                             </div>
-                            <x-ui.button
+                            <button
                                 type="button"
                                 id="qris-pay-button"
                                 data-qris-action="retry"
-                                class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
-                                :disabled="(! $selected) || $paymentDisabled"
+                                class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                                @if (! $selected || $paymentDisabled) disabled @endif
                             >
                                 Buat QRIS baru
-                            </x-ui.button>
+                            </button>
                         @else
                             <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-600">
                                 QRIS akan dibuat untuk transaksi ini.
                             </div>
-                            <x-ui.button
+                            <button
                                 type="button"
                                 id="qris-pay-button"
                                 data-qris-action="create"
-                                class="mt-4 w-full bg-teal-600 text-white hover:bg-teal-700"
-                                :disabled="(! $selected) || $paymentDisabled"
+                                class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                                @if (! $selected || $paymentDisabled) disabled @endif
                             >
                                 Buat QRIS
-                            </x-ui.button>
+                            </button>
                         @endif
                         <div id="qris-result" class="mt-4 hidden rounded-lg border border-slate-200 bg-white px-3 py-3 text-xs text-slate-600"></div>
                     </div>
@@ -588,6 +652,15 @@
         src="https://app.sandbox.midtrans.com/snap/snap.js"
         data-client-key="{{ config('midtrans.client_key') }}"
     ></script>
+
+    <style>
+        .pos-line-clamp-2 {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            overflow: hidden;
+        }
+    </style>
 
     <script>
         (function () {
@@ -634,6 +707,39 @@
             const isPaid = @json($isPaid);
             const isLocked = @json($isLocked);
             let nextItemPage = null;
+
+            const qtyForms = document.querySelectorAll('[data-qty-form]');
+            qtyForms.forEach((form) => {
+                const input = form.querySelector('[data-qty-input]');
+                const unitSelect = form.querySelector('[data-qty-unit]');
+                if (!input) return;
+
+                let lastValue = input.value;
+                input.addEventListener('focus', () => {
+                    lastValue = input.value;
+                });
+                input.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        form.requestSubmit();
+                    }
+                });
+                input.addEventListener('blur', () => {
+                    if (form.dataset.submitting === 'true') return;
+                    if (input.value === lastValue) return;
+                    form.requestSubmit();
+                });
+                unitSelect?.addEventListener('change', () => {
+                    if (form.dataset.submitting === 'true') return;
+                    form.requestSubmit();
+                });
+                form.addEventListener('submit', () => {
+                    form.dataset.submitting = 'true';
+                    window.setTimeout(() => {
+                        delete form.dataset.submitting;
+                    }, 1000);
+                });
+            });
 
             const openDrawer = (mode) => {
                 if (!drawer || !overlay) {
@@ -1107,4 +1213,4 @@
             });
         })();
     </script>
-</x-app-layout>
+</x-kasir-pos-layout>
