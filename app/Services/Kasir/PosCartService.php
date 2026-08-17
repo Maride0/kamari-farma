@@ -56,17 +56,17 @@ class PosCartService
                 throw new RuntimeException('e-Resep belum final atau tidak ditemukan.');
             }
 
-            if ($trx->id_eresep && $trx->id_eresep !== $eresep->id_eresep) {
-                throw new RuntimeException('Transaksi sudah terhubung dengan e-Resep lain.');
+            if ($trx->id_eresep) {
+                if ($trx->id_eresep !== $eresep->id_eresep) {
+                    throw new RuntimeException('Transaksi sudah terhubung dengan e-Resep lain.');
+                }
+
+                return 0;
             }
 
+            $selectedItemIds = array_values(array_unique(array_map('intval', $selectedItemIds)));
             if ($selectedItemIds === []) {
                 throw new RuntimeException('Pilih minimal 1 item e-Resep.');
-            }
-
-            if (! $trx->id_eresep) {
-                $trx->id_eresep = $eresep->id_eresep;
-                $trx->save();
             }
 
             $eresepItems = EResepItem::with('item')
@@ -74,8 +74,8 @@ class PosCartService
                 ->whereIn('id', $selectedItemIds)
                 ->get();
 
-            if ($eresepItems->isEmpty()) {
-                throw new RuntimeException('Item e-Resep tidak ditemukan.');
+            if ($eresepItems->count() !== count($selectedItemIds)) {
+                throw new RuntimeException('Sebagian item e-Resep tidak ditemukan.');
             }
 
             $added = 0;
@@ -128,6 +128,9 @@ class PosCartService
 
                 $added++;
             }
+
+            $trx->id_eresep = $eresep->id_eresep;
+            $trx->save();
 
             return $added;
         });

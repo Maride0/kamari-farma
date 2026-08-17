@@ -410,16 +410,6 @@ class KasirPosController extends Controller
             ->orderByDesc('id_eresep')
             ->first();
 
-        if ($eResep && $trx->id_eresep !== $eResep->id_eresep) {
-            $trx->id_eresep = $eResep->id_eresep;
-            $trx->save();
-        }
-
-        if (! $eResep && $trx->id_eresep !== null) {
-            $trx->id_eresep = null;
-            $trx->save();
-        }
-
         return response()->json([
             'success' => true,
             'has_items' => $eResep
@@ -1122,68 +1112,76 @@ class KasirPosController extends Controller
         }
 
         if ($eResep && $eResep->status_eresep === 'final') {
-            if ($trx->id_eresep !== $eResep->id_eresep) {
-                $trx->id_eresep = $eResep->id_eresep;
-                $trx->save();
-            }
-
-            $eResepItems = EResepItem::where('id_eresep', $eResep->id_eresep)->get();
-            foreach ($eResepItems as $eItem) {
-                $item = Item::whereKey($eItem->id_item)->first();
-                if (! $item) {
-                    $missingItems[] = $eItem->id_item;
-                    continue;
-                }
-
-                $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
-                    ->where('id_item', $item->id_item)
-                    ->where('source', 'eresep')
-                    ->first();
-
-                $namaSnapshot = $eItem->nama_item_snapshot ?: $item->nama_item;
-                $qty = (int) ($eItem->qty ?? 1);
-                $cartService = app(PosCartService::class);
-                $unitInfo = $cartService->resolveUnitInfo($item, null);
-                if (! $cartService->isServiceItem($item)) {
-                    $available = (int) ($item->stok ?? 0);
-                    $otherQty = (int) DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
-                        ->where('id_item', $item->id_item)
-                        ->when($detail, function ($query) use ($detail) {
-                            $query->where('id_detail', '!=', $detail->id_detail);
-                        })
-                        ->sum('qty');
-                    $baseQty = $cartService->toBaseQty($qty, $unitInfo['factor_to_base']);
-                    if ($otherQty + $baseQty > $available) {
-                        throw new \RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
-                    }
-                }
-
-                if (! $detail) {
-                    DetailTransaksi::create([
-                        'id_transaksi' => $trx->id_transaksi,
-                        'id_item' => $item->id_item,
-                        'nama_item_snapshot' => $namaSnapshot,
-                        'satuan_snapshot' => $unitInfo['unit'],
-                        'qty' => $qty,
-                        'harga_satuan' => $unitInfo['unit_price'],
-                        'subtotal' => $qty * (int) $unitInfo['unit_price'],
-                        'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
-                        'source' => 'eresep',
-                    ]);
-                } else {
-                    $detail->nama_item_snapshot = $namaSnapshot;
-                    $detail->satuan_snapshot = $unitInfo['unit'];
-                    $detail->qty = $qty;
-                    $detail->harga_satuan = $unitInfo['unit_price'];
-                    $detail->subtotal = $qty * (int) $unitInfo['unit_price'];
-                    $detail->kode_akun_pendapatan = $item->kode_akun_pendapatan;
-                    $detail->save();
-                }
-            }
+            $this->importPrescriptionOnce($trx, $eResep);
         }
 
         $this->refreshTotals($trx->refresh());
         return $missingItems;
+    }
+
+    private function importPrescriptionOnce(TransaksiPenjualan $trx, EResep $eResep): void
+    {
+        DB::transaction(function () use ($trx, $eResep) {
+            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($trx->id_eresep !== null) {
+                return;
+            }
+
+            $eResep = EResep::whereKey($eResep->id_eresep)
+                ->where('status_eresep', 'final')
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $eResepItems = EResepItem::with('item')
+                ->where('id_eresep', $eResep->id_eresep)
+                ->lockForUpdate()
+                ->get();
+            $cartService = app(PosCartService::class);
+
+            foreach ($eResepItems as $eItem) {
+                $item = $eItem->item;
+                if (! $item) {
+                    throw new \RuntimeException("Item resep {$eItem->id_item} tidak ditemukan.");
+                }
+
+                $qty = max((int) ($eItem->qty ?? 1), 1);
+                $unitInfo = $cartService->resolveUnitInfo($item, null);
+                if (! $cartService->isServiceItem($item)) {
+                    $available = (int) ($item->stok ?? 0);
+                    $currentDetails = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                        ->where('id_item', $item->id_item)
+                        ->get();
+                    $currentQty = $currentDetails->sum(function ($detail) use ($item, $cartService) {
+                        $detailUnit = $cartService->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
+
+                        return $cartService->toBaseQty((int) $detail->qty, $detailUnit['factor_to_base']);
+                    });
+                    $baseQty = $cartService->toBaseQty($qty, $unitInfo['factor_to_base']);
+                    if ($currentQty + $baseQty > $available) {
+                        throw new \RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
+                    }
+                }
+
+                DetailTransaksi::create([
+                    'id_transaksi' => $trx->id_transaksi,
+                    'id_item' => $item->id_item,
+                    'eresep_item_id' => $eItem->id,
+                    'nama_item_snapshot' => $eItem->nama_item_snapshot ?: $item->nama_item,
+                    'satuan_snapshot' => $unitInfo['unit'],
+                    'qty' => $qty,
+                    'harga_satuan' => $unitInfo['unit_price'],
+                    'subtotal' => $qty * (int) $unitInfo['unit_price'],
+                    'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
+                    'source' => 'eresep',
+                ]);
+            }
+
+            $trx->id_eresep = $eResep->id_eresep;
+            $trx->save();
+        });
     }
 
     private function resolveJasaItem(): Item
