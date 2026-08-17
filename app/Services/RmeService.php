@@ -5,11 +5,32 @@ namespace App\Services;
 use App\Models\Dokter;
 use App\Models\Rme;
 use App\Models\RmeLayanan;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 class RmeService
 {
+    private const CANCELLATION_BLOCKING_FIELDS = [
+        'pemeriksaan',
+        'tekanan_darah',
+        'nadi',
+        'suhu',
+        'rr',
+        'spo2',
+        'berat_badan',
+        'tinggi_badan',
+        'lingkar_kepala',
+        'lingkar_perut',
+        'lokasi_nyeri',
+        'skala_nyeri',
+        'assessment',
+        'diagnosis',
+        'icd10_code_id',
+        'diagnosis_text',
+        'tindakan',
+    ];
+
     public function updateDraft(Rme $rme, Dokter $dokter, array $payload, ?array $layananRows = null): Rme
     {
         return DB::transaction(function () use ($rme, $dokter, $payload, $layananRows) {
@@ -118,6 +139,61 @@ class RmeService
 
             return $rme->refresh();
         });
+    }
+
+    public function cancel(Rme $rme, User $actor): void
+    {
+        DB::transaction(function () use ($rme, $actor) {
+            $rme = Rme::whereKey($rme->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($actor->status !== 'active') {
+                throw new RuntimeException('Akun tidak aktif dan tidak dapat membatalkan RME.');
+            }
+
+            if ($rme->status_rme === Rme::STATUS_FINAL) {
+                throw new RuntimeException('RME yang sudah final tidak dapat dibatalkan.');
+            }
+
+            if ($rme->status_rme === Rme::STATUS_DRAFT) {
+                if ($actor->role !== 'kasir') {
+                    throw new RuntimeException('Kunjungan yang masih menunggu hanya dapat dibatalkan oleh kasir.');
+                }
+            } elseif ($rme->status_rme === Rme::STATUS_CLAIMED) {
+                if ($actor->role !== 'dokter') {
+                    throw new RuntimeException('Pemeriksaan yang sedang berlangsung hanya dapat dibatalkan oleh dokter yang menangani.');
+                }
+
+                $dokter = $actor->dokter;
+                if (! $dokter || $rme->id_dokter !== $dokter->id_dokter) {
+                    throw new RuntimeException('Pemeriksaan ini bukan milik dokter tersebut.');
+                }
+            } else {
+                throw new RuntimeException('Status RME tidak dapat dibatalkan.');
+            }
+
+            if ($this->hasMeaningfulClinicalData($rme)) {
+                throw new RuntimeException('RME tidak dapat dibatalkan karena data pemeriksaan sudah dicatat.');
+            }
+
+            if ($rme->eResep()->exists() || $rme->layanan()->exists() || $rme->transaksiPenjualans()->exists()) {
+                throw new RuntimeException('RME tidak dapat dibatalkan karena sudah memiliki resep, layanan, transaksi, pembayaran, atau catatan akuntansi terkait.');
+            }
+
+            $rme->delete();
+        });
+    }
+
+    private function hasMeaningfulClinicalData(Rme $rme): bool
+    {
+        foreach (self::CANCELLATION_BLOCKING_FIELDS as $field) {
+            $value = $rme->{$field};
+
+            if ($value !== null && (! is_string($value) || trim($value) !== '')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function ensureEditable(Rme $rme, Dokter $dokter): void

@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\Pasien;
 use App\Models\Rme;
+use App\Services\RmeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
+use RuntimeException;
 
 class PendaftaranController extends Controller
 {
@@ -60,6 +62,19 @@ class PendaftaranController extends Controller
         return redirect()
             ->route('kasir.pendaftaran.index')
             ->with('success', 'Pendaftaran berhasil dibuat.');
+    }
+
+    public function cancel(Rme $rme, RmeService $service): RedirectResponse
+    {
+        try {
+            $service->cancel($rme, request()->user());
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['rme' => $e->getMessage()]);
+        }
+
+        return redirect()
+            ->route('kasir.pendaftaran.index')
+            ->with('success', 'Kunjungan berhasil dibatalkan.');
     }
 
     private function generateId(): string

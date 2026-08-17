@@ -139,6 +139,7 @@ Route::middleware(['auth', 'verified', 'role:kasir'])
         // Pendaftaran
         Route::get('/pendaftaran', [PendaftaranController::class, 'index'])->name('pendaftaran.index');
         Route::post('/pendaftaran', [PendaftaranController::class, 'store'])->name('pendaftaran.store');
+        Route::post('/pendaftaran/{rme}/cancel', [PendaftaranController::class, 'cancel'])->name('pendaftaran.cancel');
 
         // Pasien (REST-ish lite)
         Route::get('/pasien', [PasienController::class, 'index'])->name('pasien.index');

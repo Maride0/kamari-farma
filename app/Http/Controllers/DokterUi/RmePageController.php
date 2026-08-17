@@ -174,30 +174,22 @@ class RmePageController extends Controller
             ->with('success', 'e-Resep dibuat.');
     }
 
-    public function cancel(Rme $rme): RedirectResponse
+    public function cancel(Rme $rme, RmeService $service): RedirectResponse
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
             abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
-        if ($rme->id_dokter && $rme->id_dokter !== $dokter->id_dokter) {
-            return back()->withErrors(['rme' => 'RME bukan milik dokter ini.']);
+        try {
+            $service->cancel($rme, request()->user());
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['rme' => $e->getMessage()]);
         }
-
-        if ($rme->status_rme !== Rme::STATUS_DRAFT) {
-            return back()->withErrors(['rme' => 'RME hanya bisa dibatalkan saat status DRAFT.']);
-        }
-
-        if ($rme->eResep()->exists()) {
-            return back()->withErrors(['rme' => 'RME sudah memiliki e-Resep, tidak bisa dibatalkan.']);
-        }
-
-        $rme->delete();
 
         return redirect()
             ->route('dokter.ui.rme.index')
-            ->with('success', 'Rekam medis berhasil dibatalkan.');
+            ->with('success', 'Pemeriksaan berhasil dibatalkan.');
     }
 
     private function generateId(string $prefix): string

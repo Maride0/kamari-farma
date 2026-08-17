@@ -561,27 +561,23 @@
     <div class="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-6">
         <div>
             @if ($status === 'draft')
-                <div class="flex flex-wrap gap-2">
-                    <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
-                        @csrf
-                        <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">
-                            Mulai Pemeriksaan
-                        </button>
-                    </form>
-                    <form
-                        method="POST"
-                        action="{{ route('dokter.ui.rme.cancel', $rme) }}"
-                        onsubmit="return confirm('Batalkan rekam medis ini? Data akan dihapus permanen.')"
-                    >
-                        @csrf
-                        <button
-                            type="submit"
-                            class="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 shadow-sm transition-all hover:bg-red-100"
-                        >
-                            Batalkan Rekam Medis
-                        </button>
-                    </form>
-                </div>
+                <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
+                    @csrf
+                    <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">
+                        Mulai Pemeriksaan
+                    </button>
+                </form>
+            @elseif ($status === 'claimed' && $owned)
+                <form
+                    method="POST"
+                    action="{{ route('dokter.ui.rme.cancel', $rme) }}"
+                    onsubmit="return confirm('Batalkan pemeriksaan ini? RME yang belum digunakan akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.')"
+                >
+                    @csrf
+                    <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 shadow-sm transition-all hover:bg-red-100">
+                        Batalkan Pemeriksaan
+                    </button>
+                </form>
             @endif
         </div>
         <div>

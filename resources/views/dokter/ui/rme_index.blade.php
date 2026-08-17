@@ -100,17 +100,15 @@
                                             Periksa
                                         </button>
                                     </form>
+                                @elseif ($status === 'claimed' && $rme->id_dokter === $dokter->id_dokter)
                                     <form
                                         method="POST"
                                         action="{{ route('dokter.ui.rme.cancel', $rme) }}"
-                                        onsubmit="return confirm('Rekam medis ini masih berstatus DRAFT dan akan dibatalkan.\nTindakan ini tidak dapat dibatalkan. Lanjutkan?')"
+                                        onsubmit="return confirm('Batalkan pemeriksaan ini? RME yang belum digunakan akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.')"
                                     >
                                         @csrf
-                                        <button
-                                            type="submit"
-                                            class="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 shadow-sm hover:bg-red-100"
-                                        >
-                                            Batal
+                                        <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 shadow-sm hover:bg-red-100">
+                                            Batalkan Pemeriksaan
                                         </button>
                                     </form>
                                 @endif

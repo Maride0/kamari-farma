@@ -122,6 +122,7 @@
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Dokter</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Tanggal</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Status</th>
+                                <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 bg-white">
@@ -137,10 +138,22 @@
                                     </td>
                                     <td class="px-4 py-3 text-sm text-slate-700">{{ optional($draft->tgl_kunjungan)->format('d-m-Y') }}</td>
                                     <td class="px-4 py-3 text-sm text-slate-700">{{ $draft->status_rme }}</td>
+                                    <td class="px-4 py-3 text-right">
+                                        <form
+                                            method="POST"
+                                            action="{{ route('kasir.pendaftaran.cancel', $draft) }}"
+                                            onsubmit="return confirm('Batalkan kunjungan ini? RME yang belum digunakan akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.')"
+                                        >
+                                            @csrf
+                                            <button type="submit" class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 shadow-sm hover:bg-red-100">
+                                                Batalkan Kunjungan
+                                            </button>
+                                        </form>
+                                    </td>
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="5" class="px-4 py-8 text-center text-sm text-slate-500">
+                                    <td colspan="6" class="px-4 py-8 text-center text-sm text-slate-500">
                                         Belum ada draft hari ini.
                                     </td>
                                 </tr>
