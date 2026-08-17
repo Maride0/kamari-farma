@@ -22,21 +22,15 @@ use RuntimeException;
 
 class RmePageController extends Controller
 {
-    public function show(Rme $rme, RmeService $service): View|RedirectResponse
+    public function show(Rme $rme): View
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
             abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
-        if ($rme->status_rme === 'draft' && (! $rme->id_dokter || $rme->id_dokter === $dokter->id_dokter)) {
-            try {
-                $rme = $service->claim($rme, $dokter);
-            } catch (RuntimeException $e) {
-                return redirect()
-                    ->route('dokter.ui.antrian')
-                    ->with('error', 'RME sudah diklaim dokter lain.');
-            }
+        if ($rme->status_rme !== Rme::STATUS_FINAL && $rme->id_dokter !== $dokter->id_dokter) {
+            abort(403, 'RME aktif bukan milik dokter ini.');
         }
 
         $rme->load('pasien', 'eResep', 'dokter.user', 'layanan', 'icd10Code');
@@ -72,7 +66,7 @@ class RmePageController extends Controller
             abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
-        if ($rme->status_rme === 'final' && $this->hasLayananInput($request)) {
+        if ($rme->status_rme === Rme::STATUS_FINAL && $this->hasLayananInput($request)) {
             return back()->withErrors(['layanan' => 'RME sudah final, layanan tidak bisa diubah.']);
         }
 
@@ -109,7 +103,7 @@ class RmePageController extends Controller
             abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
-        if ($rme->status_rme === 'final' && $this->hasLayananInput($request)) {
+        if ($rme->status_rme === Rme::STATUS_FINAL && $this->hasLayananInput($request)) {
             return back()->withErrors(['layanan' => 'RME sudah final, layanan tidak bisa diubah.']);
         }
 
@@ -189,7 +183,7 @@ class RmePageController extends Controller
             return back()->withErrors(['rme' => 'RME bukan milik dokter ini.']);
         }
 
-        if ($rme->status_rme !== 'draft') {
+        if ($rme->status_rme !== Rme::STATUS_DRAFT) {
             return back()->withErrors(['rme' => 'RME hanya bisa dibatalkan saat status DRAFT.']);
         }
 

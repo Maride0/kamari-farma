@@ -1,0 +1,345 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Dokter;
+use App\Models\Pasien;
+use App\Models\Rme;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class RmeWorkflowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_cashier_registration_creates_an_assigned_draft(): void
+    {
+        $cashier = $this->user('kasir');
+        $doctor = $this->doctor('A');
+        $patient = $this->patient('A');
+
+        $this->actingAs($cashier)->post(route('kasir.pendaftaran.store'), [
+            'id_pasien' => $patient->id_pasien,
+            'id_dokter' => $doctor->id_dokter,
+            'tgl_kunjungan' => now()->toDateString(),
+            'keluhan' => 'Demam',
+        ])->assertRedirect(route('kasir.pendaftaran.index'));
+
+        $this->assertDatabaseHas('rmes', [
+            'id_pasien' => $patient->id_pasien,
+            'id_dokter' => $doctor->id_dokter,
+            'status_rme' => Rme::STATUS_DRAFT,
+        ]);
+    }
+
+    public function test_doctor_standalone_workflow_creates_an_owned_claimed_rme(): void
+    {
+        $doctor = $this->doctor('A');
+        $patient = $this->patient('A');
+
+        $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.store-from-pasien'), [
+            'pasien_id' => $patient->id_pasien,
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('rmes', [
+            'id_pasien' => $patient->id_pasien,
+            'id_dokter' => $doctor->id_dokter,
+            'status_rme' => Rme::STATUS_CLAIMED,
+        ]);
+    }
+
+    public function test_get_show_never_claims_a_draft(): void
+    {
+        $doctor = $this->doctor('A');
+        $rme = $this->rme($doctor, Rme::STATUS_DRAFT);
+
+        $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->assertSee('DRAFT')
+            ->assertSee('Klaim RME');
+
+        $this->assertSame(Rme::STATUS_DRAFT, $rme->refresh()->status_rme);
+    }
+
+    public function test_active_rmes_are_restricted_to_the_assigned_or_owning_doctor(): void
+    {
+        $owner = $this->doctor('A');
+        $other = $this->doctor('B');
+        $draft = $this->rme($owner, Rme::STATUS_DRAFT, 'RME-DRAFT');
+        $claimed = $this->rme($owner, Rme::STATUS_CLAIMED, 'RME-CLAIMED');
+
+        $this->actingAs($other->user)->get(route('dokter.ui.rme.show', $draft))->assertForbidden();
+        $this->actingAs($other->user)->get(route('dokter.ui.rme.show', $claimed))->assertForbidden();
+    }
+
+    public function test_other_doctors_can_read_a_final_rme_as_read_only(): void
+    {
+        $owner = $this->doctor('A');
+        $other = $this->doctor('B');
+        $rme = $this->rme($owner, Rme::STATUS_FINAL);
+
+        $this->actingAs($other->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->assertSee('FINAL')
+            ->assertDontSee('Simpan Rekam Medis')
+            ->assertDontSee('Klaim RME');
+    }
+
+    public function test_assigned_doctor_can_claim_a_draft_via_post(): void
+    {
+        $doctor = $this->doctor('A');
+        $rme = $this->rme($doctor, Rme::STATUS_DRAFT);
+
+        $this->actingAs($doctor->user)
+            ->post(route('dokter.ui.rme.claim', $rme))
+            ->assertSessionHasNoErrors();
+
+        $rme->refresh();
+        $this->assertSame(Rme::STATUS_CLAIMED, $rme->status_rme);
+        $this->assertSame($doctor->id_dokter, $rme->id_dokter);
+    }
+
+    public function test_repeated_claim_by_the_same_doctor_is_idempotent(): void
+    {
+        $doctor = $this->doctor('A');
+        $rme = $this->rme($doctor, Rme::STATUS_CLAIMED);
+
+        $this->actingAs($doctor->user)
+            ->post(route('dokter.ui.rme.claim', $rme))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('rmes', [
+            'id_rme' => $rme->id_rme,
+            'id_dokter' => $doctor->id_dokter,
+            'status_rme' => Rme::STATUS_CLAIMED,
+        ]);
+    }
+
+    public function test_other_doctor_cannot_claim_an_assigned_draft(): void
+    {
+        $owner = $this->doctor('A');
+        $other = $this->doctor('B');
+        $rme = $this->rme($owner, Rme::STATUS_DRAFT);
+
+        $this->actingAs($other->user)
+            ->from(route('dokter.ui.rme.index'))
+            ->post(route('dokter.ui.rme.claim', $rme))
+            ->assertSessionHasErrors('claim');
+
+        $this->assertSame(Rme::STATUS_DRAFT, $rme->refresh()->status_rme);
+        $this->assertSame($owner->id_dokter, $rme->id_dokter);
+    }
+
+    public function test_unassigned_draft_cannot_be_claimed(): void
+    {
+        $doctor = $this->doctor('A');
+        $rme = $this->rme(null, Rme::STATUS_DRAFT);
+
+        $this->actingAs($doctor->user)
+            ->post(route('dokter.ui.rme.claim', $rme))
+            ->assertSessionHasErrors('claim');
+
+        $this->assertSame(Rme::STATUS_DRAFT, $rme->refresh()->status_rme);
+        $this->assertNull($rme->id_dokter);
+    }
+
+    public function test_draft_cannot_be_updated_or_finalized_before_claim(): void
+    {
+        $doctor = $this->doctor('A');
+        $rme = $this->rme($doctor, Rme::STATUS_DRAFT);
+
+        $this->actingAs($doctor->user)
+            ->put(route('dokter.ui.rme.update', $rme), ['keluhan' => 'Diubah'])
+            ->assertSessionHasErrors('rme');
+
+        $this->actingAs($doctor->user)
+            ->post(route('dokter.ui.rme.finalize', $rme), $this->clinicalPayload())
+            ->assertSessionHasErrors('rme');
+
+        $rme->refresh();
+        $this->assertSame(Rme::STATUS_DRAFT, $rme->status_rme);
+        $this->assertSame('Keluhan awal', $rme->keluhan);
+    }
+
+    public function test_only_owner_can_update_a_claimed_rme(): void
+    {
+        $owner = $this->doctor('A');
+        $other = $this->doctor('B');
+        $rme = $this->rme($owner, Rme::STATUS_CLAIMED);
+
+        $this->actingAs($other->user)
+            ->put(route('dokter.ui.rme.update', $rme), ['keluhan' => 'Dokter lain'])
+            ->assertSessionHasErrors('rme');
+
+        $this->actingAs($owner->user)
+            ->put(route('dokter.ui.rme.update', $rme), ['keluhan' => 'Keluhan pemilik'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('Keluhan pemilik', $rme->refresh()->keluhan);
+    }
+
+    public function test_only_owner_can_finalize_a_clinically_complete_claimed_rme(): void
+    {
+        $owner = $this->doctor('A');
+        $other = $this->doctor('B');
+        $rme = $this->rme($owner, Rme::STATUS_CLAIMED);
+
+        $this->actingAs($other->user)
+            ->post(route('dokter.ui.rme.finalize', $rme), $this->clinicalPayload())
+            ->assertSessionHasErrors('rme');
+        $this->assertSame(Rme::STATUS_CLAIMED, $rme->refresh()->status_rme);
+
+        $this->actingAs($owner->user)
+            ->post(route('dokter.ui.rme.finalize', $rme), $this->clinicalPayload())
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(Rme::STATUS_FINAL, $rme->refresh()->status_rme);
+    }
+
+    public function test_finalization_preserves_existing_clinical_requirements(): void
+    {
+        $doctor = $this->doctor('A');
+        $missingComplaint = $this->rme($doctor, Rme::STATUS_CLAIMED, 'RME-NO-COMPLAINT', [
+            'keluhan' => null,
+        ]);
+        $missingDiagnosis = $this->rme($doctor, Rme::STATUS_CLAIMED, 'RME-NO-DIAGNOSIS', [
+            'diagnosis' => null,
+            'diagnosis_text' => null,
+        ]);
+
+        $this->actingAs($doctor->user)
+            ->post(route('dokter.ui.rme.finalize', $missingComplaint))
+            ->assertSessionHasErrors('rme');
+        $this->actingAs($doctor->user)
+            ->post(route('dokter.ui.rme.finalize', $missingDiagnosis), ['keluhan' => 'Keluhan ada'])
+            ->assertSessionHasErrors('rme');
+
+        $this->assertSame(Rme::STATUS_CLAIMED, $missingComplaint->refresh()->status_rme);
+        $this->assertSame(Rme::STATUS_CLAIMED, $missingDiagnosis->refresh()->status_rme);
+    }
+
+    public function test_final_rme_cannot_be_updated_reclaimed_or_deleted(): void
+    {
+        $doctor = $this->doctor('A');
+        $rme = $this->rme($doctor, Rme::STATUS_FINAL);
+
+        $this->actingAs($doctor->user)
+            ->put(route('dokter.ui.rme.update', $rme), ['keluhan' => 'Diubah'])
+            ->assertSessionHasErrors('rme');
+
+        $this->actingAs($doctor->user)
+            ->post(route('dokter.ui.rme.claim', $rme))
+            ->assertSessionHasErrors('claim');
+
+        $this->actingAs($doctor->user)
+            ->post(route('dokter.ui.rme.cancel', $rme))
+            ->assertSessionHasErrors('rme');
+
+        $this->assertDatabaseHas('rmes', [
+            'id_rme' => $rme->id_rme,
+            'status_rme' => Rme::STATUS_FINAL,
+            'keluhan' => 'Keluhan awal',
+        ]);
+    }
+
+    public function test_index_and_patient_history_apply_active_ownership_and_shared_final_policy(): void
+    {
+        $owner = $this->doctor('A');
+        $other = $this->doctor('B');
+        $patient = $this->patient('SHARED');
+        $ownDraft = $this->rme($owner, Rme::STATUS_DRAFT, 'RME-OWN-DRAFT', ['id_pasien' => $patient->id_pasien]);
+        $ownClaimed = $this->rme($owner, Rme::STATUS_CLAIMED, 'RME-OWN-CLAIMED', ['id_pasien' => $patient->id_pasien]);
+        $otherDraft = $this->rme($other, Rme::STATUS_DRAFT, 'RME-OTHER-DRAFT', ['id_pasien' => $patient->id_pasien]);
+        $otherClaimed = $this->rme($other, Rme::STATUS_CLAIMED, 'RME-OTHER-CLAIMED', ['id_pasien' => $patient->id_pasien]);
+        $sharedFinal = $this->rme($other, Rme::STATUS_FINAL, 'RME-SHARED-FINAL', ['id_pasien' => $patient->id_pasien]);
+
+        foreach ([route('dokter.ui.rme.index'), route('dokter.ui.pasien.show', $patient)] as $uri) {
+            $response = $this->actingAs($owner->user)->get($uri)->assertOk();
+            $response->assertSee($ownDraft->id_rme);
+            $response->assertSee($ownClaimed->id_rme);
+            $response->assertSee($sharedFinal->id_rme);
+            $response->assertDontSee($otherDraft->id_rme);
+            $response->assertDontSee($otherClaimed->id_rme);
+        }
+    }
+
+    public function test_dashboard_and_queue_distinguish_draft_claimed_and_final(): void
+    {
+        $doctor = $this->doctor('A');
+        $this->rme($doctor, Rme::STATUS_DRAFT, 'RME-DRAFT');
+        $this->rme($doctor, Rme::STATUS_CLAIMED, 'RME-CLAIMED');
+        $this->rme($doctor, Rme::STATUS_FINAL, 'RME-FINAL');
+
+        $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.dashboard'))
+            ->assertOk()
+            ->assertViewHas('todayQueueCount', 1)
+            ->assertViewHas('inProgressCount', 1)
+            ->assertViewHas('completedCount', 1)
+            ->assertSee('DRAFT');
+
+        $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.antrian.index'))
+            ->assertOk()
+            ->assertSee('DRAFT')
+            ->assertSee('CLAIMED')
+            ->assertDontSee('RME-FINAL');
+    }
+
+    private function user(string $role): User
+    {
+        return User::factory()->create([
+            'role' => $role,
+            'status' => 'active',
+            'email_verified_at' => now(),
+        ]);
+    }
+
+    private function doctor(string $suffix): Dokter
+    {
+        $user = $this->user('dokter');
+
+        return Dokter::create([
+            'id_dokter' => 'DR-'.$suffix,
+            'user_id' => $user->id,
+            'spesialisasi' => 'umum',
+        ]);
+    }
+
+    private function patient(string $suffix): Pasien
+    {
+        return Pasien::create([
+            'id_pasien' => 'PSN-'.$suffix,
+            'no_rm' => 'RM-'.$suffix,
+            'nama_pasien' => 'Pasien '.$suffix,
+            'tgl_lahir' => '1990-01-01',
+            'jenis_kelamin' => 'L',
+        ]);
+    }
+
+    private function rme(?Dokter $doctor, string $status, string $id = 'RME-TEST', array $overrides = []): Rme
+    {
+        $patientId = $overrides['id_pasien'] ?? $this->patient($id)->id_pasien;
+
+        return Rme::create(array_merge([
+            'id_rme' => $id,
+            'id_pasien' => $patientId,
+            'id_dokter' => $doctor?->id_dokter,
+            'tgl_kunjungan' => now()->toDateString(),
+            'keluhan' => 'Keluhan awal',
+            'diagnosis_text' => 'Diagnosis awal',
+            'status_rme' => $status,
+        ], $overrides));
+    }
+
+    private function clinicalPayload(): array
+    {
+        return [
+            'keluhan' => 'Keluhan lengkap',
+            'diagnosis_text' => 'Diagnosis lengkap',
+        ];
+    }
+}

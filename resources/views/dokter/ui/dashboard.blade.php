@@ -70,9 +70,16 @@
                             @else
                                 <x-ui.badge variant="warning">DRAFT</x-ui.badge>
                             @endif
-                            <x-ui.button tag="a" href="{{ route('dokter.ui.rme.show', $rme) }}">
-                                🩺 Open RME
-                            </x-ui.button>
+                            @if ($status === 'draft')
+                                <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
+                                    @csrf
+                                    <x-ui.button type="submit">Klaim RME</x-ui.button>
+                                </form>
+                            @else
+                                <x-ui.button tag="a" href="{{ route('dokter.ui.rme.show', $rme) }}">
+                                    🩺 Open RME
+                                </x-ui.button>
+                            @endif
                         </div>
                     </div>
                 @empty
@@ -111,9 +118,10 @@
                     </div>
                 </div>
                 <div class="mt-6 flex flex-col gap-3">
-                    <x-ui.button tag="a" href="{{ route('dokter.ui.rme.show', $nextPatient) }}">
-                        🩺 Open RME
-                    </x-ui.button>
+                    <form method="POST" action="{{ route('dokter.ui.rme.claim', $nextPatient) }}">
+                        @csrf
+                        <x-ui.button type="submit" class="w-full">Klaim RME</x-ui.button>
+                    </form>
                     <x-ui.button tag="a" variant="secondary" href="{{ route('dokter.ui.antrian.index') }}">
                         View Full Queue
                     </x-ui.button>

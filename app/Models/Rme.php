@@ -12,6 +12,10 @@ class Rme extends Model
 {
     use HasFactory;
 
+    public const STATUS_DRAFT = 'draft';
+    public const STATUS_CLAIMED = 'claimed';
+    public const STATUS_FINAL = 'final';
+
     protected $primaryKey = 'id_rme';
     public $incrementing = false;
     protected $keyType = 'string';

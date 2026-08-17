@@ -20,7 +20,7 @@ class DashboardPageController extends Controller
         $today = now()->toDateString();
 
         $queueQuery = Rme::with('pasien')
-            ->where('status_rme', 'draft')
+            ->where('status_rme', Rme::STATUS_DRAFT)
             ->whereDate('tgl_kunjungan', $today)
             ->where('id_dokter', $dokter->id_dokter)
             ->orderBy('created_at');
@@ -28,12 +28,12 @@ class DashboardPageController extends Controller
         $todayQueueCount = (clone $queueQuery)->count();
         $queueItems = (clone $queueQuery)->limit(8)->get();
 
-        $inProgressCount = Rme::where('status_rme', 'claimed')
+        $inProgressCount = Rme::where('status_rme', Rme::STATUS_CLAIMED)
             ->whereDate('tgl_kunjungan', $today)
             ->where('id_dokter', $dokter->id_dokter)
             ->count();
 
-        $completedCount = Rme::where('status_rme', 'final')
+        $completedCount = Rme::where('status_rme', Rme::STATUS_FINAL)
             ->whereDate('tgl_kunjungan', $today)
             ->where('id_dokter', $dokter->id_dokter)
             ->count();

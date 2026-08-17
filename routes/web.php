@@ -229,6 +229,7 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
 
         Route::get('/rme', [RmeIndexPageController::class, 'index'])->name('rme.index');
         Route::get('/rme/{rme}', [RmePageController::class, 'show'])->name('rme.show');
+        Route::post('/rme/{rme}/claim', [RmePageController::class, 'claim'])->name('rme.claim');
         Route::put('/rme/{rme}', [RmePageController::class, 'update'])->name('rme.update');
         Route::post('/rme/{rme}/finalize', [RmePageController::class, 'finalize'])->name('rme.finalize');
         Route::post('/rme/{rme}/cancel', [RmePageController::class, 'cancel'])->name('rme.cancel');

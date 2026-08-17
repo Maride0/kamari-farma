@@ -116,7 +116,7 @@ class EresepCreatePageController extends Controller
             'id_pasien' => $pasien->id_pasien,
             'id_dokter' => $dokter->id_dokter,
             'tgl_kunjungan' => now()->toDateString(),
-            'status_rme' => 'draft',
+            'status_rme' => Rme::STATUS_CLAIMED,
         ]);
         $rme->save();
 

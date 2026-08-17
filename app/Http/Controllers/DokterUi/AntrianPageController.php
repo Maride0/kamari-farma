@@ -17,7 +17,7 @@ class AntrianPageController extends Controller
             abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
-        $pendingStatuses = ['draft', 'claimed'];
+        $pendingStatuses = [Rme::STATUS_DRAFT, Rme::STATUS_CLAIMED];
 
         $query = Rme::with('pasien')
             ->whereIn('status_rme', $pendingStatuses)

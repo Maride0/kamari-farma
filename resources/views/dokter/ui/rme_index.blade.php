@@ -94,6 +94,12 @@
                                     Buka
                                 </a>
                                 @if ($status === 'draft')
+                                    <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
+                                        @csrf
+                                        <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700">
+                                            Klaim
+                                        </button>
+                                    </form>
                                     <form
                                         method="POST"
                                         action="{{ route('dokter.ui.rme.cancel', $rme) }}"

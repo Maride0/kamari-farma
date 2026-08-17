@@ -5,6 +5,7 @@ namespace App\Http\Controllers\DokterUi;
 use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\Pasien;
+use App\Models\Rme;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -44,7 +45,11 @@ class PasienPageController extends Controller
             abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
-        $pasien->load(['rmes' => function ($query) {
+        $pasien->load(['rmes' => function ($query) use ($dokter) {
+            $query->where(function ($builder) use ($dokter) {
+                $builder->where('status_rme', Rme::STATUS_FINAL)
+                    ->orWhere('id_dokter', $dokter->id_dokter);
+            });
             $query->orderByDesc('tgl_kunjungan')->orderByDesc('created_at');
         }]);
 

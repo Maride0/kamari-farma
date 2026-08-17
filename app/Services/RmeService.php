@@ -85,7 +85,7 @@ class RmeService
                 throw new RuntimeException('Masih ada e-Resep draft. Finalisasi e-Resep dulu sebelum finalisasi RME.');
             }
 
-            $rme->status_rme = 'final';
+            $rme->status_rme = Rme::STATUS_FINAL;
             $rme->save();
 
             return $rme->refresh();
@@ -97,18 +97,24 @@ class RmeService
         return DB::transaction(function () use ($rme, $dokter) {
             $rme = Rme::whereKey($rme->getKey())->lockForUpdate()->firstOrFail();
 
-            if ($rme->status_rme !== 'draft') {
-                throw new RuntimeException('RME sudah final, tidak bisa diklaim.');
+            if ($rme->status_rme === Rme::STATUS_CLAIMED && $rme->id_dokter === $dokter->id_dokter) {
+                return $rme->refresh();
             }
 
-            if ($rme->id_dokter && $rme->id_dokter !== $dokter->id_dokter) {
+            if ($rme->status_rme !== Rme::STATUS_DRAFT) {
+                throw new RuntimeException('RME tidak berstatus draft, tidak bisa diklaim.');
+            }
+
+            if (! $rme->id_dokter) {
+                throw new RuntimeException('RME belum memiliki dokter yang ditugaskan.');
+            }
+
+            if ($rme->id_dokter !== $dokter->id_dokter) {
                 throw new RuntimeException('RME sudah diklaim dokter lain.');
             }
 
-            if ($rme->id_dokter === null) {
-                $rme->id_dokter = $dokter->id_dokter;
-                $rme->save();
-            }
+            $rme->status_rme = Rme::STATUS_CLAIMED;
+            $rme->save();
 
             return $rme->refresh();
         });
@@ -116,11 +122,11 @@ class RmeService
 
     private function ensureEditable(Rme $rme, Dokter $dokter): void
     {
-        if ($rme->status_rme === 'final') {
-            throw new RuntimeException('RME sudah final, tidak bisa diubah.');
+        if ($rme->status_rme !== Rme::STATUS_CLAIMED) {
+            throw new RuntimeException('RME harus berstatus claimed sebelum dapat diubah atau difinalisasi.');
         }
 
-        if ($rme->id_dokter && $rme->id_dokter !== $dokter->id_dokter) {
+        if ($rme->id_dokter !== $dokter->id_dokter) {
             throw new RuntimeException('RME bukan milik dokter ini.');
         }
     }

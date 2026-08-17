@@ -80,7 +80,7 @@
                         $phone = $pasien?->no_telp ?? '-';
                         $status = $rme->status_rme ?? 'draft';
                         $isFinal = $status === 'final';
-                        $isScheduled = ! $isFinal && $rme->id_dokter !== null && $status === 'draft';
+                        $isClaimed = $status === 'claimed';
                         $visitDate = $rme->tgl_kunjungan
                             ? \Illuminate\Support\Carbon::parse($rme->tgl_kunjungan)
                             : null;
@@ -110,13 +110,13 @@
                                 <span class="inline-flex items-center rounded-full bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-800">
                                     Overdue
                                 </span>
-                            @elseif ($isScheduled)
+                            @elseif ($isClaimed)
                                 <span class="inline-flex items-center rounded-full bg-blue-100 px-3 py-1.5 text-xs font-semibold text-blue-800">
-                                    Terjadwal
+                                    CLAIMED
                                 </span>
                             @else
-                                <span class="inline-flex items-center rounded-full bg-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700">
-                                    Menunggu Dokter
+                                <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                                    DRAFT
                                 </span>
                             @endif
                         </td>
@@ -126,6 +126,13 @@
                                     <span aria-hidden="true">✓</span>
                                     Selesai
                                 </span>
+                            @elseif ($status === 'draft')
+                                <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
+                                    @csrf
+                                    <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-lg ring-2 ring-blue-600/20 transition-all hover:bg-blue-700">
+                                        Klaim
+                                    </button>
+                                </form>
                             @else
                                 <a
                                     class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-lg ring-2 ring-blue-600/20 transition-all hover:bg-blue-700 hover:shadow-xl hover:ring-blue-600/30 active:scale-[0.97]"

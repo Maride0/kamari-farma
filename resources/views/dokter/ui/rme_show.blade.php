@@ -6,7 +6,7 @@
         $displayName = $pasien?->nama_pasien ?? $pasien?->id_pasien ?? '-';
         $status = $rme->status_rme ?? 'draft';
         $owned = $rme->id_dokter && $dokter && $rme->id_dokter === $dokter->id_dokter;
-        $editable = $status === 'draft' && $owned;
+        $editable = $status === 'claimed' && $owned;
         $dokterName = $rme->dokter?->user?->name ?? $dokter?->user?->name ?? '-';
         $dokterSip = $rme->dokter?->nomor_izin_praktik ?? $dokter?->nomor_izin_praktik ?? '-';
         $tglKunjungan = $rme->tgl_kunjungan?->format('d/m/Y') ?? $rme->created_at?->format('d/m/Y') ?? '-';
@@ -25,6 +25,8 @@
         <x-slot name="actions">
             @if ($status === 'final')
                 <x-ui.badge variant="success">FINAL</x-ui.badge>
+            @elseif ($status === 'claimed')
+                <x-ui.badge variant="info">CLAIMED</x-ui.badge>
             @else
                 <x-ui.badge variant="warning">DRAFT</x-ui.badge>
             @endif
@@ -520,6 +522,8 @@
                         <span class="text-slate-500">Status</span>
                         @if ($status === 'final')
                             <span class="font-semibold text-emerald-600">FINAL</span>
+                        @elseif ($status === 'claimed')
+                            <span class="font-semibold text-sky-600">CLAIMED</span>
                         @else
                             <span class="font-semibold text-orange-600">DRAFT</span>
                         @endif
@@ -557,19 +561,27 @@
     <div class="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-6">
         <div>
             @if ($status === 'draft')
-                <form
-                    method="POST"
-                    action="{{ route('dokter.ui.rme.cancel', $rme) }}"
-                    onsubmit="return confirm('Batalkan rekam medis ini? Data akan dihapus permanen.')"
-                >
-                    @csrf
-                    <button
-                        type="submit"
-                        class="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 shadow-sm transition-all hover:bg-red-100"
+                <div class="flex flex-wrap gap-2">
+                    <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
+                        @csrf
+                        <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">
+                            Klaim RME
+                        </button>
+                    </form>
+                    <form
+                        method="POST"
+                        action="{{ route('dokter.ui.rme.cancel', $rme) }}"
+                        onsubmit="return confirm('Batalkan rekam medis ini? Data akan dihapus permanen.')"
                     >
-                        Batalkan Rekam Medis
-                    </button>
-                </form>
+                        @csrf
+                        <button
+                            type="submit"
+                            class="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 shadow-sm transition-all hover:bg-red-100"
+                        >
+                            Batalkan Rekam Medis
+                        </button>
+                    </form>
+                </div>
             @endif
         </div>
         <div>
@@ -587,7 +599,7 @@
                         </svg>
                         Simpan Rekam Medis
                     </button>
-                    <p class="text-xs text-slate-500">Perubahan akan disimpan sebagai draft</p>
+                    <p class="text-xs text-slate-500">Perubahan disimpan pada RME yang sedang ditangani</p>
                 </div>
             @endif
         </div>

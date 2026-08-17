@@ -21,6 +21,10 @@ class RmeIndexPageController extends Controller
         $tanggal = $request->get('tanggal');
 
         $query = Rme::with(['pasien', 'dokter.user'])
+            ->where(function ($builder) use ($dokter) {
+                $builder->where('status_rme', Rme::STATUS_FINAL)
+                    ->orWhere('id_dokter', $dokter->id_dokter);
+            })
             ->orderByDesc('tgl_kunjungan')
             ->orderByDesc('created_at');
 
@@ -44,6 +48,7 @@ class RmeIndexPageController extends Controller
             'rmes' => $rmes,
             'keyword' => $keyword,
             'tanggal' => $tanggal,
+            'dokter' => $dokter,
         ]);
     }
 
