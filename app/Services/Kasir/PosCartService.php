@@ -7,6 +7,7 @@ use App\Models\Dokter;
 use App\Models\EResep;
 use App\Models\EResepItem;
 use App\Models\Item;
+use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,10 @@ class PosCartService
 
     public function isLocked(TransaksiPenjualan $trx): bool
     {
+        if ($this->hasRevenuePosting($trx)) {
+            return true;
+        }
+
         if ($trx->status_pembayaran !== 'unpaid') {
             return true;
         }
@@ -36,9 +41,20 @@ class PosCartService
 
     public function assertEditable(TransaksiPenjualan $trx): void
     {
+        if ($this->hasRevenuePosting($trx)) {
+            throw new RuntimeException('Transaksi sudah diposting dan keranjang tidak dapat diubah.');
+        }
+
         if ($this->isLocked($trx)) {
             throw new RuntimeException('Pembayaran sudah dibuat. Batalkan/reset pembayaran dulu untuk mengubah keranjang.');
         }
+    }
+
+    public function hasRevenuePosting(TransaksiPenjualan $trx): bool
+    {
+        return JurnalEntry::where('ref_type', 'revenue')
+            ->where('ref_id', $trx->id_transaksi)
+            ->exists();
     }
 
     public function attachEresep(TransaksiPenjualan $trx, string $idEresep, array $selectedItemIds): int

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
 use App\Models\TransaksiPenjualan;
+use App\Models\JurnalEntry;
 use App\Services\PaymentService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -70,6 +71,13 @@ class KasirRiwayatController extends Controller
         }
 
         $transactions = $query->paginate(25)->withQueryString();
+        $postedIds = JurnalEntry::where('ref_type', 'revenue')
+            ->whereIn('ref_id', $transactions->getCollection()->pluck('id_transaksi'))
+            ->pluck('ref_id')
+            ->flip();
+        $transactions->getCollection()->each(function ($trx) use ($postedIds) {
+            $trx->is_revenue_posted = $postedIds->has($trx->id_transaksi);
+        });
 
         return view('kasir.riwayat', [
             'transactions' => $transactions,
@@ -133,38 +141,46 @@ class KasirRiwayatController extends Controller
         $failedStatuses = ['expire', 'expired', 'cancel', 'deny', 'failure', 'failed'];
         $deleteAllowedStatuses = ['draft', ...$inProgressStatuses, ...$failedStatuses];
 
-        $transactions = TransaksiPenjualan::with([
-            'pembayarans' => function ($query) {
-                $query->latest('created_at');
-            },
-        ])->whereIn('id_transaksi', $payload['ids'])->get();
+        $ids = array_values(array_unique(array_map('strval', $payload['ids'])));
+        sort($ids, SORT_STRING);
 
-        $forbidden = [];
+        try {
+            \DB::transaction(function () use ($ids, $settledStatuses, $deleteAllowedStatuses) {
+                $transactions = TransaksiPenjualan::whereIn('id_transaksi', $ids)
+                    ->orderBy('id_transaksi')
+                    ->lockForUpdate()
+                    ->get();
 
-        foreach ($transactions as $trx) {
-            $latestPayment = $trx->pembayarans->first();
-            $status = $latestPayment?->status_pembayaran ?? 'draft';
+                if ($transactions->count() !== count($ids)) {
+                    throw new \RuntimeException('Sebagian transaksi tidak ditemukan. Tidak ada transaksi yang dihapus.');
+                }
 
-            if ($trx->status_pembayaran !== 'unpaid' || in_array($status, $settledStatuses, true)) {
-                $forbidden[] = $trx->id_transaksi;
-                continue;
-            }
+                $postedIds = JurnalEntry::where('ref_type', 'revenue')
+                    ->whereIn('ref_id', $ids)
+                    ->pluck('ref_id')
+                    ->flip();
+                $transactions->load(['pembayarans' => function ($query) {
+                    $query->latest('created_at');
+                }]);
 
-            if (! in_array($status, $deleteAllowedStatuses, true)) {
-                $forbidden[] = $trx->id_transaksi;
-            }
+                foreach ($transactions as $trx) {
+                    $latestPayment = $trx->pembayarans->first();
+                    $status = $latestPayment?->status_pembayaran ?? 'draft';
+                    $forbidden = $postedIds->has($trx->id_transaksi)
+                        || $trx->status_pembayaran !== 'unpaid'
+                        || in_array($status, $settledStatuses, true)
+                        || ! in_array($status, $deleteAllowedStatuses, true);
+
+                    if ($forbidden) {
+                        throw new \RuntimeException('Terdapat transaksi yang sudah diposting atau tidak diizinkan untuk dihapus. Tidak ada transaksi yang dihapus.');
+                    }
+                }
+
+                $transactions->each->delete();
+            });
+        } catch (\RuntimeException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 422);
         }
-
-        if ($forbidden !== []) {
-            return response()->json([
-                'message' => 'Terdapat transaksi LUNAS atau status tidak diizinkan untuk dihapus.',
-                'ids' => $forbidden,
-            ], 422);
-        }
-
-        \DB::transaction(function () use ($transactions) {
-            $transactions->each->delete();
-        });
 
         return response()->json(['success' => true]);
     }

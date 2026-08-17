@@ -132,7 +132,8 @@
                                     $rowStatus = $status ?? 'draft';
                                     $isDeletable = in_array($rowStatus, $deleteAllowedStatuses ?? [], true)
                                         && ! in_array($rowStatus, $settledStatuses ?? [], true)
-                                        && ($trx->status_pembayaran ?? 'unpaid') === 'unpaid';
+                                        && ($trx->status_pembayaran ?? 'unpaid') === 'unpaid'
+                                        && ! ($trx->is_revenue_posted ?? false);
                                     $amount = $trx->total ?? $trx->subtotal ?? 0;
                                     $customerName = $trx->pasien?->nama_pasien ?? $trx->pasien?->no_rm ?? $trx->pasien?->id_pasien ?? '-';
                                     $customerPhone = $trx->pasien?->no_telp;
@@ -247,7 +248,8 @@
                                 $rowStatus = $status ?? 'draft';
                                 $isDeletable = in_array($rowStatus, $deleteAllowedStatuses ?? [], true)
                                     && ! in_array($rowStatus, $settledStatuses ?? [], true)
-                                    && ($trx->status_pembayaran ?? 'unpaid') === 'unpaid';
+                                    && ($trx->status_pembayaran ?? 'unpaid') === 'unpaid'
+                                    && ! ($trx->is_revenue_posted ?? false);
                             @endphp
                             <div class="flex items-center gap-2">
                                 @if ($isDeletable)

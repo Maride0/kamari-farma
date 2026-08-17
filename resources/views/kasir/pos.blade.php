@@ -14,6 +14,9 @@
                 || ($qrisStatus && in_array($qrisStatus, $settledStatuses ?? [], true)));
         $isPaidScreen = $isPaidScreen ?? false;
         $isPaid = $isPaid || $isPaidScreen;
+        $cartEditingDisabled = ! $selected || $isLocked || $isPaid;
+        $paymentActionDisabled = ! $selected || $paymentDisabled || $isPaidScreen;
+        $cashPaymentDisabled = $paymentActionDisabled || $qrisIsInProgress;
     @endphp
 
     <div class="px-2 pb-6 sm:px-4 lg:px-6">
@@ -77,8 +80,9 @@
                             <button
                                 type="button"
                                 data-open-product
+                                data-cart-control="add-item"
                                 class="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 shadow-sm hover:border-slate-300 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                                @if (! $selected || $isLocked || $isPaid) disabled @endif
+                                @if ($cartEditingDisabled) disabled @endif
                             >
                                 <span class="text-slate-400">Cari barang (Shift + Space)</span>
                             </button>
@@ -86,8 +90,9 @@
                                 type="button"
                                 data-cancel-transaction
                                 @if ($canResetPayment) data-reset-payment @endif
+                                data-transaction-control="{{ $canResetPayment ? 'reset-payment' : 'delete' }}"
                                 class="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
-                                @if (! $selected || $isPaid) disabled @endif
+                                @if (! $selected || $isPaid || (! $canResetPayment && $isLocked)) disabled @endif
                             >
                                 {{ $canResetPayment ? 'Reset Pembayaran' : 'Batalkan' }}
                             </button>
@@ -96,7 +101,7 @@
                             type="button"
                             data-open-payment
                             class="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-                            @if (! $selected || $paymentDisabled || $isPaidScreen) disabled @endif
+                            @if ($paymentActionDisabled) disabled @endif
                         >
                             Bayar <span class="text-xs font-normal opacity-80">(Ctrl + Enter)</span>
                         </button>
@@ -105,6 +110,12 @@
                     @if (session('pos_warning'))
                         <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
                             {{ session('pos_warning') }}
+                        </div>
+                    @endif
+
+                    @if ($lockMessage)
+                        <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800" data-read-only-notice>
+                            {{ $lockMessage }}
                         </div>
                     @endif
 
@@ -224,7 +235,8 @@
                                                             value="{{ $detail->qty }}"
                                                             class="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-sm tabular-nums focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
                                                             data-qty-input
-                                                            @if ($isLocked || $isPaid) disabled @endif
+                                                            data-cart-control="quantity"
+                                                            @if ($cartEditingDisabled) disabled @endif
                                                         />
                                                     </form>
                                                 </td>
@@ -240,7 +252,8 @@
                                                                 name="satuan"
                                                                 class="w-[110px] rounded-lg border border-slate-200 bg-white px-2 py-1 pr-8 text-xs text-slate-700 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
                                                                 onchange="this.form.requestSubmit()"
-                                                                @if ($isLocked || $isPaid) disabled @endif
+                                                                data-cart-control="unit"
+                                                                @if ($cartEditingDisabled) disabled @endif
                                                             >
                                                                 @foreach ($unitOptions as $unitOption)
                                                                     <option value="{{ $unitOption }}" @selected($unitOption === $unitSelected)>
@@ -268,8 +281,9 @@
                                                         @csrf
                                                         <button
                                                             type="submit"
+                                                            data-cart-control="remove-item"
                                                             class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap"
-                                                            @if ($isPaid || ($isLocked && ($statusLabel ?? 'unpaid') !== 'unpaid')) disabled @endif
+                                                            @if ($cartEditingDisabled) disabled @endif
                                                         >
                                                             Hapus
                                                         </button>
@@ -306,13 +320,15 @@
                                         value="{{ old('discount_percent', $summary['discount_percent'] ?? ($selected?->diskon ?? 0)) }}"
                                         class="w-20 border-0 p-0 text-xs text-slate-700 focus:ring-0"
                                         placeholder="Diskon (%)"
-                                        @if (! $selected || $isLocked || $isPaid) disabled @endif
+                                        data-cart-control="discount-input"
+                                        @if ($cartEditingDisabled) disabled @endif
                                     />
                                 </div>
                                 <button
                                     type="submit"
+                                    data-cart-control="discount-apply"
                                     class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
-                                    @if (! $selected || $isLocked || $isPaid) disabled @endif
+                                    @if ($cartEditingDisabled) disabled @endif
                                 >
                                     Apply
                                 </button>
@@ -397,7 +413,9 @@
                                         @endif
                                         <button
                                             type="submit"
-                                            class="w-full rounded-lg bg-teal-600 px-3 py-2 text-[11px] font-semibold text-white hover:bg-teal-700"
+                                            data-cart-control="rme-sync"
+                                            class="w-full rounded-lg bg-teal-600 px-3 py-2 text-[11px] font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                                            @if ($selected && ($isLocked || $isPaid)) disabled @endif
                                         >
                                             Pilih
                                         </button>
@@ -529,14 +547,16 @@
                             id="product-search-input"
                             type="text"
                             placeholder="Cari barang..."
+                            data-cart-control="product-search-input"
                             class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
-                            @if ($isPaid) disabled @endif
+                            @if ($cartEditingDisabled) disabled @endif
                         />
                         <button
                             type="button"
                             id="product-search-button"
+                            data-cart-control="product-search-button"
                             class="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-700"
-                            @if ($isPaid) disabled @endif
+                            @if ($cartEditingDisabled) disabled @endif
                         >
                             Cari
                         </button>
@@ -584,7 +604,8 @@
                             min="0"
                             class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
                             placeholder="0"
-                            @if (! $selected || $isLocked) disabled @endif
+                            data-payment-control="cash-amount"
+                            @if ($cashPaymentDisabled) disabled @endif
                         />
                         <div class="mt-3 flex flex-wrap gap-2">
                             <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="exact">Uang pas</button>
@@ -597,8 +618,9 @@
                         <button
                             type="button"
                             id="cash-pay-button"
+                            data-payment-control="cash-submit"
                             class="mt-4 w-full rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-                            @if (! $selected || $isLocked) disabled @endif
+                            @if ($cashPaymentDisabled) disabled @endif
                         >
                             Proses Tunai
                         </button>
@@ -716,6 +738,7 @@
             const paymentDisabled = @json($paymentDisabled);
             const isPaid = @json($isPaid);
             const isLocked = @json($isLocked);
+            const cartEditingDisabled = @json($cartEditingDisabled);
             let nextItemPage = null;
 
             const qtyForms = document.querySelectorAll('[data-qty-form]');
@@ -989,8 +1012,8 @@
                     card.className = 'rounded-xl border border-slate-200 bg-white p-3 shadow-sm';
                     const price = new Intl.NumberFormat('id-ID').format(item.harga_default || 0);
                     const badge = item.is_active ? 'Aktif' : 'Nonaktif';
-                    const disabled = isPaid ? 'disabled' : '';
-                    const disabledClass = isPaid ? 'opacity-60 cursor-not-allowed' : '';
+                    const disabled = cartEditingDisabled ? 'disabled' : '';
+                    const disabledClass = cartEditingDisabled ? 'opacity-60 cursor-not-allowed' : '';
                     card.innerHTML = `
                         <div class="flex items-start justify-between gap-2">
                             <div>
@@ -1023,7 +1046,7 @@
                 const query = searchInput?.value.trim() ?? '';
                 const page = options.page ?? 1;
                 const append = options.append === true;
-                if (!selectedId) {
+                if (!selectedId || cartEditingDisabled) {
                     return;
                 }
                 fetch(`{{ route('kasir.pos.items.search') }}?q=${encodeURIComponent(query)}&page=${page}`)
@@ -1071,7 +1094,7 @@
             });
 
             resultsContainer?.addEventListener('click', (event) => {
-                if (isPaid) {
+                if (cartEditingDisabled) {
                     return;
                 }
                 const target = event.target.closest('[data-add-item]');

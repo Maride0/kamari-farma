@@ -1,0 +1,646 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\DetailTransaksi;
+use App\Models\Dokter;
+use App\Models\Item;
+use App\Models\ItemUnit;
+use App\Models\JurnalEntry;
+use App\Models\Kasir;
+use App\Models\Pasien;
+use App\Models\Pembayaran;
+use App\Models\Rme;
+use App\Models\Satuan;
+use App\Models\TransaksiPenjualan;
+use App\Models\User;
+use App\Services\Kasir\PosCartService;
+use App\Services\MidtransHttpClient;
+use App\Services\PaymentService;
+use App\Services\TransaksiPostingService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
+use Tests\TestCase;
+
+class SalesTransactionPostingLockTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private int $sequence = 0;
+
+    public function test_unposted_unpaid_transaction_remains_editable(): void
+    {
+        $fixture = $this->fixture();
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.pos.items.qty', [$fixture['trx']->id_transaksi, $fixture['detail']->id_detail]), ['qty' => 3])
+            ->assertRedirect();
+
+        $this->assertSame(3, $fixture['detail']->refresh()->qty);
+        $this->assertFalse(app(PosCartService::class)->isLocked($fixture['trx']->refresh()));
+    }
+
+    #[DataProvider('nonRevenueJournalTypes')]
+    public function test_non_matching_journal_does_not_trigger_revenue_lock(string $type, bool $sameTransaction): void
+    {
+        $fixture = $this->fixture();
+        $this->journal($type, $sameTransaction ? $fixture['trx']->id_transaksi : 'TRX-OTHER');
+
+        $this->assertFalse(app(PosCartService::class)->hasRevenuePosting($fixture['trx']));
+        $this->assertFalse(app(PosCartService::class)->isLocked($fixture['trx']));
+    }
+
+    public static function nonRevenueJournalTypes(): array
+    {
+        return [
+            'payment' => ['payment', true],
+            'settlement' => ['settlement', true],
+            'doctor fee' => ['doctor_fee', true],
+            'doctor fee settlement' => ['doctor_fee_settlement', true],
+            'unrelated revenue' => ['revenue', false],
+        ];
+    }
+
+    #[DataProvider('postedPaymentStates')]
+    public function test_revenue_posting_remains_authoritative_across_payment_lifecycle(string $trxStatus, ?string $paymentStatus): void
+    {
+        $fixture = $this->fixture();
+        $fixture['trx']->status_pembayaran = $trxStatus;
+        $fixture['trx']->save();
+        if ($paymentStatus !== null) {
+            $this->payment($fixture['trx'], $paymentStatus);
+        }
+        $this->journal('revenue', $fixture['trx']->id_transaksi);
+
+        $this->assertTrue(app(PosCartService::class)->isLocked($fixture['trx']->refresh()));
+    }
+
+    public static function postedPaymentStates(): array
+    {
+        return [
+            'unpaid' => ['unpaid', null],
+            'pending QRIS representation' => ['unpaid', 'unpaid'],
+            'expired QRIS' => ['unpaid', 'expired'],
+            'cancel deny or failure representation' => ['unpaid', 'failed'],
+            'paid by customer' => ['paid', 'paid_by_customer'],
+            'settled to bank' => ['paid', 'settled_to_bank'],
+            'transaction pending' => ['pending', null],
+        ];
+    }
+
+    public function test_finalize_posts_revenue_leaves_unpaid_and_reduces_stock_once(): void
+    {
+        $fixture = $this->fixture();
+        $service = app(TransaksiPostingService::class);
+
+        $first = $service->finalize($fixture['trx']);
+        $snapshot = $first->only(['subtotal', 'diskon', 'total', 'status_pembayaran']);
+        $detailSnapshot = $fixture['detail']->refresh()->toArray();
+        $journalSnapshot = JurnalEntry::where('ref_type', 'revenue')->where('ref_id', $first->id_transaksi)->orderBy('id')->get()->toArray();
+
+        $this->assertSame('unpaid', $first->status_pembayaran);
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
+        $this->assertNotEmpty($journalSnapshot);
+        $this->assertTrue(app(PosCartService::class)->isLocked($first));
+
+        $second = $service->finalize($fixture['trx']);
+
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
+        $this->assertSame($snapshot, $second->only(array_keys($snapshot)));
+        $this->assertSame($detailSnapshot, $fixture['detail']->refresh()->toArray());
+        $this->assertSame($journalSnapshot, JurnalEntry::where('ref_type', 'revenue')->where('ref_id', $first->id_transaksi)->orderBy('id')->get()->toArray());
+    }
+
+    public function test_posting_failure_rolls_back_stock_totals_status_and_journals(): void
+    {
+        $fixture = $this->fixture(accounts: false);
+        $before = $fixture['trx']->only(['subtotal', 'diskon', 'total', 'status_pembayaran']);
+
+        try {
+            app(TransaksiPostingService::class)->finalize($fixture['trx']);
+            $this->fail('Posting without the complete revenue COA set must fail.');
+        } catch (\Throwable $exception) {
+            $this->assertNotSame('', $exception->getMessage());
+        }
+
+        $this->assertSame(100, $fixture['item']->refresh()->stok);
+        $this->assertSame($before, $fixture['trx']->refresh()->only(array_keys($before)));
+        $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi]);
+    }
+
+    #[DataProvider('cartMutations')]
+    public function test_crafted_cart_mutations_cannot_change_posted_transaction(string $operation): void
+    {
+        $fixture = $this->fixture();
+        $this->journal('revenue', $fixture['trx']->id_transaksi);
+        $before = $this->snapshot($fixture);
+
+        $response = match ($operation) {
+            'identity' => $this->actingAs($fixture['cashier']->user)->post(
+                route('kasir.pos.transaksi.identity', $fixture['trx']->id_transaksi),
+                ['id_pasien' => $this->patient()->id_pasien, 'id_dokter' => $this->doctor()->id_dokter]
+            ),
+            'discount' => $this->actingAs($fixture['cashier']->user)->post(
+                route('kasir.pos.transaksi.discount', $fixture['trx']->id_transaksi),
+                ['discount_percent' => 40]
+            ),
+            'add' => $this->actingAs($fixture['cashier']->user)->post(
+                route('kasir.pos.items.add', $fixture['trx']->id_transaksi),
+                ['id_item' => $this->item()->id_item]
+            ),
+            'quantity' => $this->actingAs($fixture['cashier']->user)->post(
+                route('kasir.pos.items.qty', [$fixture['trx']->id_transaksi, $fixture['detail']->id_detail]),
+                ['qty' => 9]
+            ),
+            'unit' => $this->actingAs($fixture['cashier']->user)->post(
+                route('kasir.pos.items.unit', [$fixture['trx']->id_transaksi, $fixture['detail']->id_detail]),
+                ['satuan' => 'strip']
+            ),
+            'remove' => $this->actingAs($fixture['cashier']->user)->post(
+                route('kasir.pos.items.remove', [$fixture['trx']->id_transaksi, $fixture['detail']->id_detail])
+            ),
+            'delete' => $this->actingAs($fixture['cashier']->user)->delete(
+                route('kasir.pos.transaksi.destroy', $fixture['trx']->id_transaksi)
+            ),
+        };
+
+        if ($operation === 'discount') {
+            $response->assertSessionHasErrors('transaksi');
+        } else {
+            $response->assertStatus(409);
+        }
+        $this->assertSame($before, $this->snapshot($fixture));
+    }
+
+    public static function cartMutations(): array
+    {
+        return [
+            'identity' => ['identity'],
+            'discount' => ['discount'],
+            'add item' => ['add'],
+            'quantity' => ['quantity'],
+            'unit' => ['unit'],
+            'remove item' => ['remove'],
+            'delete transaction' => ['delete'],
+        ];
+    }
+
+    public function test_existing_posted_rme_transaction_is_selected_read_only_without_sync_or_duplicate(): void
+    {
+        $fixture = $this->fixture(withRme: true);
+        $this->journal('revenue', $fixture['trx']->id_transaksi);
+        $otherDraft = $this->fixture();
+        $before = $this->snapshot($fixture);
+        $otherBefore = $this->snapshot($otherDraft);
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.pos.transaksi.create'), [
+                'id_rme' => $fixture['rme']->id_rme,
+                'selected_transaksi_id' => $otherDraft['trx']->id_transaksi,
+            ])
+            ->assertRedirect(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]))
+            ->assertSessionHas('pos_warning', 'Transaksi kunjungan ini sudah diposting dan dibuka dalam mode hanya-baca.');
+
+        $this->assertSame($fixture['trx']->id_transaksi, $fixture['cashier']->refresh()->active_transaksi_id);
+        $this->assertSame($before, $this->snapshot($fixture));
+        $this->assertSame($otherBefore, $this->snapshot($otherDraft));
+        $this->assertSame(1, TransaksiPenjualan::where('id_rme', $fixture['rme']->id_rme)->count());
+    }
+
+    public function test_rme_can_be_selected_directly_without_an_active_transaction_and_reuses_editable_transaction(): void
+    {
+        $fixture = $this->fixture(withRme: true);
+        $this->assertNull($fixture['cashier']->active_transaksi_id);
+
+        $index = $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.pos.index'));
+
+        $index->assertOk();
+        $this->assertControlEnabled($index->getContent(), 'data-cart-control="rme-sync"');
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.pos.transaksi.create'), ['id_rme' => $fixture['rme']->id_rme])
+            ->assertRedirect(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]));
+
+        $this->assertSame($fixture['trx']->id_transaksi, $fixture['cashier']->refresh()->active_transaksi_id);
+        $this->assertSame(1, TransaksiPenjualan::where('id_rme', $fixture['rme']->id_rme)->count());
+        $this->assertFalse(app(PosCartService::class)->isLocked($fixture['trx']->refresh()));
+    }
+
+    public function test_history_does_not_offer_posted_transaction_for_deletion(): void
+    {
+        $fixture = $this->fixture();
+        $this->journal('revenue', $fixture['trx']->id_transaksi);
+
+        $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.riwayat.index'))
+            ->assertOk()
+            ->assertDontSee('value="'.$fixture['trx']->id_transaksi.'"', false);
+    }
+
+    public function test_pos_displays_posted_unpaid_transaction_as_read_only(): void
+    {
+        $fixture = $this->fixture();
+        $this->journal('revenue', $fixture['trx']->id_transaksi);
+
+        $response = $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]));
+
+        $response->assertOk();
+        $this->assertTrue($response->viewData('isLocked'));
+        $this->assertSame('Transaksi sudah diposting. Keranjang tidak dapat diedit.', $response->viewData('lockMessage'));
+        $response->assertSee('data-read-only-notice', false);
+        $response->assertSee('Transaksi sudah diposting. Keranjang tidak dapat diedit.');
+        $this->assertControlDisabled($response->getContent(), 'data-cart-control="add-item"');
+        $this->assertControlDisabled($response->getContent(), 'data-cart-control="quantity"');
+        $this->assertControlDisabled($response->getContent(), 'data-cart-control="remove-item"');
+        $this->assertControlDisabled($response->getContent(), 'data-cart-control="discount-input"');
+        $this->assertControlDisabled($response->getContent(), 'data-cart-control="discount-apply"');
+        $this->assertControlDisabled($response->getContent(), 'data-transaction-control="delete"');
+        $response->assertDontSee(route('kasir.pos.transaksi.identity', $fixture['trx']->id_transaksi), false);
+        $this->assertControlEnabled($response->getContent(), 'data-payment-control="cash-amount"');
+        $this->assertControlEnabled($response->getContent(), 'data-payment-control="cash-submit"');
+        $this->assertControlEnabled($response->getContent(), 'data-open-payment');
+        $this->assertControlEnabled($response->getContent(), 'data-qris-action="create"');
+    }
+
+    public function test_posted_unpaid_unit_control_is_disabled_when_multiple_units_exist(): void
+    {
+        $fixture = $this->fixture();
+        $tablet = Satuan::create(['kode' => 'tablet', 'nama' => 'Tablet']);
+        $strip = Satuan::create(['kode' => 'strip', 'nama' => 'Strip']);
+        ItemUnit::create([
+            'id_item' => $fixture['item']->id_item,
+            'satuan_id' => $tablet->id,
+            'factor_to_base' => 1,
+            'is_default' => true,
+        ]);
+        ItemUnit::create([
+            'id_item' => $fixture['item']->id_item,
+            'satuan_id' => $strip->id,
+            'factor_to_base' => 10,
+            'is_default' => false,
+        ]);
+        $this->journal('revenue', $fixture['trx']->id_transaksi);
+
+        $response = $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]));
+
+        $response->assertOk();
+        $this->assertControlDisabled($response->getContent(), 'data-cart-control="unit"');
+    }
+
+    public function test_unposted_draft_keeps_cart_and_payment_controls_available(): void
+    {
+        $fixture = $this->fixture();
+
+        $response = $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]));
+
+        $response->assertOk();
+        $response->assertDontSee('data-read-only-notice', false);
+        $this->assertControlEnabled($response->getContent(), 'data-cart-control="add-item"');
+        $this->assertControlEnabled($response->getContent(), 'data-cart-control="quantity"');
+        $this->assertControlEnabled($response->getContent(), 'data-cart-control="remove-item"');
+        $this->assertControlEnabled($response->getContent(), 'data-cart-control="discount-input"');
+        $this->assertControlEnabled($response->getContent(), 'data-cart-control="discount-apply"');
+        $this->assertControlEnabled($response->getContent(), 'data-transaction-control="delete"');
+        $this->assertControlEnabled($response->getContent(), 'data-payment-control="cash-submit"');
+        $this->assertControlEnabled($response->getContent(), 'data-qris-action="create"');
+    }
+
+    public function test_posted_transaction_with_active_qris_keeps_retry_controls_but_disables_cash(): void
+    {
+        $fixture = $this->fixture();
+        $this->journal('revenue', $fixture['trx']->id_transaksi);
+        $this->payment($fixture['trx'], 'unpaid');
+
+        $response = $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]));
+
+        $response->assertOk();
+        $this->assertControlDisabled($response->getContent(), 'data-payment-control="cash-amount"');
+        $this->assertControlDisabled($response->getContent(), 'data-payment-control="cash-submit"');
+        $this->assertControlEnabled($response->getContent(), 'data-transaction-control="reset-payment"');
+        $this->assertControlEnabled($response->getContent(), 'data-qris-action="continue"');
+        $this->assertControlDisabled($response->getContent(), 'data-cart-control="add-item"');
+    }
+
+    public function test_history_bulk_delete_rejects_posted_transaction_and_preserves_everything(): void
+    {
+        $fixture = $this->fixture();
+        $this->journal('revenue', $fixture['trx']->id_transaksi);
+        $payment = $this->payment($fixture['trx'], 'expired');
+        $before = $this->snapshot($fixture);
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.riwayat.bulk-delete'), ['ids' => [$fixture['trx']->id_transaksi]])
+            ->assertStatus(422);
+
+        $this->assertSame($before, $this->snapshot($fixture));
+        $this->assertDatabaseHas('pembayarans', ['id_pembayaran' => $payment->id_pembayaran]);
+    }
+
+    public function test_mixed_history_bulk_delete_fails_atomically(): void
+    {
+        $posted = $this->fixture();
+        $draft = $this->fixture();
+        $this->journal('revenue', $posted['trx']->id_transaksi);
+
+        $this->actingAs($posted['cashier']->user)
+            ->post(route('kasir.riwayat.bulk-delete'), [
+                'ids' => [$draft['trx']->id_transaksi, $posted['trx']->id_transaksi, $draft['trx']->id_transaksi],
+            ])
+            ->assertStatus(422);
+
+        $this->assertDatabaseHas('transaksi_penjualans', ['id_transaksi' => $posted['trx']->id_transaksi]);
+        $this->assertDatabaseHas('transaksi_penjualans', ['id_transaksi' => $draft['trx']->id_transaksi]);
+        $this->assertDatabaseHas('detail_transaksis', ['id_detail' => $posted['detail']->id_detail]);
+        $this->assertDatabaseHas('detail_transaksis', ['id_detail' => $draft['detail']->id_detail]);
+    }
+
+    public function test_history_bulk_delete_deduplicates_ids_before_validation(): void
+    {
+        $fixture = $this->fixture();
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.riwayat.bulk-delete'), [
+                'ids' => [$fixture['trx']->id_transaksi, $fixture['trx']->id_transaksi],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseMissing('transaksi_penjualans', ['id_transaksi' => $fixture['trx']->id_transaksi]);
+        $this->assertDatabaseMissing('detail_transaksis', ['id_detail' => $fixture['detail']->id_detail]);
+    }
+
+    public function test_resetting_qris_attempt_does_not_reopen_posted_cart(): void
+    {
+        $this->markTestSkipped('SQLite schema rejects the existing cancel status; payment-status vocabulary changes are prohibited in this phase.');
+
+        $fixture = $this->fixture();
+        $this->journal('revenue', $fixture['trx']->id_transaksi);
+        $payment = $this->payment($fixture['trx'], 'unpaid');
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.pos.transaksi.reset-payment', $fixture['trx']->id_transaksi))
+            ->assertOk();
+
+        $this->assertSame('cancel', $payment->refresh()->status_pembayaran);
+        $this->assertTrue(app(PosCartService::class)->isLocked($fixture['trx']->refresh()));
+    }
+
+    public function test_cash_payment_auto_finalizes_before_marking_paid(): void
+    {
+        $fixture = $this->fixture();
+
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+
+        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi]);
+        $this->assertSame('paid', $fixture['trx']->refresh()->status_pembayaran);
+        $this->assertSame('paid_by_customer', $payment->status_pembayaran);
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
+    }
+
+    public function test_qris_creation_with_fake_client_auto_finalizes_before_attempt(): void
+    {
+        $fixture = $this->fixture();
+        $fake = Mockery::mock(MidtransHttpClient::class);
+        $fake->shouldReceive('createSnapTransaction')->once()->andReturn([
+            'snap_token' => 'fake-token',
+            'raw' => ['transaction_id' => 'fake-midtrans-id'],
+        ]);
+        $this->app->instance(MidtransHttpClient::class, $fake);
+
+        $payment = app(PaymentService::class)->payQris($fixture['trx']->id_transaksi);
+
+        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi]);
+        $this->assertSame('unpaid', $fixture['trx']->refresh()->status_pembayaran);
+        $this->assertSame('fake-token', $payment->snap_token);
+        $this->assertTrue(app(PosCartService::class)->isLocked($fixture['trx']));
+    }
+
+    #[DataProvider('unauthorizedActors')]
+    public function test_unauthorized_actor_cannot_mutate_or_finalize(?string $role, string $status): void
+    {
+        $fixture = $this->fixture();
+        $request = $this;
+        if ($role !== null) {
+            $request = $this->actingAs($this->user($role, $status));
+        }
+
+        $response = $request->post(route('kasir.transaksi.finalize', $fixture['trx']->id_transaksi));
+        $role === null || $status === 'inactive'
+            ? $response->assertRedirect(route('login'))
+            : $response->assertForbidden();
+
+        $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi]);
+        $this->assertSame(100, $fixture['item']->refresh()->stok);
+    }
+
+    public static function unauthorizedActors(): array
+    {
+        return [
+            'guest' => [null, 'active'],
+            'doctor' => ['dokter', 'active'],
+            'admin' => ['admin', 'active'],
+            'inactive cashier' => ['kasir', 'inactive'],
+        ];
+    }
+
+    public function test_active_cashier_can_edit_draft_and_finalize(): void
+    {
+        $fixture = $this->fixture();
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.pos.items.qty', [$fixture['trx']->id_transaksi, $fixture['detail']->id_detail]), ['qty' => 1])
+            ->assertRedirect();
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.transaksi.finalize', $fixture['trx']->id_transaksi))
+            ->assertOk();
+
+        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi]);
+        $this->assertSame(99, $fixture['item']->refresh()->stok);
+    }
+
+    private function fixture(bool $accounts = true, bool $withRme = false): array
+    {
+        $this->accounts($accounts);
+        $cashier = $this->cashier();
+        $doctor = $this->doctor();
+        $patient = $this->patient();
+        $rme = null;
+        if ($withRme) {
+            $rme = Rme::create([
+                'id_rme' => 'RME-'.$this->nextId(),
+                'id_pasien' => $patient->id_pasien,
+                'id_dokter' => $doctor->id_dokter,
+                'tgl_kunjungan' => now()->toDateString(),
+                'status_rme' => Rme::STATUS_FINAL,
+            ]);
+        }
+        $item = $this->item();
+        $id = 'TRX-'.$this->nextId();
+        $trx = TransaksiPenjualan::create([
+            'id_transaksi' => $id,
+            'no_transaksi' => $id,
+            'id_pasien' => $patient->id_pasien,
+            'id_dokter' => $doctor->id_dokter,
+            'id_kasir' => $cashier->id_kasir,
+            'id_rme' => $rme?->id_rme,
+            'tgl_transaksi' => now()->toDateString(),
+            'subtotal' => 2000,
+            'diskon' => 0,
+            'total' => 2000,
+            'status_pembayaran' => 'unpaid',
+        ]);
+        $detail = DetailTransaksi::create([
+            'id_transaksi' => $trx->id_transaksi,
+            'id_item' => $item->id_item,
+            'nama_item_snapshot' => $item->nama_item,
+            'satuan_snapshot' => 'tablet',
+            'qty' => 2,
+            'harga_satuan' => 1000,
+            'subtotal' => 2000,
+            'kode_akun_pendapatan' => '411',
+            'source' => 'manual',
+        ]);
+
+        return compact('cashier', 'doctor', 'patient', 'rme', 'item', 'trx', 'detail');
+    }
+
+    private function accounts(bool $complete): void
+    {
+        $accounts = [
+            '111' => 'Kas / Bank',
+            '411' => 'Penjualan Obat',
+            '412' => 'Pendapatan Jasa Dokter',
+            '213' => 'PPN Keluaran',
+            '212' => 'Utang Jasa Dokter',
+            '511' => 'Beban Komisi Dokter',
+            '414' => 'Potongan Penjualan',
+        ];
+        if (! $complete) {
+            unset($accounts['213']);
+        }
+        foreach ($accounts as $code => $name) {
+            DB::table('coas')->insertOrIgnore([
+                'kode_akun' => $code,
+                'nama_akun' => $name,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+    }
+
+    private function item(): Item
+    {
+        $id = 'ITEM-'.$this->nextId();
+
+        return Item::create([
+            'id_item' => $id,
+            'nama_item' => 'Obat '.$id,
+            'tipe_item' => 'obat',
+            'satuan' => 'tablet',
+            'harga_default' => 1000,
+            'stok' => 100,
+            'kode_akun_pendapatan' => '411',
+            'is_active' => true,
+        ]);
+    }
+
+    private function journal(string $type, string $refId): JurnalEntry
+    {
+        return JurnalEntry::create([
+            'tgl_jurnal' => now()->toDateString(),
+            'ref_type' => $type,
+            'ref_id' => $refId,
+            'kode_akun' => '111',
+            'posisi_dr_cr' => 'D',
+            'nominal' => 2000,
+        ]);
+    }
+
+    private function payment(TransaksiPenjualan $trx, string $status): Pembayaran
+    {
+        $payment = new Pembayaran([
+            'id_pembayaran' => 'PAY-'.$this->nextId(),
+            'id_transaksi' => $trx->id_transaksi,
+            'metode_pembayaran' => 'qris',
+            'gross_amount' => 2000,
+        ]);
+        $payment->status_pembayaran = $status;
+        $payment->save();
+
+        return $payment;
+    }
+
+    private function snapshot(array $fixture): array
+    {
+        return [
+            'transaction' => $fixture['trx']->fresh()?->toArray(),
+            'details' => DetailTransaksi::where('id_transaksi', $fixture['trx']->id_transaksi)->orderBy('id_detail')->get()->toArray(),
+            'stock' => $fixture['item']->refresh()->stok,
+            'payments' => Pembayaran::where('id_transaksi', $fixture['trx']->id_transaksi)->orderBy('id_pembayaran')->get()->toArray(),
+            'journals' => JurnalEntry::where('ref_id', $fixture['trx']->id_transaksi)->orderBy('id')->get()->toArray(),
+        ];
+    }
+
+    private function cashier(): Kasir
+    {
+        return Kasir::create([
+            'id_kasir' => 'KS-'.$this->nextId(),
+            'user_id' => $this->user('kasir')->id,
+            'shift_jaga' => 1,
+        ]);
+    }
+
+    private function doctor(): Dokter
+    {
+        return Dokter::create([
+            'id_dokter' => 'DR-'.$this->nextId(),
+            'user_id' => $this->user('dokter')->id,
+            'spesialisasi' => 'umum',
+        ]);
+    }
+
+    private function patient(): Pasien
+    {
+        $id = $this->nextId();
+
+        return Pasien::create([
+            'id_pasien' => 'PSN-'.$id,
+            'no_rm' => 'RM-'.$id,
+            'nama_pasien' => 'Pasien '.$id,
+            'tgl_lahir' => '1990-01-01',
+            'jenis_kelamin' => 'L',
+        ]);
+    }
+
+    private function user(string $role, string $status = 'active'): User
+    {
+        return User::factory()->create([
+            'role' => $role,
+            'status' => $status,
+            'email_verified_at' => now(),
+        ]);
+    }
+
+    private function nextId(): string
+    {
+        return str_pad((string) ++$this->sequence, 5, '0', STR_PAD_LEFT);
+    }
+
+    private function assertControlDisabled(string $html, string $marker): void
+    {
+        $this->assertMatchesRegularExpression('/<[^>]*'.preg_quote($marker, '/').'[^>]*\sdisabled(?:\s|>)/s', $html);
+    }
+
+    private function assertControlEnabled(string $html, string $marker): void
+    {
+        $this->assertMatchesRegularExpression('/<[^>]*'.preg_quote($marker, '/').'[^>]*>/s', $html);
+        $this->assertDoesNotMatchRegularExpression('/<[^>]*'.preg_quote($marker, '/').'[^>]*\sdisabled(?:\s|>)/s', $html);
+    }
+}

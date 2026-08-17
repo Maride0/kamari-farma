@@ -150,9 +150,11 @@ class KasirPosController extends Controller
         $lockMessage = null;
 
         if ($selected && $isLocked) {
-            $lockMessage = $selected->status_pembayaran !== 'unpaid'
+            $lockMessage = $cartService->hasRevenuePosting($selected)
+                ? 'Transaksi sudah diposting. Keranjang tidak dapat diedit.'
+                : ($selected->status_pembayaran !== 'unpaid'
                 ? 'Transaksi terkunci ('.strtoupper((string) $selected->status_pembayaran).'). Tidak bisa diedit.'
-                : 'Pembayaran sudah dibuat. Batalkan/reset pembayaran dulu untuk mengubah keranjang.';
+                : 'Pembayaran sudah dibuat. Batalkan/reset pembayaran dulu untuk mengubah keranjang.');
         }
 
         return view('kasir.pos', [
@@ -213,11 +215,31 @@ class KasirPosController extends Controller
 
         $selectedTransaksiId = $payload['selected_transaksi_id'] ?? null;
         $cartService = app(PosCartService::class);
+        $openedPosted = false;
 
         try {
-            $trx = DB::transaction(function () use ($kasir, $rme, $selectedTransaksiId, $cartService) {
+            $trx = DB::transaction(function () use ($kasir, $rme, $selectedTransaksiId, $cartService, &$openedPosted) {
+                $postedRmeTransaction = TransaksiPenjualan::where('id_rme', $rme->id_rme)
+                    ->whereExists(function ($query) {
+                        $query->selectRaw('1')
+                            ->from('jurnal_entries')
+                            ->whereColumn('jurnal_entries.ref_id', 'transaksi_penjualans.id_transaksi')
+                            ->where('jurnal_entries.ref_type', 'revenue');
+                    })
+                    ->orderBy('id_transaksi')
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($postedRmeTransaction) {
+                    $openedPosted = true;
+                    $kasir->active_transaksi_id = $postedRmeTransaction->id_transaksi;
+                    $kasir->save();
+
+                    return $postedRmeTransaction;
+                }
+
                 if ($selectedTransaksiId) {
-                    $trx = TransaksiPenjualan::whereKey($selectedTransaksiId)->first();
+                    $trx = TransaksiPenjualan::whereKey($selectedTransaksiId)->lockForUpdate()->first();
                     if (! $trx) {
                         throw new \RuntimeException('Transaksi tidak ditemukan.');
                     }
@@ -228,7 +250,10 @@ class KasirPosController extends Controller
                         throw new \RuntimeException('Transaksi sudah terhubung dengan RME lain.');
                     }
                 } else {
-                    $trx = TransaksiPenjualan::where('id_rme', $rme->id_rme)->first();
+                    $trx = TransaksiPenjualan::where('id_rme', $rme->id_rme)
+                        ->orderBy('id_transaksi')
+                        ->lockForUpdate()
+                        ->first();
                 }
                 if (! $trx) {
                     $trx = new TransaksiPenjualan([
@@ -246,9 +271,18 @@ class KasirPosController extends Controller
                     ]);
                     $trx->save();
                 } else {
+                    if ($cartService->hasRevenuePosting($trx)) {
+                        $openedPosted = true;
+                        $kasir->active_transaksi_id = $trx->id_transaksi;
+                        $kasir->save();
+
+                        return $trx;
+                    }
+
                     if ($trx->status_pembayaran !== 'unpaid') {
                         return $trx;
                     }
+                    $cartService->assertEditable($trx);
                     if (! $trx->id_pasien && $rme->id_pasien) {
                         $trx->id_pasien = $rme->id_pasien;
                     }
@@ -277,9 +311,18 @@ class KasirPosController extends Controller
 
         $warning = null;
         $missingItems = [];
-        if ($trx->status_pembayaran === 'unpaid') {
+        if ($openedPosted) {
+            $warning = 'Transaksi kunjungan ini sudah diposting dan dibuka dalam mode hanya-baca.';
+        } elseif ($trx->status_pembayaran === 'unpaid') {
             try {
-                $missingItems = $this->syncRmeCart($trx, $rme);
+                $missingItems = DB::transaction(function () use ($trx, $rme, $cartService) {
+                    $locked = TransaksiPenjualan::whereKey($trx->id_transaksi)
+                        ->lockForUpdate()
+                        ->firstOrFail();
+                    $cartService->assertEditable($locked);
+
+                    return $this->syncRmeCart($locked, $rme);
+                });
             } catch (\Throwable $exception) {
                 Log::warning('kasir.pos.sync_rme_failed', [
                     'id_transaksi' => $trx->id_transaksi,
@@ -360,10 +403,19 @@ class KasirPosController extends Controller
             abort(409, 'Transaksi terkunci. Tidak bisa mengubah identitas.');
         }
 
-        $trx->id_pasien = $payload['id_pasien'];
-        $trx->id_dokter = $payload['id_dokter'];
-        $trx->id_kasir = $trx->id_kasir ?: $kasir->id_kasir;
-        $trx->save();
+        try {
+            DB::transaction(function () use ($id_transaksi, $payload, $kasir, $cartService) {
+                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $cartService->assertEditable($trx);
+
+                $trx->id_pasien = $payload['id_pasien'];
+                $trx->id_dokter = $payload['id_dokter'];
+                $trx->id_kasir = $trx->id_kasir ?: $kasir->id_kasir;
+                $trx->save();
+            });
+        } catch (RuntimeException $exception) {
+            return back()->withErrors(['transaksi' => $exception->getMessage()]);
+        }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
     }
@@ -494,10 +546,16 @@ class KasirPosController extends Controller
             return response()->json(['message' => 'Transaksi terkunci atau sudah dibayar.'], 409);
         }
 
-        DB::transaction(function () use ($trx) {
-            DetailTransaksi::where('id_transaksi', $trx->id_transaksi)->delete();
-            $trx->delete();
-        });
+        try {
+            DB::transaction(function () use ($id_transaksi, $cartService) {
+                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $cartService->assertEditable($trx);
+                DetailTransaksi::where('id_transaksi', $trx->id_transaksi)->delete();
+                $trx->delete();
+            });
+        } catch (RuntimeException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 409);
+        }
 
         return response()->json(['success' => true]);
     }
@@ -518,9 +576,17 @@ class KasirPosController extends Controller
             'discount_percent' => ['required', 'numeric', 'min:0', 'max:100'],
         ]);
 
-        $trx->diskon = max(min((float) $payload['discount_percent'], 100), 0);
-        $trx->save();
-        $this->refreshTotals($trx);
+        try {
+            DB::transaction(function () use ($id_transaksi, $payload, $cartService) {
+                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $cartService->assertEditable($trx);
+                $trx->diskon = max(min((float) $payload['discount_percent'], 100), 0);
+                $trx->save();
+                $this->refreshTotals($trx);
+            });
+        } catch (RuntimeException $exception) {
+            return back()->withErrors(['transaksi' => $exception->getMessage()]);
+        }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
     }
@@ -573,7 +639,9 @@ class KasirPosController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($trx, $payload, $cartService) {
+            DB::transaction(function () use ($id_transaksi, $payload, $cartService) {
+                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $cartService->assertEditable($trx);
                 $item = Item::whereKey($payload['id_item'])->firstOrFail();
 
                 $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
@@ -638,7 +706,9 @@ class KasirPosController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($trx, $id_detail, $payload, $cartService) {
+            DB::transaction(function () use ($id_transaksi, $id_detail, $payload, $cartService) {
+                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $cartService->assertEditable($trx);
                 $detail = DetailTransaksi::whereKey($id_detail)
                     ->where('id_transaksi', $trx->id_transaksi)
                     ->first();
@@ -694,7 +764,9 @@ class KasirPosController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($trx, $id_detail, $payload, $cartService) {
+            DB::transaction(function () use ($id_transaksi, $id_detail, $payload, $cartService) {
+                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $cartService->assertEditable($trx);
                 $detail = DetailTransaksi::whereKey($id_detail)
                     ->where('id_transaksi', $trx->id_transaksi)
                     ->first();
@@ -744,13 +816,19 @@ class KasirPosController extends Controller
             abort(409, 'Transaksi terkunci. Tidak bisa mengubah keranjang.');
         }
 
-        DB::transaction(function () use ($trx, $id_detail) {
-            DetailTransaksi::whereKey($id_detail)
-                ->where('id_transaksi', $trx->id_transaksi)
-                ->delete();
+        try {
+            DB::transaction(function () use ($id_transaksi, $id_detail, $cartService) {
+                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $cartService->assertEditable($trx);
+                DetailTransaksi::whereKey($id_detail)
+                    ->where('id_transaksi', $trx->id_transaksi)
+                    ->delete();
 
-            $this->refreshTotals($trx->refresh());
-        });
+                $this->refreshTotals($trx->refresh());
+            });
+        } catch (RuntimeException $exception) {
+            return back()->withErrors(['items' => $exception->getMessage()]);
+        }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
     }

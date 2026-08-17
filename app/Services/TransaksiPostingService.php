@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\TransaksiPenjualan;
 use App\Models\Item;
+use App\Models\JurnalEntry;
 use App\Services\Kasir\PosCartService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -14,6 +15,16 @@ class TransaksiPostingService
     public function finalize(TransaksiPenjualan $trx): TransaksiPenjualan
     {
         return DB::transaction(function () use ($trx) {
+            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (JurnalEntry::where('ref_type', 'revenue')
+                ->where('ref_id', $trx->id_transaksi)
+                ->exists()) {
+                return $trx->refresh();
+            }
+
             $trx->load(['detailTransaksis.item']);
 
             if ($trx->detailTransaksis->isEmpty()) {
