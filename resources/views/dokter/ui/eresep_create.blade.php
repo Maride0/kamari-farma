@@ -107,7 +107,7 @@
                                 @foreach ($activeRmes as $rme)
                                     @php
                                         $claimedByOther = $rme->id_dokter && $rme->id_dokter !== $dokter->id_dokter;
-                                        $statusLabel = $rme->id_dokter ? 'CLAIMED' : 'DRAFT';
+                                        $statusLabel = $rme->status_rme === 'claimed' ? 'Sedang Diperiksa' : 'DRAFT';
                                     @endphp
                                     <tr class="hover:bg-slate-50 transition-colors">
                                         <td class="px-4 py-3 text-sm text-slate-700">{{ $rme->id_rme }}</td>
@@ -128,7 +128,7 @@
                                         </td>
                                         <td class="px-4 py-3 text-right">
                                             @if ($claimedByOther)
-                                                <span class="text-xs font-medium text-red-600">Diklaim dokter lain</span>
+                                                <span class="text-xs font-medium text-red-600">Sedang ditangani dokter lain</span>
                                             @else
                                                 <form method="POST" action="{{ route('dokter.ui.eresep.store-from-rme') }}">
                                                     @csrf

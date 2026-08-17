@@ -80,7 +80,7 @@
                             @if ($status === 'final')
                                 <span class="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">FINAL</span>
                             @elseif ($status === 'claimed')
-                                <span class="inline-flex items-center rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-800">CLAIMED</span>
+                                <span class="inline-flex items-center rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-800">Sedang Diperiksa</span>
                             @else
                                 <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">DRAFT</span>
                             @endif
@@ -97,7 +97,7 @@
                                     <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
                                         @csrf
                                         <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700">
-                                            Klaim
+                                            Periksa
                                         </button>
                                     </form>
                                     <form

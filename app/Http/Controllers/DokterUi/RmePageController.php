@@ -56,7 +56,9 @@ class RmePageController extends Controller
             return back()->withErrors(['claim' => $e->getMessage()]);
         }
 
-        return back()->with('success', 'RME berhasil diklaim.');
+        return redirect()
+            ->route('dokter.ui.rme.show', $rme)
+            ->with('success', 'Pemeriksaan pasien dimulai.');
     }
 
     public function update(RmeDraftRequest $request, Rme $rme, RmeService $service): RedirectResponse

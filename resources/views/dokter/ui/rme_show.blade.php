@@ -26,7 +26,7 @@
             @if ($status === 'final')
                 <x-ui.badge variant="success">FINAL</x-ui.badge>
             @elseif ($status === 'claimed')
-                <x-ui.badge variant="info">CLAIMED</x-ui.badge>
+                <x-ui.badge variant="info">Sedang Diperiksa</x-ui.badge>
             @else
                 <x-ui.badge variant="warning">DRAFT</x-ui.badge>
             @endif
@@ -523,7 +523,7 @@
                         @if ($status === 'final')
                             <span class="font-semibold text-emerald-600">FINAL</span>
                         @elseif ($status === 'claimed')
-                            <span class="font-semibold text-sky-600">CLAIMED</span>
+                            <span class="font-semibold text-sky-600">Sedang Diperiksa</span>
                         @else
                             <span class="font-semibold text-orange-600">DRAFT</span>
                         @endif
@@ -565,7 +565,7 @@
                     <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
                         @csrf
                         <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">
-                            Klaim RME
+                            Mulai Pemeriksaan
                         </button>
                     </form>
                     <form

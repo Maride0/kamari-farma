@@ -58,7 +58,7 @@ class RmeWorkflowTest extends TestCase
             ->get(route('dokter.ui.rme.show', $rme))
             ->assertOk()
             ->assertSee('DRAFT')
-            ->assertSee('Klaim RME');
+            ->assertSee('Mulai Pemeriksaan');
 
         $this->assertSame(Rme::STATUS_DRAFT, $rme->refresh()->status_rme);
     }
@@ -85,7 +85,7 @@ class RmeWorkflowTest extends TestCase
             ->assertOk()
             ->assertSee('FINAL')
             ->assertDontSee('Simpan Rekam Medis')
-            ->assertDontSee('Klaim RME');
+            ->assertDontSee('Mulai Pemeriksaan');
     }
 
     public function test_assigned_doctor_can_claim_a_draft_via_post(): void
@@ -95,7 +95,9 @@ class RmeWorkflowTest extends TestCase
 
         $this->actingAs($doctor->user)
             ->post(route('dokter.ui.rme.claim', $rme))
-            ->assertSessionHasNoErrors();
+            ->assertRedirect(route('dokter.ui.rme.show', $rme))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Pemeriksaan pasien dimulai.');
 
         $rme->refresh();
         $this->assertSame(Rme::STATUS_CLAIMED, $rme->status_rme);
@@ -109,7 +111,9 @@ class RmeWorkflowTest extends TestCase
 
         $this->actingAs($doctor->user)
             ->post(route('dokter.ui.rme.claim', $rme))
-            ->assertSessionHasNoErrors();
+            ->assertRedirect(route('dokter.ui.rme.show', $rme))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Pemeriksaan pasien dimulai.');
 
         $this->assertDatabaseHas('rmes', [
             'id_rme' => $rme->id_rme,
@@ -285,7 +289,7 @@ class RmeWorkflowTest extends TestCase
             ->get(route('dokter.ui.antrian.index'))
             ->assertOk()
             ->assertSee('DRAFT')
-            ->assertSee('CLAIMED')
+            ->assertSee('Sedang Diperiksa')
             ->assertDontSee('RME-FINAL');
     }
 

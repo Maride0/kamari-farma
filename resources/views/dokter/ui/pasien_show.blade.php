@@ -71,7 +71,7 @@
                             </span>
                         @elseif ($rme->status_rme === 'claimed')
                             <span class="inline-flex items-center rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-800">
-                                CLAIMED
+                                Sedang Diperiksa
                             </span>
                         @else
                             <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">

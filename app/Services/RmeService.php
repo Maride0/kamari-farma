@@ -102,7 +102,7 @@ class RmeService
             }
 
             if ($rme->status_rme !== Rme::STATUS_DRAFT) {
-                throw new RuntimeException('RME tidak berstatus draft, tidak bisa diklaim.');
+                throw new RuntimeException('Pemeriksaan RME ini tidak dapat dimulai.');
             }
 
             if (! $rme->id_dokter) {
@@ -110,7 +110,7 @@ class RmeService
             }
 
             if ($rme->id_dokter !== $dokter->id_dokter) {
-                throw new RuntimeException('RME sudah diklaim dokter lain.');
+                throw new RuntimeException('RME sedang ditangani dokter lain.');
             }
 
             $rme->status_rme = Rme::STATUS_CLAIMED;
@@ -123,7 +123,7 @@ class RmeService
     private function ensureEditable(Rme $rme, Dokter $dokter): void
     {
         if ($rme->status_rme !== Rme::STATUS_CLAIMED) {
-            throw new RuntimeException('RME harus berstatus claimed sebelum dapat diubah atau difinalisasi.');
+            throw new RuntimeException('Pemeriksaan RME harus sudah dimulai sebelum dapat diubah atau difinalisasi.');
         }
 
         if ($rme->id_dokter !== $dokter->id_dokter) {

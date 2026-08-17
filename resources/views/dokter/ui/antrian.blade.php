@@ -112,7 +112,7 @@
                                 </span>
                             @elseif ($isClaimed)
                                 <span class="inline-flex items-center rounded-full bg-blue-100 px-3 py-1.5 text-xs font-semibold text-blue-800">
-                                    CLAIMED
+                                    Sedang Diperiksa
                                 </span>
                             @else
                                 <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
@@ -130,7 +130,7 @@
                                 <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
                                     @csrf
                                     <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-lg ring-2 ring-blue-600/20 transition-all hover:bg-blue-700">
-                                        Klaim
+                                        Periksa
                                     </button>
                                 </form>
                             @else
