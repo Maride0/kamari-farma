@@ -4,6 +4,8 @@ namespace App\Services\Kasir;
 
 use App\Models\Coa;
 use App\Models\Item;
+use App\Models\ItemUnit;
+use App\Models\Satuan;
 use Illuminate\Database\QueryException;
 use Illuminate\Validation\ValidationException;
 
@@ -137,5 +139,213 @@ class ItemService
         }
 
         return $kodeAkun;
+    }
+
+    public function syncLegacySatuan(Item $item): void
+    {
+        $defaultUnit = $item->itemUnits()
+            ->where('is_default', true)
+            ->with('satuan')
+            ->first();
+
+        $unitCode = $defaultUnit?->satuan?->kode ?? $item->satuan ?? 'unit';
+        $unitCode = strtolower((string) $unitCode);
+
+        if ($unitCode !== ($item->satuan ?? '')) {
+            $item->satuan = $unitCode;
+            $item->saveQuietly();
+        }
+    }
+
+    public function syncItemUnitsFromEquivalence(Item $item, string $utama, array $rows): void
+    {
+        $utama = strtolower($utama);
+        $rows = collect($rows)
+            ->filter(fn ($row) => ! empty($row['satuan']) && ! empty($row['jumlah']))
+            ->map(function ($row) {
+                return [
+                    'satuan' => strtolower((string) $row['satuan']),
+                    'jumlah' => (int) $row['jumlah'],
+                ];
+            })
+            ->filter(fn ($row) => $row['jumlah'] >= 1)
+            ->values();
+
+        $preferredBase = ['tablet', 'kaplet', 'kapsul', 'ml', 'unit'];
+        $baseUnit = $utama;
+
+        if ($rows->isNotEmpty()) {
+            $baseUnit = $rows->first(function ($row) use ($preferredBase) {
+                return in_array($row['satuan'], $preferredBase, true);
+            })['satuan'] ?? $rows->first()['satuan'];
+        }
+
+        $baseSatuan = Satuan::where('kode', $baseUnit)->first();
+        $utamaSatuan = Satuan::where('kode', $utama)->first();
+        if (! $baseSatuan || ! $utamaSatuan) {
+            return;
+        }
+
+        $keepIds = [];
+        $baseRow = ItemUnit::updateOrCreate(
+            [
+                'id_item' => $item->id_item,
+                'satuan_id' => $baseSatuan->id,
+            ],
+            [
+                'factor_to_base' => 1,
+                'is_default' => false,
+            ]
+        );
+        $keepIds[] = $baseRow->id;
+
+        $factorUtama = 1;
+        if ($utama !== $baseUnit) {
+            $baseRowData = $rows->firstWhere('satuan', $baseUnit);
+            $factorUtama = (int) ($baseRowData['jumlah'] ?? 1);
+        }
+
+        $utamaRow = ItemUnit::updateOrCreate(
+            [
+                'id_item' => $item->id_item,
+                'satuan_id' => $utamaSatuan->id,
+            ],
+            [
+                'factor_to_base' => $factorUtama,
+                'is_default' => true,
+            ]
+        );
+        $keepIds[] = $utamaRow->id;
+
+        foreach ($rows as $row) {
+            $satuanCode = $row['satuan'];
+            $jumlah = (int) $row['jumlah'];
+            if ($satuanCode === $utama || $satuanCode === $baseUnit) {
+                continue;
+            }
+            if ($jumlah <= 0 || $factorUtama % $jumlah !== 0) {
+                throw ValidationException::withMessages([
+                    'satuan_lainnya' => 'Konversi satuan tidak konsisten. Periksa kembali jumlah satuan kecil.',
+                ]);
+            }
+
+            $factor = (int) ($factorUtama / $jumlah);
+            $satuan = Satuan::where('kode', $satuanCode)->first();
+            if (! $satuan) {
+                continue;
+            }
+
+            $rowUnit = ItemUnit::updateOrCreate(
+                [
+                    'id_item' => $item->id_item,
+                    'satuan_id' => $satuan->id,
+                ],
+                [
+                    'factor_to_base' => $factor,
+                    'is_default' => false,
+                ]
+            );
+            $keepIds[] = $rowUnit->id;
+        }
+
+        ItemUnit::where('id_item', $item->id_item)
+            ->whereNotIn('id', $keepIds)
+            ->delete();
+
+        ItemUnit::where('id_item', $item->id_item)
+            ->where('id', '!=', $utamaRow->id)
+            ->update(['is_default' => false]);
+
+        $this->syncLegacySatuan($item->refresh());
+    }
+
+    private function ensureItemUnits(Item $item): void
+    {
+        if ($item->itemUnits()->exists()) {
+            return;
+        }
+
+        $baseCode = $this->resolveBaseUnit($item);
+        $baseSatuan = Satuan::where('kode', $baseCode)->first();
+        if (! $baseSatuan) {
+            return;
+        }
+
+        ItemUnit::updateOrCreate(
+            [
+                'id_item' => $item->id_item,
+                'satuan_id' => $baseSatuan->id,
+            ],
+            [
+                'factor_to_base' => 1,
+                'is_default' => true,
+            ]
+        );
+
+        ItemUnit::where('id_item', $item->id_item)
+            ->where('satuan_id', '!=', $baseSatuan->id)
+            ->update(['is_default' => false]);
+
+        $stripFactor = $this->resolveStripFactor($item);
+        if ($stripFactor > 1 && $baseCode !== 'strip') {
+            $stripSatuan = Satuan::where('kode', 'strip')->first();
+            if ($stripSatuan) {
+                ItemUnit::updateOrCreate(
+                    [
+                        'id_item' => $item->id_item,
+                        'satuan_id' => $stripSatuan->id,
+                    ],
+                    [
+                        'factor_to_base' => $stripFactor,
+                        'is_default' => false,
+                    ]
+                );
+            }
+        }
+    }
+
+    private function resolveBaseUnit(Item $item): string
+    {
+        if ($item->tipe_item === 'jasa') {
+            return 'unit';
+        }
+
+        $unit = $this->normalizeUnit($item->satuan);
+        $solidUnits = ['tablet', 'kaplet', 'kapsul'];
+        $allowedBase = array_merge($solidUnits, ['botol', 'tube', 'ml', 'unit']);
+
+        if (in_array($unit, $allowedBase, true)) {
+            return $unit;
+        }
+
+        $name = strtoupper((string) $item->nama_item);
+        foreach (['TABLET' => 'tablet', 'KAPLET' => 'kaplet', 'KAPSUL' => 'kapsul'] as $needle => $base) {
+            if (str_contains($name, $needle)) {
+                return $base;
+            }
+        }
+
+        return 'unit';
+    }
+
+    private function resolveStripFactor(Item $item): int
+    {
+        $name = strtoupper((string) $item->nama_item);
+
+        if (preg_match('/(STRIP|BLISTER|ISI)\\s*(\\d+)/', $name, $matches)) {
+            $size = (int) $matches[2];
+            return $size > 1 ? $size : 1;
+        }
+
+        if (str_contains($name, 'STRIP') || str_contains($name, 'BLISTER')) {
+            return 10;
+        }
+
+        return 1;
+    }
+
+    private function normalizeUnit(?string $unit): string
+    {
+        return strtolower(trim((string) $unit));
     }
 }

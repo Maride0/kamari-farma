@@ -4,14 +4,15 @@ namespace App\Services;
 
 use App\Models\Dokter;
 use App\Models\Rme;
+use App\Models\RmeLayanan;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 class RmeService
 {
-    public function updateDraft(Rme $rme, Dokter $dokter, array $payload): Rme
+    public function updateDraft(Rme $rme, Dokter $dokter, array $payload, ?array $layananRows = null): Rme
     {
-        return DB::transaction(function () use ($rme, $dokter, $payload) {
+        return DB::transaction(function () use ($rme, $dokter, $payload, $layananRows) {
             $rme = Rme::whereKey($rme->getKey())->lockForUpdate()->firstOrFail();
 
             $this->ensureEditable($rme, $dokter);
@@ -39,6 +40,10 @@ class RmeService
                 'spo2',
                 'berat_badan',
                 'tinggi_badan',
+                'lingkar_kepala',
+                'lingkar_perut',
+                'lokasi_nyeri',
+                'skala_nyeri',
             ];
 
             foreach ($vitalFields as $field) {
@@ -55,6 +60,10 @@ class RmeService
             $rme->fill($updates);
             $rme->save();
 
+            if ($layananRows !== null) {
+                $this->syncLayanan($rme, $layananRows);
+            }
+
             return $rme->refresh();
         });
     }
@@ -66,8 +75,9 @@ class RmeService
 
             $this->ensureEditable($rme, $dokter);
 
-            if (! $rme->keluhan || ! $rme->diagnosis) {
-                throw new RuntimeException('Keluhan dan diagnosis wajib diisi sebelum final.');
+            $hasDiagnosis = (string) ($rme->diagnosis ?? '') !== '' || (string) ($rme->diagnosis_text ?? '') !== '';
+            if (! $rme->keluhan || ! $hasDiagnosis) {
+                throw new RuntimeException('Keluhan dan diagnosis wajib diisi sebelum finalisasi. Diagnosis dapat berasal dari ICD-10 atau diagnosis tambahan.');
             }
 
             $draftEresep = $rme->eResep()->first();
@@ -113,5 +123,45 @@ class RmeService
         if ($rme->id_dokter && $rme->id_dokter !== $dokter->id_dokter) {
             throw new RuntimeException('RME bukan milik dokter ini.');
         }
+    }
+
+    private function syncLayanan(Rme $rme, array $rows): void
+    {
+        $existing = $rme->layanan()->get()->keyBy('id');
+        $keptIds = [];
+
+        foreach ($rows as $row) {
+            $payload = [
+                'jenis_layanan' => $row['jenis'],
+                'nama_layanan' => $row['nama'],
+                'qty' => (int) $row['qty'],
+                'tarif' => (int) $row['tarif'],
+                'catatan' => $row['catatan'] ?? null,
+            ];
+
+            if (! empty($row['id'])) {
+                $record = $existing->get((int) $row['id']);
+                if (! $record) {
+                    throw new RuntimeException('Layanan tidak ditemukan.');
+                }
+                if ($record->id_rme !== $rme->id_rme) {
+                    throw new RuntimeException('Layanan tidak sesuai RME.');
+                }
+                $record->fill($payload);
+                $record->save();
+                $keptIds[] = $record->id;
+                continue;
+            }
+
+            $record = new RmeLayanan($payload + ['id_rme' => $rme->id_rme]);
+            $record->save();
+            $keptIds[] = $record->id;
+        }
+
+        $deleteQuery = $rme->layanan();
+        if ($keptIds !== []) {
+            $deleteQuery->whereNotIn('id', $keptIds);
+        }
+        $deleteQuery->delete();
     }
 }

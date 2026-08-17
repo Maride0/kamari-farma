@@ -14,7 +14,7 @@ class DashboardPageController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            abort(403, 'Dokter tidak ditemukan.');
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
         $today = now()->toDateString();
@@ -22,6 +22,7 @@ class DashboardPageController extends Controller
         $queueQuery = Rme::with('pasien')
             ->where('status_rme', 'draft')
             ->whereDate('tgl_kunjungan', $today)
+            ->where('id_dokter', $dokter->id_dokter)
             ->orderBy('created_at');
 
         $todayQueueCount = (clone $queueQuery)->count();
@@ -34,10 +35,14 @@ class DashboardPageController extends Controller
 
         $completedCount = Rme::where('status_rme', 'final')
             ->whereDate('tgl_kunjungan', $today)
+            ->where('id_dokter', $dokter->id_dokter)
             ->count();
 
         $finalEResepCount = EResep::where('status_eresep', 'final')
             ->whereDate('tgl_eresep', $today)
+            ->whereHas('rme', function ($query) use ($dokter) {
+                $query->where('id_dokter', $dokter->id_dokter);
+            })
             ->count();
 
         return view('dokter.ui.dashboard', [
@@ -58,6 +63,6 @@ class DashboardPageController extends Controller
             return null;
         }
 
-        return Dokter::where('user_id', $user->id)->first();
+        return $user->dokter;
     }
 }

@@ -1,10 +1,9 @@
 @php
     $periodFrom = $filters['from'] ?? null;
     $periodTo = $filters['to'] ?? null;
+
     $formatPeriod = function ($value) {
-        if (!$value) {
-            return '-';
-        }
+        if (!$value) return '-';
         try {
             return \Carbon\Carbon::parse($value)->format('d/m/Y');
         } catch (\Throwable $e) {
@@ -13,9 +12,7 @@
     };
 
     $formatAmount = function ($value) {
-        if ($value === null || $value === '' || (float) $value == 0.0) {
-            return '-';
-        }
+        if ($value === null || $value === '' || (float) $value == 0.0) return '-';
         $number = (float) $value;
         $hasDecimals = abs($number - floor($number)) > 0.00001;
         return number_format($number, $hasDecimals ? 2 : 0, ',', '.');
@@ -34,17 +31,31 @@
         return data_get($row, $key, $default);
     };
 
+    $cleanAkunLabel = function ($kode, $nama) {
+        $kode = trim((string) $kode);
+        $nama = trim((string) $nama);
+        if ($kode === '' && $nama === '') return '';
+        if ($kode === '') return $nama;
+        if ($nama === '') return $kode;
+
+        // TANPA " - " (jadi: "111 Kas / Bank")
+        return $kode . ' ' . $nama;
+    };
+
     $entriesByGroup = $entriesByGroup instanceof \Illuminate\Support\Collection
         ? $entriesByGroup->toArray()
         : ($entriesByGroup ?? []);
+
     $groupDisplays = $groupDisplays instanceof \Illuminate\Support\Collection
         ? $groupDisplays->toArray()
         : ($groupDisplays ?? []);
+
     $groupTotals = $groupTotals instanceof \Illuminate\Support\Collection
         ? $groupTotals->toArray()
         : ($groupTotals ?? []);
 
     $groupKeys = array_keys($entriesByGroup);
+
     $groupOrder = collect($groupKeys)
         ->map(function ($key) use ($groupDisplays) {
             $display = $groupDisplays[$key] ?? [];
@@ -71,87 +82,113 @@
     <meta charset="utf-8">
     <title>Laporan Jurnal Umum</title>
     <style>
-        @page {
-            margin: 40mm 12mm 18mm 12mm;
-        }
+        @page { margin: 55mm 12mm 18mm 12mm; }
+
         body {
             font-family: DejaVu Sans, sans-serif;
             font-size: 10pt;
             color: #000;
             line-height: 1.4;
+            padding-top: 2mm;
         }
+
         .report-header {
             position: fixed;
-            top: -30mm;
+            top: -45mm;
             left: 0;
             right: 0;
             text-align: center;
         }
+
         .report-title {
             font-size: 15pt;
             font-weight: bold;
             margin: 0;
         }
+
         .report-subtitle {
             font-size: 10.5pt;
             margin: 0;
         }
+
         .header-separator {
-            border-bottom: 1px solid #000;
+            border-bottom: 1.5px solid #000;
             margin-top: 6px;
         }
+
         table {
             width: 100%;
             border-collapse: collapse;
-            border: 1px solid #000;
+            table-layout: fixed;
         }
-        thead th {
-            background: #e6e6e6;
-            font-weight: bold;
-            border: 1px solid #000;
-            padding: 6px;
-            font-size: 10pt;
-        }
-        tbody td {
+
+        thead { display: table-header-group; }
+        tfoot { display: table-footer-group; }
+
+        th, td {
             border: 1px solid #000;
             padding: 6px;
             vertical-align: top;
+
+            white-space: normal;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
-        .col-date {
-            width: 12%;
-        }
-        .col-akun {
-            width: 44%;
-        }
-        .col-ref {
-            width: 16%;
-        }
-        .col-debit,
-        .col-kredit {
-            width: 14%;
-            text-align: right;
-        }
-        .akun-line {
+
+        thead th {
+            background: #e6e6e6;
             font-weight: bold;
+            font-size: 10pt;
+            border-bottom: 2px solid #000;
         }
+
+        tr { page-break-inside: avoid; }
+
+        tr.group-bottom td {
+            border-bottom: 1.5px solid #000;
+        }
+
+        .col-date   { width: 13%; }
+        .col-akun   { width: 43%; }
+        .col-ref    { width: 16%; }
+        .col-debit,
+        .col-kredit { width: 14%; text-align: right; }
+
+        /* kolom tanggal jangan di-wrap */
+        th.col-date,
+        td.col-date {
+            white-space: nowrap !important;
+            overflow-wrap: normal !important;
+            word-break: normal !important;
+            padding-left: 4px;
+            padding-right: 4px;
+            font-size: 9.5pt;
+        }
+
+        .akun-line { font-weight: bold; }
+
         .keterangan-line {
             font-size: 9pt;
             color: #444;
             margin-top: 2px;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
-        .credit-indent {
-            padding-left: 20px;
+
+        .credit-indent { padding-left: 20px; }
+
+        .jumlah-row td {
+            font-weight: bold;
+            border-top: 2px solid #000;
+            border-bottom: 2px solid #000;
         }
+
         .page-footer {
             position: fixed;
             bottom: -6mm;
             left: 0;
             right: 0;
             font-size: 9pt;
-        }
-        .jumlah-row td {
-            border: 1px solid #000;
-            font-weight: bold;
         }
     </style>
 </head>
@@ -180,25 +217,35 @@
                     $groupKey = $group['key'];
                     $display = $groupDisplays[$groupKey] ?? [];
                     $entries = collect($entriesByGroup[$groupKey] ?? [])->values();
-                    $rowIndex = 0;
                 @endphp
 
                 @foreach ($entries as $entry)
                     @php
                         $kreditValue = (float) $get($entry, 'kredit', 0);
-                        $debitValue = (float) $get($entry, 'debit', 0);
-                        $isCredit = $kreditValue > 0;
-                        $tanggalCell = $rowIndex === 0 ? ($display['tanggal_fmt'] ?? $get($entry, 'tanggal_fmt', '')) : '';
-                        $refCell = $rowIndex === 0 ? ($display['display_ref'] ?? '') : '';
-                        $totalDebit += $debitValue;
+                        $debitValue  = (float) $get($entry, 'debit', 0);
+                        $isCredit    = $kreditValue > 0;
+
+                        $tanggalCell = $loop->first
+                            ? ($display['tanggal_fmt'] ?? $get($entry, 'tanggal_fmt', ''))
+                            : '';
+
+                        $refCell = $loop->first
+                            ? ($display['display_ref'] ?? '')
+                            : '';
+
+                        $totalDebit  += $debitValue;
                         $totalKredit += $kreditValue;
-                        $rowIndex++;
                     @endphp
-                    <tr>
+
+                    <tr class="{{ $loop->last ? 'group-bottom' : '' }}">
                         <td class="col-date">{{ $tanggalCell }}</td>
                         <td class="col-akun {{ $isCredit ? 'credit-indent' : '' }}">
-                            <div class="akun-line">{{ $get($entry, 'kode_akun', '') }} - {{ $get($entry, 'nama_akun', '') }}</div>
-                            <div class="keterangan-line">{{ $translateKeterangan($get($entry, 'keterangan', '')) }}</div>
+                            <div class="akun-line">
+                                {{ $cleanAkunLabel($get($entry, 'kode_akun', ''), $get($entry, 'nama_akun', '')) }}
+                            </div>
+                            <div class="keterangan-line">
+                                {{ $translateKeterangan($get($entry, 'keterangan', '')) }}
+                            </div>
                         </td>
                         <td class="col-ref">{{ $refCell }}</td>
                         <td class="col-debit">{{ $formatAmount($debitValue) }}</td>
@@ -206,9 +253,10 @@
                     </tr>
                 @endforeach
             @endforeach
+
+            {{-- JUMLAH: merge kolom Tanggal + Kode Akun --}}
             <tr class="jumlah-row">
-                <td></td>
-                <td>Jumlah</td>
+                <td colspan="2">Jumlah</td>
                 <td></td>
                 <td class="col-debit">{{ $formatAmount($totalDebit) }}</td>
                 <td class="col-kredit">{{ $formatAmount($totalKredit) }}</td>

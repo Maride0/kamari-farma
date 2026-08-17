@@ -4,13 +4,21 @@ namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
 use App\Services\PaymentService;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
+use RuntimeException;
 
 class TransaksiQrisController extends Controller
 {
     public function payQris(string $id_transaksi, PaymentService $service): JsonResponse
     {
-        $pembayaran = $service->payQris($id_transaksi);
+        try {
+            $pembayaran = $service->payQris($id_transaksi);
+        } catch (ModelNotFoundException | RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
 
         return response()->json([
             'success' => true,

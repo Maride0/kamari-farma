@@ -17,7 +17,7 @@ class EResepPageController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            abort(403, 'Dokter tidak ditemukan.');
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
         $eresep->load('rme.pasien', 'items.item');
@@ -36,7 +36,7 @@ class EResepPageController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            abort(403, 'Dokter tidak ditemukan.');
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
         $payload = $request->validated();
@@ -59,7 +59,7 @@ class EResepPageController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            abort(403, 'Dokter tidak ditemukan.');
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
         $payload = $request->validated();
@@ -79,6 +79,38 @@ class EResepPageController extends Controller
         return back()->with('success', 'e-Resep difinalkan.');
     }
 
+    public function cancel(string $id_eresep): RedirectResponse
+    {
+        $dokter = $this->currentDokter();
+        if (! $dokter) {
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
+        }
+
+        $eresep = EResep::with('rme')->whereKey($id_eresep)->first();
+        if (! $eresep) {
+            return redirect()
+                ->route('dokter.ui.eresep.index')
+                ->with('error', 'e-Resep sudah dibatalkan atau tidak ditemukan.');
+        }
+
+        if ($eresep->rme?->id_dokter && $eresep->rme->id_dokter !== $dokter->id_dokter) {
+            abort(403, 'e-Resep bukan milik dokter ini.');
+        }
+
+        if (($eresep->status_eresep ?? 'draft') === 'final') {
+            return back()->withErrors(['eresep' => 'e-Resep sudah final, tidak bisa dibatalkan.']);
+        }
+
+        $rmeId = $eresep->id_rme;
+        $eresep->delete();
+
+        $redirect = $rmeId
+            ? redirect()->route('dokter.ui.rme.show', $rmeId)
+            : redirect()->route('dokter.ui.eresep.index');
+
+        return $redirect->with('success', 'e-Resep berhasil dibatalkan.');
+    }
+
     private function currentDokter(): ?Dokter
     {
         $user = auth()->user();
@@ -86,6 +118,6 @@ class EResepPageController extends Controller
             return null;
         }
 
-        return Dokter::where('user_id', $user->id)->first();
+        return $user->dokter;
     }
 }

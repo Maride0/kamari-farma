@@ -22,7 +22,7 @@
             <div class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
                 <form method="POST" action="{{ route('kasir.coa.store') }}" class="space-y-6">
                     @csrf
-                    @include('kasir.coa.form', ['tipeOptions' => $tipeOptions, 'hasIsActive' => $hasIsActive, 'openingBalance' => $openingBalance])
+                    @include('kasir.coa.form', ['tipeOptions' => $tipeOptions, 'hasIsActive' => $hasIsActive])
                     <div class="flex items-center justify-end gap-2">
                         <button
                             type="submit"

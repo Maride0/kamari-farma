@@ -207,11 +207,20 @@ class PaymentService
         $ppn = $totals['ppn'];
 
         $items = $trx->detailTransaksis->map(function ($detail) {
+            $name = $detail->nama_item_snapshot ?? $detail->id_item ?? 'Item';
+            $name = preg_replace('/\s+/', ' ', trim((string) $name)) ?: 'Item';
+            if (str_starts_with($name, 'Layanan')) {
+                $name = 'Layanan Medis';
+            }
+            if (mb_strlen($name) > 50) {
+                $name = mb_substr($name, 0, 50);
+            }
+
             return [
                 'id' => $detail->id_item ?? $detail->id_detail,
                 'price' => (int) $detail->harga_satuan,
                 'quantity' => (int) $detail->qty,
-                'name' => $detail->nama_item_snapshot ?? $detail->id_item ?? 'Item',
+                'name' => $name,
             ];
         })->values()->all();
 
@@ -241,7 +250,17 @@ class PaymentService
                 'quantity' => 1,
                 'name' => 'Penyesuaian',
             ];
+            $itemsTotal = collect($items)->sum(fn ($item) => (int) $item['price'] * (int) $item['quantity']);
         }
+
+        Log::info('midtrans.snap_payload_totals', [
+            'id_transaksi' => $trx->id_transaksi,
+            'order_id' => $orderId,
+            'gross_amount' => $grossAmount,
+            'items_total' => $itemsTotal,
+            'diskon' => $discountAmount,
+            'ppn' => $ppn,
+        ]);
 
         $customerDetails = [
             'first_name' => $pasien?->no_rm ?? $pasien?->id_pasien ?? 'Customer',

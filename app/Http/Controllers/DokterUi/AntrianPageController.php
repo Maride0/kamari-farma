@@ -14,13 +14,14 @@ class AntrianPageController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            abort(403, 'Dokter tidak ditemukan.');
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
         $pendingStatuses = ['draft', 'claimed'];
 
         $query = Rme::with('pasien')
-            ->whereIn('status_rme', $pendingStatuses);
+            ->whereIn('status_rme', $pendingStatuses)
+            ->where('id_dokter', $dokter->id_dokter);
 
         $dateFrom = $request->query('date_from');
         $dateTo = $request->query('date_to');
@@ -40,7 +41,8 @@ class AntrianPageController extends Controller
 
         $today = now()->toDateString();
         $overdueQuery = Rme::whereIn('status_rme', $pendingStatuses)
-            ->whereDate('tgl_kunjungan', '<', $today);
+            ->whereDate('tgl_kunjungan', '<', $today)
+            ->where('id_dokter', $dokter->id_dokter);
 
         $overdueCount = (clone $overdueQuery)->count();
         $oldestOverdueDate = (clone $overdueQuery)->min('tgl_kunjungan');
@@ -61,6 +63,6 @@ class AntrianPageController extends Controller
             return null;
         }
 
-        return Dokter::where('user_id', $user->id)->first();
+        return $user->dokter;
     }
 }

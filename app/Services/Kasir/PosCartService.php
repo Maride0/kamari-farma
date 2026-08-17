@@ -15,6 +15,8 @@ use Illuminate\Support\Str;
 
 class PosCartService
 {
+    private const STRIP_FALLBACK_SIZE = 10;
+
     public function isLocked(TransaksiPenjualan $trx): bool
     {
         if ($trx->status_pembayaran !== 'unpaid') {
@@ -93,7 +95,22 @@ class PosCartService
                 }
 
                 $qty = max((int) ($eItem->qty ?? 1), 1);
-                $harga = (int) $item->harga_default;
+                $available = (int) ($item->stok ?? 0);
+                $unitInfo = $this->resolveUnitInfo($item, null);
+                if (! $this->isServiceItem($item)) {
+                    $currentDetails = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                        ->where('id_item', $item->id_item)
+                        ->get();
+                    $currentQty = $currentDetails->sum(function ($detail) use ($item) {
+                        $unitInfo = $this->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
+                        return $this->toBaseQty((int) $detail->qty, $unitInfo['factor_to_base']);
+                    });
+                    $baseQty = $this->toBaseQty($qty, $unitInfo['factor_to_base']);
+                    if ($currentQty + $baseQty > $available) {
+                        throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
+                    }
+                }
+                $harga = $unitInfo['unit_price'];
                 $namaSnapshot = $eItem->nama_item_snapshot ?: $item->nama_item;
 
                 DetailTransaksi::create([
@@ -101,7 +118,7 @@ class PosCartService
                     'id_item' => $item->id_item,
                     'eresep_item_id' => $eItem->id,
                     'nama_item_snapshot' => $namaSnapshot,
-                    'satuan_snapshot' => $item->satuan,
+                    'satuan_snapshot' => $unitInfo['unit'],
                     'qty' => $qty,
                     'harga_satuan' => $harga,
                     'subtotal' => $qty * $harga,
@@ -185,6 +202,21 @@ class PosCartService
             $item = Item::whereKey($idItem)->firstOrFail();
 
             $qty = max($qty, 1);
+            $available = (int) ($item->stok ?? 0);
+            if (! $this->isServiceItem($item)) {
+                $currentDetails = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                    ->where('id_item', $item->id_item)
+                    ->get();
+                $currentQty = $currentDetails->sum(function ($detail) use ($item) {
+                    $unitInfo = $this->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
+                    return $this->toBaseQty((int) $detail->qty, $unitInfo['factor_to_base']);
+                });
+                $unitInfo = $this->resolveUnitInfo($item, null);
+                $baseQty = $this->toBaseQty($qty, $unitInfo['factor_to_base']);
+                if ($currentQty + $baseQty > $available) {
+                    throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
+                }
+            }
             $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
                 ->where('id_item', $item->id_item)
                 ->where('source', 'eresep')
@@ -196,6 +228,8 @@ class PosCartService
                     $eItem->qty = (int) $eItem->qty + $qty;
                     $eItem->save();
                 }
+                $unitInfo = $this->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
+                $detail->harga_satuan = $unitInfo['unit_price'];
                 $detail->qty += $qty;
                 $detail->subtotal = $detail->qty * (int) $detail->harga_satuan;
                 $detail->save();
@@ -211,15 +245,16 @@ class PosCartService
                 'catatan_item' => 'kasir_pos',
             ]);
 
+            $unitInfo = $this->resolveUnitInfo($item, null);
             $detail = DetailTransaksi::create([
                 'id_transaksi' => $trx->id_transaksi,
                 'id_item' => $item->id_item,
                 'eresep_item_id' => $eItem->id,
                 'nama_item_snapshot' => $item->nama_item,
-                'satuan_snapshot' => $item->satuan,
+                'satuan_snapshot' => $unitInfo['unit'],
                 'qty' => $qty,
-                'harga_satuan' => (int) $item->harga_default,
-                'subtotal' => $qty * (int) $item->harga_default,
+                'harga_satuan' => $unitInfo['unit_price'],
+                'subtotal' => $qty * (int) $unitInfo['unit_price'],
                 'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
                 'source' => 'eresep',
             ]);
@@ -246,5 +281,147 @@ class PosCartService
     private function generateId(string $prefix): string
     {
         return $prefix.now()->format('YmdHis').Str::upper(Str::random(6));
+    }
+
+    public function resolveUnitInfo(Item $item, ?string $unit = null): array
+    {
+        if ($this->isServiceItem($item)) {
+            return [
+                'unit' => $this->normalizeUnit($unit ?: $item->satuan ?: 'item'),
+                'unit_price' => (int) $item->harga_default,
+                'factor_to_base' => 1,
+            ];
+        }
+        $item->loadMissing('itemUnits.satuan');
+        if ($item->relationLoaded('itemUnits') && $item->itemUnits->isNotEmpty()) {
+            $defaultUnit = $item->itemUnits->firstWhere('is_default', true) ?: $item->itemUnits->first();
+            $selectedUnit = null;
+            if ($unit) {
+                $normalized = $this->normalizeUnit($unit);
+                $selectedUnit = $item->itemUnits->first(function ($unitOption) use ($normalized) {
+                    return $this->normalizeUnit($unitOption->satuan?->kode ?? '') === $normalized;
+                });
+            }
+            $selectedUnit = $selectedUnit ?: $defaultUnit;
+            $unitCode = $this->normalizeUnit($selectedUnit?->satuan?->kode ?? $defaultUnit?->satuan?->kode ?? ($unit ?: 'unit'));
+            $factorSelected = max(1, (int) ($selectedUnit?->factor_to_base ?? 1));
+            $factorDefault = max(1, (int) ($defaultUnit?->factor_to_base ?? 1));
+            $unitPrice = (int) round(((int) $item->harga_default) * $factorSelected / $factorDefault);
+
+            return [
+                'unit' => $unitCode,
+                'unit_price' => $unitPrice,
+                'factor_to_base' => $factorSelected,
+            ];
+        }
+
+        $stripSize = $this->resolveStripSize($item);
+        $defaultUnit = $this->normalizeUnit($item->satuan ?: 'item');
+        $normalizedUnit = $this->normalizeUnit($unit ?: $defaultUnit);
+        if (! $unit && $stripSize > 1 && $this->unitFactor($defaultUnit, $stripSize) > 1) {
+            $normalizedUnit = $defaultUnit;
+        }
+        $basePrice = $this->deriveBasePrice((int) $item->harga_default, $defaultUnit, $stripSize);
+        $price = $this->computeDisplayPrice($basePrice, $normalizedUnit, $stripSize);
+
+        return [
+            'unit' => $normalizedUnit,
+            'unit_price' => $price,
+            'factor_to_base' => $this->unitFactor($normalizedUnit, $stripSize),
+        ];
+    }
+
+    public function convertQtyForUnitChange(int $qty, string $from, string $to, int $stripSize): int
+    {
+        $from = $this->normalizeUnit($from);
+        $to = $this->normalizeUnit($to);
+
+        if ($stripSize <= 1 || $from === $to) {
+            return $qty;
+        }
+
+        if ($from === 'strip' && $to === 'tablet') {
+            return $qty * $stripSize;
+        }
+        if ($from === 'tablet' && $to === 'strip') {
+            return max(1, (int) ceil($qty / $stripSize));
+        }
+
+        return $qty;
+    }
+
+    public function toBaseQty(int $qty, int $factorToBase): int
+    {
+        $factorToBase = max(1, $factorToBase);
+
+        return $qty * $factorToBase;
+    }
+
+    private function unitFactor(string $unit, int $stripSize): int
+    {
+        $unit = $this->normalizeUnit($unit);
+        if (in_array($unit, ['strip', 'blister'], true) && $stripSize > 1) {
+            return $stripSize;
+        }
+        if (in_array($unit, ['tablet', 'kaplet', 'kapsul'], true)) {
+            return 1;
+        }
+
+        return 1;
+    }
+
+    private function deriveBasePrice(int $hargaDefault, string $defaultUnit, int $stripSize): int
+    {
+        $factor = $this->unitFactor($defaultUnit, $stripSize);
+        if ($factor <= 1) {
+            return $hargaDefault;
+        }
+
+        return (int) round($hargaDefault / $factor);
+    }
+
+    private function computeDisplayPrice(int $basePrice, string $selectedUnit, int $stripSize): int
+    {
+        $factor = $this->unitFactor($selectedUnit, $stripSize);
+
+        return $basePrice * $factor;
+    }
+
+    public function computeLineSubtotal(int $unitPrice, int $qty): int
+    {
+        return $unitPrice * $qty;
+    }
+
+    private function normalizeUnit(string $unit): string
+    {
+        return strtolower(trim($unit));
+    }
+
+    private function resolveStripSize(Item $item): int
+    {
+        if ($this->isServiceItem($item)) {
+            return 1;
+        }
+        $name = strtoupper((string) $item->nama_item);
+        if (preg_match('/STRIP\\s*(\\d+)/', $name, $matches)) {
+            $size = (int) $matches[1];
+            return $size > 0 ? $size : self::STRIP_FALLBACK_SIZE;
+        }
+
+        if (str_contains($name, 'STRIP')) {
+            return self::STRIP_FALLBACK_SIZE;
+        }
+
+        return 1;
+    }
+
+    public function isStripConvertible(Item $item): bool
+    {
+        return $this->resolveStripSize($item) > 1;
+    }
+
+    public function isServiceItem(Item $item): bool
+    {
+        return $item->tipe_item === 'jasa' || str_starts_with((string) $item->id_item, 'JSA');
     }
 }

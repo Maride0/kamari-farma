@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Item;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class ItemSearchController extends Controller
 {
@@ -17,10 +18,15 @@ class ItemSearchController extends Controller
         }
 
         $items = Item::query()
+            ->where('tipe_item', 'obat')
+            ->when(
+                Schema::hasColumn('items', 'is_active'),
+                fn ($query) => $query->where('is_active', true)
+            )
             ->where('nama_item', 'like', '%'.$query.'%')
             ->orderBy('nama_item')
             ->limit(10)
-            ->get(['id_item', 'nama_item']);
+            ->get(['id_item', 'nama_item', 'satuan']);
 
         return response()->json($items);
     }

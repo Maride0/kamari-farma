@@ -24,23 +24,51 @@
                 ['label' => 'Pendaftaran', 'route' => 'kasir.pendaftaran.index', 'active' => 'kasir.pendaftaran.*', 'icon' => 'clipboard'],
                 ['label' => 'Pasien', 'route' => 'kasir.pasien.index', 'active' => 'kasir.pasien.*', 'icon' => 'user'],
                 ['label' => 'Items', 'route' => 'kasir.items.index', 'active' => 'kasir.items.*', 'icon' => 'box'],
+                ['label' => 'Satuan', 'route' => 'kasir.satuan.index', 'active' => 'kasir.satuan.*', 'icon' => 'box'],
                 ['label' => 'COA', 'route' => 'kasir.coa.index', 'active' => 'kasir.coa.*', 'icon' => 'book'],
-            ],
-            'Laporan' => [
-                ['label' => 'Jurnal Umum', 'route' => 'kasir.laporan.jurnal-umum', 'active' => 'kasir.laporan.jurnal-umum', 'icon' => 'ledger'],
-                ['label' => 'Buku Besar', 'route' => 'kasir.laporan.buku-besar', 'active' => 'kasir.laporan.buku-besar', 'icon' => 'ledger'],
-                ['label' => 'Penjualan', 'route' => 'kasir.laporan.penjualan', 'active' => 'kasir.laporan.penjualan', 'icon' => 'chart'],
-                ['label' => 'Jasa Dokter', 'route' => 'kasir.laporan.jasa-dokter', 'active' => 'kasir.laporan.jasa-dokter', 'icon' => 'chart'],
             ],
         ],
         'admin' => [
             'Utama' => [
                 ['label' => 'Dashboard', 'route' => 'admin.dashboard', 'active' => 'admin.dashboard', 'icon' => 'home'],
             ],
+            'Master Data' => [
+                [
+                    'label' => 'User',
+                    'icon' => 'user',
+                    'children' => [
+                        ['label' => 'User', 'route' => 'admin.users.index', 'active' => 'admin.users.*'],
+                        ['label' => 'Dokter', 'route' => 'admin.dokter.index', 'active' => 'admin.dokter.*'],
+                    ],
+                ],
+                [
+                    'label' => 'Items',
+                    'icon' => 'box',
+                    'children' => [
+                        ['label' => 'Items', 'route' => 'admin.items.index', 'active' => 'admin.items.*'],
+                        ['label' => 'Satuan', 'route' => 'admin.satuan.index', 'active' => 'admin.satuan.*'],
+                    ],
+                ],
+                ['label' => 'COA', 'route' => 'admin.coa.index', 'active' => 'admin.coa.*', 'icon' => 'book'],
+            ],
+            'Laporan' => [
+                ['label' => 'Jurnal Umum', 'route' => 'admin.laporan.jurnal-umum', 'active' => 'admin.laporan.jurnal-umum', 'icon' => 'ledger'],
+                ['label' => 'Buku Besar', 'route' => 'admin.laporan.buku-besar', 'active' => 'admin.laporan.buku-besar', 'icon' => 'ledger'],
+                ['label' => 'Laporan Penjualan', 'route' => 'admin.laporan.penjualan', 'active' => 'admin.laporan.penjualan', 'icon' => 'chart'],
+                ['label' => 'Laporan Honor Dokter', 'route' => 'admin.laporan.jasa-dokter', 'active' => 'admin.laporan.jasa-dokter', 'icon' => 'chart'],
+            ],
+            'System' => [
+                ['label' => 'Settings', 'route' => 'admin.settings.index', 'active' => 'admin.settings.*', 'icon' => 'gear'],
+            ],
         ],
     ];
 
     $sections = $nav[$role] ?? [];
+    $footerSections = [];
+    if ($role === 'admin' && isset($sections['System'])) {
+        $footerSections['System'] = $sections['System'];
+        unset($sections['System']);
+    }
 
     $icon = function (string $name) {
         return match ($name) {
@@ -56,6 +84,7 @@
             'book' => '<svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>',
             'ledger' => '<svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>',
             'chart' => '<svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19V5m6 14V9m6 10V12m6 7H4"/></svg>',
+            'gear' => '<svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
             default => '<svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>',
         };
     };
@@ -65,10 +94,16 @@
             ? 'flex items-center gap-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 ring-1 ring-blue-100'
             : 'flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900';
     };
+
+    $childItem = function (bool $active) {
+        return $active
+            ? 'flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700'
+            : 'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900';
+    };
 @endphp
 
 <aside
-    class="hidden h-screen border-r border-slate-200 bg-white lg:flex lg:w-64 lg:flex-col [.sidebar-collapsed_&]:lg:w-20"
+    class="sticky top-0 hidden h-screen border-r border-slate-200 bg-white lg:flex lg:w-64 lg:flex-col [.sidebar-collapsed_&]:lg:w-20"
 >
     <div class="flex h-full flex-col px-4 py-6">
         <div class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 justify-start [.sidebar-collapsed_&]:justify-center">
@@ -81,9 +116,68 @@
             </div>
         </div>
 
-        <div class="mt-6 space-y-6">
+        <div class="mt-6 flex-1 space-y-6 overflow-y-auto pr-1">
             @foreach ($sections as $section => $items)
                 <div>
+                    <p class="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400 [.sidebar-collapsed_&]:hidden">{{ $section }}</p>
+                    <nav class="mt-2 space-y-1">
+                        @foreach ($items as $item)
+                            @if (isset($item['children']))
+                                @php
+                                    $isChildActive = collect($item['children'])->contains(fn ($child) => request()->routeIs($child['active']));
+                                @endphp
+                                <div x-data="{ open: {{ $isChildActive ? 'true' : 'false' }} }">
+                                    <button
+                                        type="button"
+                                        class="{{ $navItem(false) }} w-full justify-start [.sidebar-collapsed_&]:justify-center [.sidebar-collapsed_&]:gap-0"
+                                        @click="open = !open"
+                                        title="{{ $item['label'] }}"
+                                    >
+                                        <span class="text-slate-500" aria-hidden="true">{!! $icon($item['icon']) !!}</span>
+                                        <span class="truncate [.sidebar-collapsed_&]:hidden">{{ $item['label'] }}</span>
+                                        <span class="ml-auto text-slate-400 [.sidebar-collapsed_&]:hidden" aria-hidden="true">
+                                            <svg class="h-4 w-4 transition-transform" viewBox="0 0 20 20" fill="currentColor" :class="{ 'rotate-180': open }">
+                                                <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                            </svg>
+                                        </span>
+                                    </button>
+                                    <div
+                                        class="mt-1 space-y-1 pl-7 [.sidebar-collapsed_&]:hidden"
+                                        x-show="open"
+                                        x-transition
+                                    >
+                                        @foreach ($item['children'] as $child)
+                                            <a
+                                                class="{{ $childItem(request()->routeIs($child['active'])) }}"
+                                                href="{{ route($child['route']) }}"
+                                                title="{{ $child['label'] }}"
+                                            >
+                                                <span class="h-1.5 w-1.5 rounded-full bg-slate-300" aria-hidden="true"></span>
+                                                <span class="truncate">{{ $child['label'] }}</span>
+                                            </a>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @else
+                                <a
+                                    class="{{ $navItem(request()->routeIs($item['active'])) }} justify-start [.sidebar-collapsed_&]:justify-center [.sidebar-collapsed_&]:gap-0"
+                                    href="{{ route($item['route']) }}"
+                                    title="{{ $item['label'] }}"
+                                >
+                                    <span class="text-slate-500" aria-hidden="true">{!! $icon($item['icon']) !!}</span>
+                                    <span class="truncate [.sidebar-collapsed_&]:hidden">{{ $item['label'] }}</span>
+                                </a>
+                            @endif
+                        @endforeach
+                    </nav>
+                </div>
+            @endforeach
+        </div>
+
+        <div class="mt-auto pt-6">
+            <div class="mb-4 border-t border-slate-200 pt-4"></div>
+            @foreach ($footerSections as $section => $items)
+                <div class="mb-4">
                     <p class="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400 [.sidebar-collapsed_&]:hidden">{{ $section }}</p>
                     <nav class="mt-2 space-y-1">
                         @foreach ($items as $item)
@@ -99,10 +193,6 @@
                     </nav>
                 </div>
             @endforeach
-        </div>
-
-        <div class="mt-auto pt-6">
-            <div class="mb-4 border-t border-slate-200 pt-4"></div>
             <form method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button
@@ -133,6 +223,54 @@
         <div class="px-4 py-4">
             @foreach ($sections as $section => $items)
                 <div class="mb-6">
+                    <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">{{ $section }}</p>
+                    <nav class="mt-2 space-y-1">
+                        @foreach ($items as $item)
+                            @if (isset($item['children']))
+                                @php
+                                    $isChildActive = collect($item['children'])->contains(fn ($child) => request()->routeIs($child['active']));
+                                @endphp
+                                <div x-data="{ open: {{ $isChildActive ? 'true' : 'false' }} }">
+                                    <button
+                                        type="button"
+                                        class="{{ $navItem($isChildActive) }} w-full justify-between"
+                                        @click="open = !open"
+                                    >
+                                        <span class="flex items-center gap-3">
+                                            <span class="text-slate-500" aria-hidden="true">{!! $icon($item['icon']) !!}</span>
+                                            <span class="truncate">{{ $item['label'] }}</span>
+                                        </span>
+                                        <svg class="h-4 w-4 text-slate-400 transition-transform" viewBox="0 0 20 20" fill="currentColor" :class="{ 'rotate-180': open }">
+                                            <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                        </svg>
+                                    </button>
+                                    <div class="mt-1 space-y-1 pl-7" x-show="open" x-transition>
+                                        @foreach ($item['children'] as $child)
+                                            <a
+                                                class="{{ $childItem(request()->routeIs($child['active'])) }}"
+                                                href="{{ route($child['route']) }}"
+                                            >
+                                                <span class="h-1.5 w-1.5 rounded-full bg-slate-300" aria-hidden="true"></span>
+                                                <span class="truncate">{{ $child['label'] }}</span>
+                                            </a>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @else
+                                <a
+                                    class="{{ $navItem(request()->routeIs($item['active'])) }}"
+                                    href="{{ route($item['route']) }}"
+                                >
+                                    <span class="text-slate-500" aria-hidden="true">{!! $icon($item['icon']) !!}</span>
+                                    <span class="truncate">{{ $item['label'] }}</span>
+                                </a>
+                            @endif
+                        @endforeach
+                    </nav>
+                </div>
+            @endforeach
+            @foreach ($footerSections as $section => $items)
+                <div class="mb-6 border-t border-slate-200 pt-4">
                     <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">{{ $section }}</p>
                     <nav class="mt-2 space-y-1">
                         @foreach ($items as $item)

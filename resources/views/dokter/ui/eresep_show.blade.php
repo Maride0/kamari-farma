@@ -96,6 +96,7 @@
                         <thead class="bg-slate-50">
                             <tr>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Obat</th>
+                                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Satuan</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Jumlah</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Dosis</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Aturan Pakai</th>
@@ -144,6 +145,11 @@
                                         @error("items.$index.id_item")
                                             <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
                                         @enderror
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        <span class="text-xs font-semibold uppercase text-slate-600" data-satuan-display>
+                                            {{ strtoupper($item->item?->satuan ?? '-') }}
+                                        </span>
                                     </td>
                                     <td class="px-6 py-4">
                                         <input
@@ -205,7 +211,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td class="px-6 py-8 text-center text-slate-500" colspan="6">
+                                    <td class="px-6 py-8 text-center text-slate-500" colspan="7">
                                         <div class="text-sm">Belum ada obat. Klik "Tambah Obat" untuk menambahkan.</div>
                                     </td>
                                 </tr>
@@ -215,16 +221,33 @@
                 </div>
             </x-ui.card>
 
-            <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-6">
+        </form>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6">
+            <form
+                method="POST"
+                action="{{ route('dokter.ui.eresep.cancel', $eresep->id_eresep) }}"
+                onsubmit="return confirm('Batalkan e-Resep ini? Semua data resep akan dihapus.')"
+            >
+                @csrf
                 <button
                     type="submit"
+                    class="inline-flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-5 py-2.5 text-sm font-semibold text-rose-700 shadow-sm transition-all hover:bg-rose-100 hover:shadow-md active:scale-[0.98]"
+                >
+                    Batalkan e-Resep
+                </button>
+            </form>
+            <div class="flex flex-wrap items-center gap-3">
+                <button
+                    type="submit"
+                    form="eresep-form"
                     class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-all hover:bg-slate-50 hover:shadow-md active:scale-[0.98]"
                 >
                     💾 Simpan Draft
                 </button>
                 <p class="text-xs text-slate-500">Perubahan akan tersimpan sebagai draft</p>
             </div>
-        </form>
+        </div>
 
         <div class="mt-6 border-t border-slate-200 pt-6">
             <form
@@ -259,8 +282,8 @@
                     <thead class="bg-slate-50">
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Obat</th>
-                            <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Jumlah</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Satuan</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Jumlah</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Dosis</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Aturan Pakai</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Catatan</th>
@@ -268,17 +291,17 @@
                     </thead>
                     <tbody class="divide-y divide-slate-100 bg-white">
                         @forelse ($items as $item)
-                            <tr class="hover:bg-slate-50 transition-colors">
-                                <td class="px-6 py-4">
-                                    <div class="font-semibold text-slate-900">{{ $item->nama_item_snapshot ?? $item->item?->nama_item ?? '-' }}</div>
-                                    <div class="mt-1 text-xs text-slate-500">ID: {{ $item->id_item }}</div>
-                                </td>
-                                <td class="px-6 py-4 text-slate-700">{{ $item->qty }}</td>
-                                <td class="px-6 py-4 text-slate-700">{{ $item->item?->satuan ?? '-' }}</td>
-                                <td class="px-6 py-4 text-slate-700">{{ $item->dosis ?? '-' }}</td>
-                                <td class="px-6 py-4 text-slate-700">{{ $item->aturan_pakai ?? '-' }}</td>
-                                <td class="px-6 py-4 text-slate-700">{{ $item->catatan_item ?? '-' }}</td>
-                            </tr>
+                                <tr class="hover:bg-slate-50 transition-colors">
+                                    <td class="px-6 py-4">
+                                        <div class="font-semibold text-slate-900">{{ $item->nama_item_snapshot ?? $item->item?->nama_item ?? '-' }}</div>
+                                        <div class="mt-1 text-xs text-slate-500">ID: {{ $item->id_item }}</div>
+                                    </td>
+                                    <td class="px-6 py-4 text-slate-700">{{ strtoupper($item->item?->satuan ?? '-') }}</td>
+                                    <td class="px-6 py-4 text-slate-700">{{ $item->qty }}</td>
+                                    <td class="px-6 py-4 text-slate-700">{{ $item->dosis ?? '-' }}</td>
+                                    <td class="px-6 py-4 text-slate-700">{{ $item->aturan_pakai ?? '-' }}</td>
+                                    <td class="px-6 py-4 text-slate-700">{{ $item->catatan_item ?? '-' }}</td>
+                                </tr>
                         @empty
                             <tr>
                                 <td class="px-6 py-8 text-center text-slate-500" colspan="6">
@@ -326,6 +349,9 @@
                             readonly
                         />
                     </div>
+                </td>
+                <td class="px-6 py-4">
+                    <span class="text-xs font-semibold uppercase text-slate-600" data-satuan-display>-</span>
                 </td>
                 <td class="px-6 py-4">
                     <input
@@ -429,6 +455,7 @@
                             button.textContent = item.nama_item;
                             button.dataset.id = item.id_item;
                             button.dataset.label = item.nama_item;
+                            button.dataset.satuan = item.satuan || '';
                             results.appendChild(button);
                         });
                     };
@@ -459,6 +486,10 @@
                         hidden.value = '';
                         if (idDisplay) {
                             idDisplay.value = '';
+                        }
+                        const satuanDisplay = row.querySelector('[data-satuan-display]');
+                        if (satuanDisplay) {
+                            satuanDisplay.textContent = '-';
                         }
                         if (error) {
                             error.textContent = '';
@@ -495,6 +526,11 @@
                         hidden.value = target.dataset.id || '';
                         if (idDisplay) {
                             idDisplay.value = target.dataset.id || '';
+                        }
+                        const satuanDisplay = row.querySelector('[data-satuan-display]');
+                        if (satuanDisplay) {
+                            const value = (target.dataset.satuan || '').toUpperCase();
+                            satuanDisplay.textContent = value || '-';
                         }
                         if (error) {
                             error.textContent = '';

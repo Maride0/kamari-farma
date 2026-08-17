@@ -18,6 +18,7 @@ class ItemUpdateRequest extends FormRequest
             'tipe_item' => ['required', 'in:obat,jasa,lainnya'],
             'satuan' => ['nullable', 'string', 'max:20'],
             'harga_default' => ['required', 'integer', 'min:0'],
+            'stok' => ['nullable', 'integer', 'min:0'],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

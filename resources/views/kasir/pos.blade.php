@@ -12,6 +12,8 @@
         $isPaid = $selected
             && ($statusLabel === 'paid'
                 || ($qrisStatus && in_array($qrisStatus, $settledStatuses ?? [], true)));
+        $isPaidScreen = $isPaidScreen ?? false;
+        $isPaid = $isPaid || $isPaidScreen;
     @endphp
 
     <div class="px-2 pb-6 sm:px-4 lg:px-6">
@@ -94,7 +96,7 @@
                             type="button"
                             data-open-payment
                             class="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-                            @if (! $selected || $paymentDisabled) disabled @endif
+                            @if (! $selected || $paymentDisabled || $isPaidScreen) disabled @endif
                         >
                             Bayar <span class="text-xs font-normal opacity-80">(Ctrl + Enter)</span>
                         </button>
@@ -116,12 +118,20 @@
                             <div class="mt-1 text-xs text-emerald-700">
                                 Transaksi {{ $paidDisplayRef }} sudah lunas.
                             </div>
-                            <a
-                                href="{{ $paidInvoiceUrl }}"
-                                class="mt-3 inline-flex items-center rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
-                            >
-                                Cetak Invoice
-                            </a>
+                            <div class="mt-3 flex flex-wrap gap-2">
+                                <a
+                                    href="{{ $paidInvoiceUrl }}"
+                                    class="inline-flex items-center rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                                >
+                                    Cetak Struk
+                                </a>
+                                <a
+                                    href="{{ route('kasir.pos.index') }}"
+                                    class="inline-flex items-center rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                                >
+                                    Kembali ke POS
+                                </a>
+                            </div>
                         </div>
                     @endif
 
@@ -141,7 +151,7 @@
                                 Belum ada barang di transaksi ini.
                             </div>
                         @else
-                            <div class="min-w-0 overflow-x-hidden">
+                            <div class="min-w-0">
                                 <table class="w-full table-auto divide-y divide-slate-200">
                                     <thead class="bg-slate-50">
                                         <tr>
@@ -158,19 +168,19 @@
                                             <tr class="hover:bg-slate-50">
                                                 <td class="px-4 py-2">
                                                     <div class="flex min-w-0 items-start gap-2 text-sm font-semibold text-slate-800">
-                                                        <span class="pos-line-clamp-2 min-w-0 flex-1 font-semibold leading-snug break-normal">
+                                                        <span class="min-w-0 flex-1 font-semibold leading-snug whitespace-normal break-words">
                                                             {{ $detail->nama_item_snapshot ?? $detail->item?->nama_item ?? '-' }}
                                                         </span>
                                                     </div>
                                                     <div class="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-slate-500">
-                                                        <span class="min-w-0 break-normal">ID: {{ $detail->id_item ?? '-' }}</span>
+                                                        <span class="min-w-0 whitespace-normal break-words">ID: {{ $detail->id_item ?? '-' }}</span>
                                                         @if ($detail->source === 'eresep')
                                                             <span class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
                                                                 E-Resep
                                                             </span>
                                                         @endif
                                                         @if (! empty($detail->keterangan))
-                                                            <span class="pos-line-clamp-2 min-w-0 break-normal text-xs text-slate-500">
+                                                            <span class="min-w-0 whitespace-normal break-words text-xs text-slate-500">
                                                                 {{ $detail->keterangan }}
                                                             </span>
                                                         @endif
@@ -181,15 +191,24 @@
                                                 </td>
                                                 <td class="px-4 py-2 text-center">
                                                     @php
-                                                        $unitSelected = strtolower($detail->satuan_snapshot ?? $detail->item?->satuan ?? 'item');
-                                                        $itemName = strtoupper($detail->item?->nama_item ?? '');
                                                         $isServiceItem = ($detail->item?->tipe_item ?? '') === 'jasa'
                                                             || str_starts_with((string) $detail->id_item, 'JSA');
-                                                        $hasStripUnit = ! $isServiceItem
-                                                            && (str_contains($itemName, 'STRIP')
-                                                                || in_array($unitSelected, ['strip', 'tablet'], true));
-                                                        $unitOptions = $hasStripUnit ? ['strip', 'tablet'] : [$unitSelected];
-                                                        $unitOptions = array_values(array_unique(array_filter($unitOptions)));
+                                                        $itemUnits = collect($detail->item?->itemUnits ?? []);
+                                                        $defaultUnit = $itemUnits->firstWhere('is_default', true) ?? $itemUnits->first();
+                                                        $unitSelected = strtolower(
+                                                            $detail->satuan_snapshot
+                                                            ?? $defaultUnit?->satuan?->kode
+                                                            ?? $detail->item?->satuan
+                                                            ?? 'unit'
+                                                        );
+                                                        $unitOptions = $itemUnits
+                                                            ->map(fn ($unit) => strtolower($unit->satuan?->kode ?? ''))
+                                                            ->filter()
+                                                            ->unique()
+                                                            ->values();
+                                                        if ($unitOptions->isEmpty()) {
+                                                            $unitOptions = collect([$unitSelected]);
+                                                        }
                                                     @endphp
                                                     <form
                                                         method="POST"
@@ -210,7 +229,7 @@
                                                     </form>
                                                 </td>
                                                 <td class="px-4 py-2 text-sm text-slate-700">
-                                                    @if (count($unitOptions) > 1)
+                                                    @if (! $isServiceItem && $unitOptions->count() > 1)
                                                         <form
                                                             method="POST"
                                                             action="{{ route('kasir.pos.items.unit', [$selected->id_transaksi, $detail->id_detail]) }}"
@@ -234,7 +253,7 @@
                                                         @if ($isServiceItem)
                                                             <span class="text-slate-400">-</span>
                                                         @else
-                                                            {{ $detail->satuan_snapshot ?? $detail->item?->satuan ?? '-' }}
+                                                            {{ strtoupper($unitSelected) }}
                                                         @endif
                                                     @endif
                                                 </td>
@@ -652,15 +671,6 @@
         src="https://app.sandbox.midtrans.com/snap/snap.js"
         data-client-key="{{ config('midtrans.client_key') }}"
     ></script>
-
-    <style>
-        .pos-line-clamp-2 {
-            display: -webkit-box;
-            -webkit-box-orient: vertical;
-            -webkit-line-clamp: 2;
-            overflow: hidden;
-        }
-    </style>
 
     <script>
         (function () {

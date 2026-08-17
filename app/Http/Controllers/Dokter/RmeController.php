@@ -18,7 +18,7 @@ class RmeController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            return response()->json(['message' => 'Dokter tidak ditemukan.'], 403);
+            return response()->json(['message' => 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.'], 403);
         }
 
         if ($rme->id_dokter && $rme->id_dokter !== $dokter->id_dokter) {
@@ -53,7 +53,7 @@ class RmeController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            return response()->json(['message' => 'Dokter tidak ditemukan.'], 403);
+            return response()->json(['message' => 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.'], 403);
         }
 
         $payload = $request->validated();
@@ -74,7 +74,7 @@ class RmeController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            return response()->json(['message' => 'Dokter tidak ditemukan.'], 403);
+            return response()->json(['message' => 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.'], 403);
         }
 
         $payload = $request->validated();
@@ -96,7 +96,7 @@ class RmeController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            return response()->json(['message' => 'Dokter tidak ditemukan.'], 403);
+            return response()->json(['message' => 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.'], 403);
         }
 
         try {
@@ -113,7 +113,7 @@ class RmeController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            return response()->json(['message' => 'Dokter tidak ditemukan.'], 403);
+            return response()->json(['message' => 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.'], 403);
         }
 
         try {
@@ -132,6 +132,6 @@ class RmeController extends Controller
             return null;
         }
 
-        return Dokter::where('user_id', $user->id)->first();
+        return $user->dokter;
     }
 }

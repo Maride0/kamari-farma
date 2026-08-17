@@ -14,10 +14,15 @@ class DatabaseSeeder extends Seeder
         $this->call([
             UserSeeder::class,
             DokterSeeder::class,
+            CoaHeaderSeeder::class,
             CoaSeeder::class,
             ItemSeeder::class,
+            SatuanSeeder::class,
+            ItemUnitSeeder::class,
+            Icd10CodeSeeder::class,
+            PasienSeeder::class,
+            SettingSeeder::class,
             // Nanti kalau sudah ada:
-            // DokterSeeder::class,
             // KasirSeeder::class,
         ]);
     }

@@ -18,6 +18,7 @@ class Item extends Model
         'tipe_item',
         'satuan',
         'harga_default',
+        'stok',
         'kode_akun_pendapatan',
         'is_active',
     ];
@@ -25,6 +26,7 @@ class Item extends Model
     protected $casts = [
         'is_active' => 'boolean',
         'harga_default' => 'integer',
+        'stok' => 'integer',
     ];
 
     public function akunPendapatan(): BelongsTo
@@ -35,5 +37,10 @@ class Item extends Model
     public function detailTransaksis(): HasMany
     {
         return $this->hasMany(DetailTransaksi::class, 'id_item', 'id_item');
+    }
+
+    public function itemUnits(): HasMany
+    {
+        return $this->hasMany(ItemUnit::class, 'id_item', 'id_item');
     }
 }

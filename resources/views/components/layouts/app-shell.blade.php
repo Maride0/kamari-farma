@@ -4,6 +4,9 @@
 
 @php
     $disableShell = request()->routeIs('kasir.transaksi.invoice');
+
+    // Kasir dashboard only (route + fallback path)
+    $isKasirDashboard = request()->routeIs('kasir.dashboard') || request()->is('kasir');
 @endphp
 
 @if ($disableShell)
@@ -11,20 +14,27 @@
         {{ $slot }}
     </div>
 @else
-    <div x-data="appShell" x-init="init()" class="min-h-screen bg-slate-50 text-slate-900">
-        <div class="flex min-h-screen">
+    <div x-data="appShell" x-init="init()" class="h-screen bg-slate-50 text-slate-900">
+        <div class="flex h-screen overflow-hidden">
             <x-layouts.sidebar />
 
-            <div class="flex min-w-0 flex-1 flex-col">
-                <x-layouts.topbar :title="$title" />
+            <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+                {{-- (optional) hide burger/toggle on dashboard --}}
+                <x-layouts.topbar
+                    :title="$title"
+                    :hideToggle="$isKasirDashboard"
+                />
 
-                <main class="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+                {{-- ✅ FIX: konsisten padding, dashboard tidak mepet --}}
+                <main class="flex-1 overflow-y-auto py-6 px-4 sm:px-6 lg:px-8">
                     @if (session('success'))
                         <x-ui.alert type="success" class="mb-4">{{ session('success') }}</x-ui.alert>
                     @endif
+
                     @if (session('error'))
                         <x-ui.alert type="error" class="mb-4">{{ session('error') }}</x-ui.alert>
                     @endif
+
                     @if ($errors->any())
                         <x-ui.alert type="error" class="mb-4">
                             <ul class="list-disc space-y-1 pl-5">

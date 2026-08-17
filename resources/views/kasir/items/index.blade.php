@@ -12,13 +12,7 @@
     </x-slot>
 
     <div class="py-6">
-        <div class="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
-            @if (session('success'))
-                <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-                    {{ session('success') }}
-                </div>
-            @endif
-
+        <div class="mx-auto max-w-7xl space-y-4 px-4 sm:px-6 lg:px-8">
             <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                 <form method="GET" class="grid gap-4 lg:grid-cols-4">
                     <div class="lg:col-span-2">
@@ -71,49 +65,51 @@
                 </form>
             </div>
 
-            <div class="sticky top-4 rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 shadow-sm transition-all duration-200 opacity-0 translate-y-1 pointer-events-none" data-bulk-bar>
-                <div class="flex flex-wrap items-center gap-3">
-                    <span class="text-sm font-semibold text-gray-700" data-bulk-count>0 terpilih</span>
-                    <form method="POST" action="{{ route('kasir.items.bulk-delete') }}" data-bulk-delete-form>
-                        @csrf
+            <div class="rounded-2xl border border-gray-200 bg-white shadow-sm transition-all duration-200 ease-out" data-table-wrap>
+                <div
+                    class="border-b border-gray-200 bg-gray-50 px-4 transition-all duration-200 ease-out max-h-0 opacity-0 -translate-y-1 overflow-hidden py-0"
+                    data-bulk-bar
+                >
+                    <div class="flex flex-wrap items-center gap-3">
+                        <span class="text-sm font-semibold text-gray-700" data-bulk-count>0 terpilih</span>
+                        <form method="POST" action="{{ route('kasir.items.bulk-delete') }}" data-bulk-delete-form>
+                            @csrf
+                            <button
+                                type="submit"
+                                class="inline-flex items-center rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                            >
+                                Hapus
+                            </button>
+                        </form>
+                        <form method="POST" action="{{ route('kasir.items.bulk-toggle') }}" data-bulk-toggle-form>
+                            @csrf
+                            <input type="hidden" name="action" value="deactivate" />
+                            <button
+                                type="submit"
+                                class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                            >
+                                Nonaktifkan
+                            </button>
+                        </form>
+                        <form method="POST" action="{{ route('kasir.items.bulk-toggle') }}" data-bulk-toggle-form>
+                            @csrf
+                            <input type="hidden" name="action" value="activate" />
+                            <button
+                                type="submit"
+                                class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                            >
+                                Aktifkan
+                            </button>
+                        </form>
                         <button
-                            type="submit"
-                            class="inline-flex items-center rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                            type="button"
+                            class="text-sm font-semibold text-gray-500 hover:text-gray-700"
+                            data-bulk-clear
                         >
-                            Hapus
+                            Batal
                         </button>
-                    </form>
-                    <form method="POST" action="{{ route('kasir.items.bulk-toggle') }}" data-bulk-toggle-form>
-                        @csrf
-                        <input type="hidden" name="action" value="deactivate" />
-                        <button
-                            type="submit"
-                            class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-                        >
-                            Nonaktifkan
-                        </button>
-                    </form>
-                    <form method="POST" action="{{ route('kasir.items.bulk-toggle') }}" data-bulk-toggle-form>
-                        @csrf
-                        <input type="hidden" name="action" value="activate" />
-                        <button
-                            type="submit"
-                            class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-                        >
-                            Aktifkan
-                        </button>
-                    </form>
-                    <button
-                        type="button"
-                        class="text-sm font-semibold text-gray-500 hover:text-gray-700"
-                        data-bulk-clear
-                    >
-                        Batal
-                    </button>
+                    </div>
                 </div>
-            </div>
-
-            <div class="rounded-2xl border border-gray-200 bg-white shadow-sm">
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-gray-200 text-sm">
                         <thead class="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
@@ -130,6 +126,7 @@
                                 <th class="px-4 py-3">Tipe</th>
                                 <th class="px-4 py-3">Satuan</th>
                                 <th class="px-4 py-3">Harga</th>
+                                <th class="px-4 py-3">Stok</th>
                                 <th class="px-4 py-3">Status</th>
                                 <th class="px-4 py-3 text-right">Aksi</th>
                             </tr>
@@ -150,6 +147,7 @@
                                     <td class="px-4 py-3 capitalize">{{ $item->tipe_item }}</td>
                                     <td class="px-4 py-3">{{ $item->satuan ?? '-' }}</td>
                                     <td class="px-4 py-3">Rp {{ number_format($item->harga_default, 0, ',', '.') }}</td>
+                                    <td class="px-4 py-3">{{ $item->stok ?? 0 }}</td>
                                     <td class="px-4 py-3">
                                         <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $item->is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-200 text-gray-600' }}">
                                             {{ $item->is_active ? 'Aktif' : 'Nonaktif' }}
@@ -246,11 +244,11 @@
             }
             if (bulkBar) {
                 if (ids.length > 0) {
-                    bulkBar.classList.remove('opacity-0', 'translate-y-1', 'pointer-events-none');
-                    bulkBar.classList.add('opacity-100', 'translate-y-0', 'pointer-events-auto');
+                    bulkBar.classList.remove('opacity-0', '-translate-y-1', 'max-h-0', 'py-0');
+                    bulkBar.classList.add('opacity-100', 'translate-y-0', 'max-h-24', 'py-3');
                 } else {
-                    bulkBar.classList.add('opacity-0', 'translate-y-1', 'pointer-events-none');
-                    bulkBar.classList.remove('opacity-100', 'translate-y-0', 'pointer-events-auto');
+                    bulkBar.classList.add('opacity-0', '-translate-y-1', 'max-h-0', 'py-0');
+                    bulkBar.classList.remove('opacity-100', 'translate-y-0', 'max-h-24', 'py-3');
                 }
             }
             if (selectAll) {

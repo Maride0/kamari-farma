@@ -23,7 +23,7 @@ class EresepCreatePageController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            abort(403, 'Dokter tidak ditemukan.');
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
         $pasienId = trim((string) $request->get('pasien_id', ''));
@@ -60,7 +60,7 @@ class EresepCreatePageController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            abort(403, 'Dokter tidak ditemukan.');
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
         $payload = $request->validate([
@@ -95,7 +95,7 @@ class EresepCreatePageController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            abort(403, 'Dokter tidak ditemukan.');
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
         $payload = $request->validate([
@@ -166,6 +166,6 @@ class EresepCreatePageController extends Controller
             return null;
         }
 
-        return Dokter::where('user_id', $user->id)->first();
+        return $user->dokter;
     }
 }

@@ -13,7 +13,7 @@ class AntrianController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            return response()->json(['message' => 'Dokter tidak ditemukan.'], 403);
+            return response()->json(['message' => 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.'], 403);
         }
 
         $today = now()->toDateString();
@@ -52,6 +52,6 @@ class AntrianController extends Controller
             return null;
         }
 
-        return Dokter::where('user_id', $user->id)->first();
+        return $user->dokter;
     }
 }

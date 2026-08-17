@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Coa;
 use App\Models\JurnalEntry;
+use App\Models\Setting;
 use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Facades\DB;
@@ -19,8 +20,15 @@ class GenerateJurnalService
     private const COA_KAS_BANK_NAME = 'Kas / Bank';
     private const COA_PENJUALAN_OBAT_NAME = 'Penjualan Obat';
     private const COA_PPN_KELUARAN_NAME = 'PPN Keluaran';
-    private const COA_PENDAPATAN_JASA_APOTEK_NAME = 'Pendapatan Jasa Dokter (Bagian Apotek)';
+    private const COA_POTONGAN_PENJUALAN_NAMES = [
+        'Potongan Penjualan',
+        'Diskon Penjualan',
+    ];
+    private const COA_PENDAPATAN_JASA_APOTEK_NAMES = [
+        'Pendapatan Jasa Dokter',
+    ];
     private const COA_UTANG_JASA_DOKTER_NAME = 'Utang Jasa Dokter';
+    private const COA_BEBAN_KOMISI_DOKTER_NAME = 'Beban Komisi Dokter';
 
     /**
      * Post revenue recognition journal for a transaction.
@@ -31,6 +39,7 @@ class GenerateJurnalService
         $refId = $trx->id_transaksi;
 
         return $this->postIfNotExists($refType, $refId, function () use ($trx, $refType, $refId) {
+            $trx->loadMissing('dokter');
             $details = $trx->detailTransaksis()->with(['item', 'akunPendapatan'])->get();
             if ($details->isEmpty()) {
                 throw new RuntimeException('Tidak ada detail transaksi untuk diposting ke jurnal.');
@@ -41,12 +50,14 @@ class GenerateJurnalService
             $kasBankCode = $this->resolveCoaByName(self::COA_KAS_BANK_NAME);
             $penjualanObatCode = $this->resolveCoaByName(self::COA_PENJUALAN_OBAT_NAME);
             $ppnCode = $this->resolveCoaByName(self::COA_PPN_KELUARAN_NAME);
-            $pendapatanJasaApotekCode = $this->resolveCoaByName(self::COA_PENDAPATAN_JASA_APOTEK_NAME);
+            $potonganPenjualanCode = $this->resolveCoaByNames(self::COA_POTONGAN_PENJUALAN_NAMES);
+            $pendapatanJasaApotekCode = $this->resolveCoaByNames(self::COA_PENDAPATAN_JASA_APOTEK_NAMES);
             $utangJasaDokterCode = $this->resolveCoaByName(self::COA_UTANG_JASA_DOKTER_NAME);
+            $bebanKomisiDokterCode = $this->resolveCoaByName(self::COA_BEBAN_KOMISI_DOKTER_NAME);
 
             $entries = [];
 
-            if ($totals['dpp_obat'] > 0) {
+            if ($totals['subtotal_obat'] > 0) {
                 $entries[] = $this->makeEntry([
                     'tgl_jurnal' => $trx->tgl_transaksi,
                     'ref_type' => $refType,
@@ -54,20 +65,21 @@ class GenerateJurnalService
                     'keterangan' => 'Penjualan Obat',
                     'kode_akun' => $penjualanObatCode,
                     'posisi_dr_cr' => 'K',
-                    'nominal' => $totals['dpp_obat'],
+                    'nominal' => $totals['subtotal_obat'],
                     'assignment' => $trx->no_transaksi,
                 ]);
             }
 
-            if ($totals['dpp_jasa_apotek'] > 0) {
+            $grossJasa = $totals['subtotal_jasa_apotek'] + $totals['subtotal_jasa_dokter'];
+            if ($grossJasa > 0) {
                 $entries[] = $this->makeEntry([
                     'tgl_jurnal' => $trx->tgl_transaksi,
                     'ref_type' => $refType,
                     'ref_id' => $refId,
-                    'keterangan' => 'Pendapatan Jasa Dokter (Bagian Apotek)',
+                    'keterangan' => 'Pendapatan Jasa Dokter',
                     'kode_akun' => $pendapatanJasaApotekCode,
                     'posisi_dr_cr' => 'K',
-                    'nominal' => $totals['dpp_jasa_apotek'],
+                    'nominal' => $grossJasa,
                     'assignment' => $trx->no_transaksi,
                 ]);
             }
@@ -83,6 +95,17 @@ class GenerateJurnalService
                     'nominal' => $totals['dpp_jasa_dokter'],
                     'assignment' => $trx->no_transaksi,
                 ]);
+
+                $entries[] = $this->makeEntry([
+                    'tgl_jurnal' => $trx->tgl_transaksi,
+                    'ref_type' => $refType,
+                    'ref_id' => $refId,
+                    'keterangan' => 'Beban Komisi Dokter',
+                    'kode_akun' => $bebanKomisiDokterCode,
+                    'posisi_dr_cr' => 'D',
+                    'nominal' => $totals['dpp_jasa_dokter'],
+                    'assignment' => $trx->no_transaksi,
+                ]);
             }
 
             if ($totals['ppn'] > 0) {
@@ -94,6 +117,19 @@ class GenerateJurnalService
                     'kode_akun' => $ppnCode,
                     'posisi_dr_cr' => 'K',
                     'nominal' => $totals['ppn'],
+                    'assignment' => $trx->no_transaksi,
+                ]);
+            }
+
+            if ($totals['diskon'] > 0) {
+                $entries[] = $this->makeEntry([
+                    'tgl_jurnal' => $trx->tgl_transaksi,
+                    'ref_type' => $refType,
+                    'ref_id' => $refId,
+                    'keterangan' => 'Potongan Penjualan',
+                    'kode_akun' => $potonganPenjualanCode,
+                    'posisi_dr_cr' => 'D',
+                    'nominal' => $totals['diskon'],
                     'assignment' => $trx->no_transaksi,
                 ]);
             }
@@ -232,13 +268,30 @@ class GenerateJurnalService
         }
 
         $found = Coa::where('nama_akun', $name)->firstOrFail();
-        if (! $found) {
-            throw new RuntimeException("COA tidak ditemukan: {$name}");
-        }
 
         $cache[$name] = $found->kode_akun;
 
         return $found->kode_akun;
+    }
+
+    private function resolveCoaByNames(array $names): string
+    {
+        static $cache = [];
+        foreach ($names as $name) {
+            $key = (string) $name;
+            if (isset($cache[$key])) {
+                return $cache[$key];
+            }
+
+            $found = Coa::where('nama_akun', $key)->first();
+            if ($found) {
+                $cache[$key] = $found->kode_akun;
+                return $found->kode_akun;
+            }
+        }
+
+        $label = implode(' / ', $names);
+        throw new RuntimeException("COA '{$label}' belum ada. Jalankan php artisan db:seed --class=CoaSeeder");
     }
 
     private function calculateRevenueTotals(TransaksiPenjualan $trx, $details): array
@@ -259,7 +312,7 @@ class GenerateJurnalService
 
             if ($akunName === self::COA_PENJUALAN_OBAT_NAME || $itemType === 'obat') {
                 $subtotalObat += $lineSubtotal;
-            } elseif ($akunName === self::COA_PENDAPATAN_JASA_APOTEK_NAME) {
+            } elseif ($akunName && in_array($akunName, self::COA_PENDAPATAN_JASA_APOTEK_NAMES, true)) {
                 $subtotalJasaApotek += $lineSubtotal;
             } elseif ($akunName === self::COA_UTANG_JASA_DOKTER_NAME) {
                 $subtotalJasaDokter += $lineSubtotal;
@@ -276,10 +329,20 @@ class GenerateJurnalService
             : 0;
         $dppJasaDokter = max($dppJasa - $dppJasaApotek, 0);
 
+        if ($trx->id_dokter && $dppJasa > 0) {
+            $doctorShare = (int) round($dppJasa * $this->resolveDoctorFeePercent($trx));
+            $doctorShare = max(min($doctorShare, $dppJasa), 0);
+            $dppJasaDokter = $doctorShare;
+            $dppJasaApotek = max($dppJasa - $doctorShare, 0);
+        }
+
         $ppn = (int) round($dppObat * 0.11);
 
         return [
             'subtotal' => $subtotal,
+            'subtotal_obat' => $subtotalObat,
+            'subtotal_jasa_apotek' => $subtotalJasaApotek,
+            'subtotal_jasa_dokter' => $subtotalJasaDokter,
             'diskon' => $discountAmount,
             'dpp' => $dpp,
             'dpp_obat' => $dppObat,
@@ -288,6 +351,20 @@ class GenerateJurnalService
             'ppn' => $ppn,
             'total' => $dpp + $ppn,
         ];
+    }
+
+    private function resolveDoctorFeePercent(TransaksiPenjualan $trx): float
+    {
+        $default = (float) Setting::get('doctor_fee_percent', 50);
+        $percent = $default / 100;
+        if ($trx->relationLoaded('dokter') && $trx->dokter && isset($trx->dokter->persentase_fee)) {
+            $value = (float) $trx->dokter->persentase_fee;
+            if ($value > 0) {
+                $percent = $value / 100;
+            }
+        }
+
+        return max(min($percent, 1), 0);
     }
 
     private function allocateAmount(int $part, int $total, int $target): int

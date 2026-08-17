@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\TransaksiPenjualan;
+use App\Models\Item;
+use App\Services\Kasir\PosCartService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
@@ -12,10 +14,44 @@ class TransaksiPostingService
     public function finalize(TransaksiPenjualan $trx): TransaksiPenjualan
     {
         return DB::transaction(function () use ($trx) {
-            $trx->load('detailTransaksis');
+            $trx->load(['detailTransaksis.item']);
 
             if ($trx->detailTransaksis->isEmpty()) {
                 throw new RuntimeException('Transaksi harus memiliki minimal 1 detail.');
+            }
+
+            $qtyByItem = [];
+            foreach ($trx->detailTransaksis as $detail) {
+                $item = $detail->item;
+                if (! $item || $item->tipe_item === 'jasa') {
+                    continue;
+                }
+                $cartService = app(PosCartService::class);
+                $unitInfo = $cartService->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
+                $baseQty = $cartService->toBaseQty((int) $detail->qty, $unitInfo['factor_to_base']);
+                $qtyByItem[$detail->id_item] = ($qtyByItem[$detail->id_item] ?? 0) + $baseQty;
+            }
+
+            if ($qtyByItem !== []) {
+                $items = Item::whereIn('id_item', array_keys($qtyByItem))
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id_item');
+
+                foreach ($qtyByItem as $idItem => $qty) {
+                    $item = $items->get($idItem);
+                    if (! $item) {
+                        throw new RuntimeException('Item tidak ditemukan untuk pengurangan stok.');
+                    }
+
+                    $available = (int) ($item->stok ?? 0);
+                    if ($available < $qty) {
+                        throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
+                    }
+
+                    $item->stok = $available - $qty;
+                    $item->save();
+                }
             }
 
             $totalNet = 0;

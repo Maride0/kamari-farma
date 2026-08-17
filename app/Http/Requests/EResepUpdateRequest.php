@@ -3,6 +3,8 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 
 class EResepUpdateRequest extends FormRequest
 {
@@ -13,6 +15,12 @@ class EResepUpdateRequest extends FormRequest
 
     public function rules(): array
     {
+        $itemExists = Rule::exists('items', 'id_item')->where('tipe_item', 'obat');
+
+        if (Schema::hasColumn('items', 'is_active')) {
+            $itemExists = $itemExists->where('is_active', true);
+        }
+
         return [
             'tgl_eresep' => ['nullable', 'date'],
             'catatan' => ['nullable', 'string'],
@@ -22,7 +30,7 @@ class EResepUpdateRequest extends FormRequest
             'items.*.id_item' => [
                 'nullable',
                 'string',
-                'exists:items,id_item',
+                $itemExists,
                 'required_with:items.*.nama_item,items.*.qty,items.*.dosis,items.*.aturan_pakai,items.*.catatan_item',
             ],
             'items.*.qty' => ['nullable', 'integer', 'min:1', 'required_with:items.*.id_item'],

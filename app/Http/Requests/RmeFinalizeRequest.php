@@ -31,6 +31,10 @@ class RmeFinalizeRequest extends FormRequest
             'spo2' => ['nullable', 'integer', 'min:0', 'max:100'],
             'berat_badan' => ['nullable', 'numeric', 'min:0'],
             'tinggi_badan' => ['nullable', 'numeric', 'min:0'],
+            'lingkar_kepala' => ['nullable', 'numeric', 'min:0'],
+            'lingkar_perut' => ['nullable', 'numeric', 'min:0'],
+            'lokasi_nyeri' => ['nullable', 'string', 'max:255'],
+            'skala_nyeri' => ['nullable', 'integer', 'min:1', 'max:10'],
         ];
     }
 
@@ -48,10 +52,9 @@ class RmeFinalizeRequest extends FormRequest
             }
 
             $keluhan = $this->input('keluhan', $rme->keluhan);
-            $diagnosis = $this->input('diagnosis', $rme->diagnosis);
 
-            if (! $keluhan || ! $diagnosis) {
-                $validator->errors()->add('rme', 'Keluhan dan diagnosis wajib diisi sebelum final.');
+            if (! $keluhan) {
+                $validator->errors()->add('rme', 'Keluhan wajib diisi sebelum final.');
             }
         });
     }
@@ -66,6 +69,9 @@ class RmeFinalizeRequest extends FormRequest
             'spo2',
             'berat_badan',
             'tinggi_badan',
+            'lingkar_kepala',
+            'lingkar_perut',
+            'skala_nyeri',
         ]));
     }
 

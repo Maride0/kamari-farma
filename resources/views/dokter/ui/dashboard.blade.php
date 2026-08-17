@@ -9,6 +9,11 @@
         </x-slot>
     </x-ui.page-header>
 
+    <div class="mb-6 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm text-slate-700">
+        <span class="font-semibold text-slate-900">Dokter:</span>
+        {{ auth()->user()->name ?? '-' }} ({{ auth()->user()->email ?? '-' }})
+    </div>
+
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <x-ui.card class="p-6">
             <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Today's Queue</p>

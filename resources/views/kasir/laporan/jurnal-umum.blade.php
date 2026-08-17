@@ -2,8 +2,8 @@
     <x-slot name="header">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h2 class="text-xl font-semibold text-slate-800">Jurnal Umum (Teknis)</h2>
-                <p class="text-xs text-slate-500">Jurnal umum teknis untuk penelusuran.</p>
+                <h2 class="text-xl font-semibold text-slate-800">Jurnal Umum (Detail)</h2>
+                <p class="text-xs text-slate-500">Jurnal umum detail untuk penelusuran.</p>
             </div>
         </div>
     </x-slot>
@@ -61,7 +61,9 @@
                             class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
                         >
                             <option value="">Semua</option>
-                            <option value="revenue" @selected(($filters['ref_type'] ?? '') === 'revenue')>Pengakuan Pendapatan</option>
+                            <option value="revenue" @selected(($filters['ref_type'] ?? '') === 'revenue')>
+                                
+                            </option>
                             <option value="payment" @selected(($filters['ref_type'] ?? '') === 'payment')>Pembayaran</option>
                         </select>
                     </div>
@@ -155,8 +157,8 @@
                             <x-slot name="head">
                                 <tr>
                                     <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Tanggal</th>
-                                    <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Akun</th>
                                     <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Keterangan</th>
+                                    <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Akun</th>
                                     <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Debit</th>
                                     <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Kredit</th>
                                 </tr>
@@ -165,15 +167,19 @@
                                 @php
                                     $debitAmount = (float) ($entry->debit ?? 0);
                                     $creditAmount = (float) ($entry->kredit ?? 0);
-                                    $isCredit = $creditAmount > 0;
+                                    $keterangan = $entry->keterangan ?? $entry->coa?->nama_akun ?? '-';
                                 @endphp
                                 <tr>
                                     <td class="px-4 py-3 text-slate-700">{{ optional($entry->tgl_jurnal)->format('d-m-Y') }}</td>
                                     <td class="px-4 py-3 text-slate-700">
-                                        <div class="font-semibold text-slate-800">{{ $entry->kode_akun }}</div>
+                                        <div class="{{ ((float) ($entry->kredit ?? 0)) > 0 ? 'pl-4' : '' }}">
+                                            {{ $entry->keterangan ?? ($entry->coa?->nama_akun ?? '-') }}
+                                        </div>
+                                    </td>
+                                    <td class="px-4 py-3 text-slate-700">
+                                        <div class="text-sm font-semibold text-slate-900">{{ $entry->kode_akun }}</div>
                                         <div class="text-xs text-slate-500">{{ $entry->coa?->nama_akun ?? '-' }}</div>
                                     </td>
-                                    <td class="px-4 py-3 text-slate-700 {{ $isCredit ? 'pl-6' : '' }}">{{ $entry->keterangan ?? '-' }}</td>
                                     <td class="px-4 py-3 text-right text-slate-700">
                                         {{ $debitAmount > 0 ? number_format($debitAmount, 0, ',', '.') : '-' }}
                                     </td>

@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Kasir\ItemStoreRequest;
 use App\Http\Requests\Kasir\ItemUpdateRequest;
 use App\Models\Item;
+use App\Models\ItemUnit;
+use App\Models\Satuan;
 use App\Services\Kasir\ItemService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -52,17 +54,24 @@ class ItemController extends Controller
 
     public function create(): View
     {
-        return view('kasir.items.create');
+        $satuans = Satuan::orderBy('nama')->get();
+        $baseUnits = $this->baseUnits();
+        $packagingUnits = $this->packagingUnits();
+
+        return view('kasir.items.create', compact('satuans', 'baseUnits', 'packagingUnits'));
     }
 
     public function store(ItemStoreRequest $request): RedirectResponse
     {
         $validated = $request->validated();
-        $this->itemService->create(
+        unset($validated['satuan']);
+        $unitPayload = $this->validateUnitPayload($request, $validated['tipe_item'] ?? null);
+        $item = $this->itemService->create(
             $validated,
             $request->has('is_active'),
             $request->boolean('is_active'),
         );
+        $this->syncUnitsFromPayload($item, $unitPayload, $validated['tipe_item'] ?? null);
 
         return redirect()
             ->route('kasir.items.index')
@@ -71,17 +80,216 @@ class ItemController extends Controller
 
     public function edit(Item $item): View
     {
-        return view('kasir.items.edit', compact('item'));
+        $item->loadMissing('itemUnits.satuan');
+        $satuans = Satuan::orderBy('nama')->get();
+        $baseUnits = $this->baseUnits();
+        $packagingUnits = $this->packagingUnits();
+
+        return view('kasir.items.edit', compact('item', 'satuans', 'baseUnits', 'packagingUnits'));
     }
 
     public function update(ItemUpdateRequest $request, Item $item): RedirectResponse
     {
         $validated = $request->validated();
+        unset($validated['satuan']);
+        $unitPayload = $this->validateUnitPayload($request, $validated['tipe_item'] ?? null);
         $this->itemService->update($item, $validated, $request->boolean('is_active'));
+        $this->syncUnitsFromPayload($item->refresh(), $unitPayload, $validated['tipe_item'] ?? null);
 
         return redirect()
             ->route('kasir.items.index')
             ->with('success', 'Item berhasil diperbarui.');
+    }
+
+    public function updateUnits(Request $request, Item $item): RedirectResponse
+    {
+        if ($item->tipe_item === 'jasa') {
+            return redirect()
+                ->back()
+                ->with('error', 'Item jasa tidak bisa diubah satuannya.');
+        }
+
+        $validated = $request->validate([
+            'units' => ['required', 'array', 'min:1'],
+            'units.*.satuan_id' => ['required', 'integer', Rule::exists('satuans', 'id')],
+            'units.*.factor_to_base' => ['required', 'integer', 'min:1'],
+            'default_unit' => ['required', 'integer'],
+        ]);
+
+        $unitRows = collect($validated['units']);
+        $defaultId = (int) $validated['default_unit'];
+
+        if (! $unitRows->contains(fn ($row) => (int) $row['satuan_id'] === $defaultId)) {
+            return redirect()
+                ->back()
+                ->with('error', 'Satuan default harus dipilih dari daftar unit.')
+                ->withInput();
+        }
+
+        if (! $unitRows->contains(fn ($row) => (int) $row['factor_to_base'] === 1)) {
+            return redirect()
+                ->back()
+                ->with('error', 'Harus ada satuan dasar dengan faktor 1.')
+                ->withInput();
+        }
+
+        $handledIds = [];
+        foreach ($unitRows as $row) {
+            $satuanId = (int) $row['satuan_id'];
+            $factor = (int) $row['factor_to_base'];
+
+            $unit = ItemUnit::updateOrCreate(
+                [
+                    'id_item' => $item->id_item,
+                    'satuan_id' => $satuanId,
+                ],
+                [
+                    'factor_to_base' => $factor,
+                    'is_default' => $satuanId === $defaultId,
+                ]
+            );
+
+            $handledIds[] = $unit->id;
+        }
+
+        ItemUnit::where('id_item', $item->id_item)
+            ->whereNotIn('id', $handledIds)
+            ->delete();
+
+        $this->itemService->syncLegacySatuan($item->refresh());
+
+        return redirect()
+            ->back()
+            ->with('success', 'Unit penjualan berhasil diperbarui.');
+    }
+
+    public function destroyUnit(Item $item, ItemUnit $unit): RedirectResponse
+    {
+        if ($unit->id_item !== $item->id_item) {
+            return redirect()
+                ->back()
+                ->with('error', 'Unit tidak ditemukan pada item ini.');
+        }
+
+        $remaining = ItemUnit::where('id_item', $item->id_item)
+            ->where('id', '!=', $unit->id)
+            ->count();
+
+        if ($remaining < 1) {
+            return redirect()
+                ->back()
+                ->with('error', 'Item harus memiliki minimal 1 unit.');
+        }
+
+        $unit->delete();
+
+        return redirect()
+            ->back()
+            ->with('success', 'Unit berhasil dihapus.');
+    }
+
+    private function syncUnitsFromRequest(Request $request, Item $item): void
+    {
+        $payload = $this->validateUnitPayload($request, $item->tipe_item);
+        $this->syncUnitsFromPayload($item, $payload, $item->tipe_item);
+    }
+
+    private function syncUnitsFromPayload(Item $item, array $payload, ?string $tipeItem): void
+    {
+        $isJasa = $tipeItem === 'jasa';
+        $utama = $isJasa ? 'unit' : ($payload['satuan_utama'] ?? 'unit');
+        $rows = $payload['satuan_lainnya'] ?? [];
+
+        $this->itemService->syncItemUnitsFromEquivalence($item, $utama, $rows);
+    }
+
+    private function validateUnitPayload(Request $request, ?string $tipeItem): array
+    {
+        $allUnits = Satuan::pluck('kode')->all();
+        $smallUnits = ['tablet', 'kaplet', 'kapsul', 'ml', 'unit'];
+        $packagingUnits = ['strip', 'blister', 'box'];
+        $containerUnits = ['botol', 'tube'];
+        $isJasa = $tipeItem === 'jasa';
+
+        $rules = [
+            'satuan_utama' => ['required', Rule::in($allUnits)],
+            'satuan_lainnya' => ['nullable', 'array'],
+            'satuan_lainnya.*.jumlah' => ['required_with:satuan_lainnya.*.satuan', 'integer', 'min:1'],
+            'satuan_lainnya.*.satuan' => ['required_with:satuan_lainnya.*.jumlah', Rule::in($allUnits)],
+        ];
+
+        if ($isJasa) {
+            $rules['satuan_utama'] = ['nullable'];
+        }
+
+        $payload = $request->validate($rules);
+        if (! $isJasa && empty($payload['satuan_utama'])) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'satuan_utama' => 'Satuan utama wajib dipilih.',
+            ]);
+        }
+
+        $utama = strtolower((string) ($payload['satuan_utama'] ?? ''));
+        $rows = collect($payload['satuan_lainnya'] ?? [])
+            ->filter(fn ($row) => ! empty($row['satuan']) && ! empty($row['jumlah']))
+            ->map(function ($row) {
+                return [
+                    'satuan' => strtolower((string) $row['satuan']),
+                    'jumlah' => (int) $row['jumlah'],
+                ];
+            })
+            ->values();
+
+        if (in_array($utama, $smallUnits, true) && $rows->isNotEmpty()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'satuan_lainnya' => 'Satuan utama sudah satuan terkecil, tidak perlu satuan lainnya.',
+            ]);
+        }
+
+        $allowedKecil = $smallUnits;
+        if (in_array($utama, $packagingUnits, true)) {
+            $allowedKecil = $smallUnits;
+        } elseif (in_array($utama, $containerUnits, true)) {
+            $allowedKecil = ['ml', 'unit'];
+        }
+
+        $seen = [];
+        foreach ($rows as $row) {
+            if ($row['satuan'] === $utama) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'satuan_lainnya' => 'Satuan kecil tidak boleh sama dengan satuan utama.',
+                ]);
+            }
+            if (! in_array($row['satuan'], $allowedKecil, true)) {
+                if (in_array($utama, $packagingUnits, true)) {
+                    $example = strtoupper(implode('/', array_map('strtoupper', $smallUnits)));
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'satuan_lainnya' => "Satuan kecil untuk {$utama} harus {$example}.",
+                    ]);
+                }
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'satuan_lainnya' => 'Satuan kecil harus lebih kecil dari satuan utama.',
+                ]);
+            }
+            if (isset($seen[$row['satuan']])) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'satuan_lainnya' => 'Satuan kecil tidak boleh duplikat.',
+                ]);
+            }
+            $seen[$row['satuan']] = true;
+        }
+
+        return $payload;
+    }
+
+    private function baseUnits(): array
+    {
+        return ['tablet', 'kaplet', 'kapsul', 'botol', 'tube', 'ml', 'unit'];
+    }
+
+    private function packagingUnits(): array
+    {
+        return ['strip', 'blister', 'box'];
     }
 
     public function toggle(Item $item): RedirectResponse

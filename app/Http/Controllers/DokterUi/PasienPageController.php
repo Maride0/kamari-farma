@@ -14,7 +14,7 @@ class PasienPageController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            abort(403, 'Dokter tidak ditemukan.');
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
         $query = Pasien::query();
@@ -41,7 +41,7 @@ class PasienPageController extends Controller
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
-            abort(403, 'Dokter tidak ditemukan.');
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
         $pasien->load(['rmes' => function ($query) {
@@ -60,6 +60,6 @@ class PasienPageController extends Controller
             return null;
         }
 
-        return Dokter::where('user_id', $user->id)->first();
+        return $user->dokter;
     }
 }

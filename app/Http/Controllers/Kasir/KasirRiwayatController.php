@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
 use App\Models\TransaksiPenjualan;
+use App\Services\PaymentService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -100,7 +101,11 @@ class KasirRiwayatController extends Controller
         $subtotal = (int) $trx->detailTransaksis->sum('subtotal');
         $discountPercent = (float) ($trx->diskon ?? 0);
         $discountAmount = (int) round($subtotal * ($discountPercent / 100));
-        $total = (int) ($trx->total ?? max($subtotal - $discountAmount, 0));
+
+        $totals = app(PaymentService::class)->calculateTotals($trx);
+        $ppn = (int) ($totals['ppn'] ?? 0);
+        $computedTotal = (int) ($totals['total'] ?? max($subtotal - $discountAmount, 0));
+        $totalTagihan = $trx->total !== null ? (int) $trx->total : $computedTotal;
 
         return view('kasir.riwayat_detail', [
             'trx' => $trx,
@@ -108,7 +113,8 @@ class KasirRiwayatController extends Controller
             'subtotal' => $subtotal,
             'discountPercent' => $discountPercent,
             'discountAmount' => $discountAmount,
-            'total' => $total,
+            'ppn' => $ppn,
+            'totalTagihan' => $totalTagihan,
             'settledStatuses' => $settledStatuses,
             'inProgressStatuses' => $inProgressStatuses,
             'failedStatuses' => $failedStatuses,

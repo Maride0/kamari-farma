@@ -22,11 +22,12 @@ class Dokter extends Model
         'nomor_izin_praktik',
         'spesialisasi',
         'jadwal_praktek',
+        'persentase_fee',
     ];
 
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'user_id', 'id');
     }
 
     public function rmes(): HasMany

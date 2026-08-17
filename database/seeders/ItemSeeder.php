@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Coa;
 use App\Models\Item;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 class ItemSeeder extends Seeder
@@ -19,6 +20,8 @@ class ItemSeeder extends Seeder
             $missing = implode(', ', $missingCodes);
             throw new RuntimeException("COA baseline missing ({$missing}). Jalankan CoaSeeder terlebih dahulu.");
         }
+
+        $hasStokColumn = Schema::hasColumn('items', 'stok');
 
         $seedItems = [
             ['nama' => 'BUF ACOMB IOB CREAM ISI 5 GRAM TUBE', 'harga' => 45352, 'tipe' => 'obat'],
@@ -60,6 +63,14 @@ class ItemSeeder extends Seeder
             ['nama' => 'ALLERON 4 MG STRIP 10 TABLET', 'harga' => 3402, 'tipe' => 'obat'],
             ['nama' => 'FUROSEMIDE YARINDO 40 MG TABLET', 'harga' => 567, 'tipe' => 'obat'],
             ['nama' => 'KONSULTASI DOKTER', 'harga' => 200000, 'tipe' => 'jasa'],
+            ['nama' => 'TINDAKAN: NEBULIZER', 'harga' => 35000, 'tipe' => 'jasa'],
+            ['nama' => 'TINDAKAN: RAWAT LUKA', 'harga' => 50000, 'tipe' => 'jasa'],
+            ['nama' => 'TINDAKAN: SUNTIK IM', 'harga' => 25000, 'tipe' => 'jasa'],
+            ['nama' => 'LAB: CEK GULA DARAH', 'harga' => 20000, 'tipe' => 'jasa'],
+            ['nama' => 'LAB: CEK KOLESTEROL', 'harga' => 30000, 'tipe' => 'jasa'],
+            ['nama' => 'LAB: CEK ASAM URAT', 'harga' => 30000, 'tipe' => 'jasa'],
+            ['nama' => 'IMUNISASI: VAKSIN ANAK', 'harga' => 75000, 'tipe' => 'jasa'],
+            ['nama' => 'IMUNISASI: VAKSIN DEWASA', 'harga' => 125000, 'tipe' => 'jasa'],
         ];
 
         $counters = ['obat' => 0, 'jasa' => 0, 'lainnya' => 0];
@@ -70,16 +81,22 @@ class ItemSeeder extends Seeder
             $idItem = $this->formatId($tipe, $counters[$tipe]);
             $kodeAkun = $this->resolveKodeAkun($tipe);
 
+            $payload = [
+                'nama_item' => $item['nama'],
+                'tipe_item' => $tipe,
+                'satuan' => $this->inferSatuan($item['nama']),
+                'harga_default' => (int) $item['harga'],
+                'kode_akun_pendapatan' => $kodeAkun,
+                'is_active' => true,
+            ];
+
+            if ($hasStokColumn) {
+                $payload['stok'] = $this->defaultStok($tipe);
+            }
+
             Item::updateOrCreate(
                 ['id_item' => $idItem],
-                [
-                    'nama_item' => $item['nama'],
-                    'tipe_item' => $tipe,
-                    'satuan' => $this->inferSatuan($item['nama']),
-                    'harga_default' => (int) $item['harga'],
-                    'kode_akun_pendapatan' => $kodeAkun,
-                    'is_active' => true,
-                ]
+                $payload
             );
         }
     }
@@ -93,6 +110,16 @@ class ItemSeeder extends Seeder
         return '411';
     }
 
+    private function defaultStok(string $tipe): int
+    {
+        return match ($tipe) {
+            'obat' => 50,
+            'jasa' => 0,
+            'lainnya' => 20,
+            default => 0,
+        };
+    }
+
     private function formatId(string $tipe, int $index): string
     {
         $prefix = match ($tipe) {
@@ -101,7 +128,7 @@ class ItemSeeder extends Seeder
             default => 'OBT',
         };
 
-        return $prefix.str_pad((string) $index, 3, '0', STR_PAD_LEFT);
+        return $prefix . str_pad((string) $index, 3, '0', STR_PAD_LEFT);
     }
 
     private function inferSatuan(string $name): ?string

@@ -58,7 +58,7 @@
                             <option value="">Pilih dokter</option>
                             @foreach ($dokters as $dokter)
                                 <option value="{{ $dokter->id_dokter }}" @selected(old('id_dokter') === $dokter->id_dokter)>
-                                    {{ $dokter->user?->name ?? $dokter->id_dokter }}
+                                    dr. {{ $dokter->user?->name ?? $dokter->id_dokter }} — {{ $dokter->jadwal_praktek ? $dokter->jadwal_praktek : '(Jadwal belum diisi)' }}
                                 </option>
                             @endforeach
                         </select>

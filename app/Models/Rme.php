@@ -23,8 +23,21 @@ class Rme extends Model
         'tgl_kunjungan',
         'keluhan',
         'pemeriksaan',
+        'tekanan_darah',
+        'nadi',
+        'suhu',
+        'rr',
+        'spo2',
+        'berat_badan',
+        'tinggi_badan',
+        'lingkar_kepala',
+        'lingkar_perut',
+        'lokasi_nyeri',
+        'skala_nyeri',
         'assessment',
         'diagnosis',
+        'icd10_code_id',
+        'diagnosis_text',
         'tindakan',
         'status_rme',
     ];
@@ -33,6 +46,9 @@ class Rme extends Model
     {
         return [
             'tgl_kunjungan' => 'date',
+            'skala_nyeri' => 'integer',
+            'lingkar_kepala' => 'decimal:2',
+            'lingkar_perut' => 'decimal:2',
         ];
     }
 
@@ -46,9 +62,19 @@ class Rme extends Model
         return $this->belongsTo(Dokter::class, 'id_dokter', 'id_dokter');
     }
 
+    public function icd10Code(): BelongsTo
+    {
+        return $this->belongsTo(Icd10Code::class, 'icd10_code_id', 'id');
+    }
+
     public function eResep(): HasOne
     {
         return $this->hasOne(EResep::class, 'id_rme', 'id_rme');
+    }
+
+    public function layanan(): HasMany
+    {
+        return $this->hasMany(RmeLayanan::class, 'id_rme', 'id_rme');
     }
 
     public function transaksiPenjualans(): HasMany

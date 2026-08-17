@@ -21,18 +21,23 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Illuminate\View\View;
 use RuntimeException;
 
 class KasirPosController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request)
     {
         $kasir = $this->requireKasir();
 
         $settledStatuses = ['settlement', 'paid', 'capture', 'paid_by_customer', 'settled_to_bank', 'settled'];
         $inProgressStatuses = ['pending', 'created', 'authorize', 'unpaid'];
         $failedStatuses = ['expire', 'expired', 'cancel', 'deny', 'failure', 'failed'];
+
+        $paidParam = $request->query('paid');
+        $paidTrx = null;
+        if ($paidParam) {
+            $paidTrx = TransaksiPenjualan::where('no_transaksi', $paidParam)->first();
+        }
 
         $rmeVisits = Rme::with(['pasien', 'dokter.user', 'eResep.items.item'])
             ->where('status_rme', 'final')
@@ -69,9 +74,9 @@ class KasirPosController extends Controller
         $selectedId = $request->get('trx') ?: $kasir->active_transaksi_id;
         $selected = null;
         $paidTransaksi = null;
-        $paidParam = $request->query('paid');
-        if ($paidParam) {
-            $selectedId = $paidParam;
+        $isPaidScreen = false;
+        if ($paidTrx) {
+            $selectedId = $paidTrx->id_transaksi;
         }
         $cartItems = collect();
         $summary = [
@@ -83,20 +88,20 @@ class KasirPosController extends Controller
         $paymentDisabled = true;
 
         if ($selectedId) {
-            $selected = TransaksiPenjualan::with(['detailTransaksis.item', 'kasir.user', 'pasien', 'dokter.user', 'eResep'])
+            $selected = TransaksiPenjualan::with(['detailTransaksis.item.itemUnits.satuan', 'kasir.user', 'pasien', 'dokter.user', 'eResep'])
                 ->whereKey($selectedId)
                 ->first();
 
-            if ($selected && $this->isSettled($selected, $settledStatuses)) {
-                if ($paidParam) {
-                    $paidTransaksi = $selected;
-                    $paidTransaksi->display_ref = $this->formatDisplayRef($paidTransaksi);
-                }
+            if ($paidParam && $selected) {
+                $paidTransaksi = $selected;
+                $paidTransaksi->display_ref = $this->formatDisplayRef($paidTransaksi);
+                $isPaidScreen = true;
             }
         }
 
         if ($paidParam && ! $paidTransaksi) {
             $paidTransaksi = null;
+            $isPaidScreen = false;
         }
 
         $qrisFlags = [
@@ -166,6 +171,7 @@ class KasirPosController extends Controller
             'failedStatuses' => $failedStatuses,
             'inProgressStatuses' => $inProgressStatuses,
             'paidTransaksi' => $paidTransaksi,
+            'isPaidScreen' => $isPaidScreen,
         ]);
     }
 
@@ -270,9 +276,10 @@ class KasirPosController extends Controller
         }
 
         $warning = null;
+        $missingItems = [];
         if ($trx->status_pembayaran === 'unpaid') {
             try {
-                $this->syncRmeCart($trx, $rme);
+                $missingItems = $this->syncRmeCart($trx, $rme);
             } catch (\Throwable $exception) {
                 Log::warning('kasir.pos.sync_rme_failed', [
                     'id_transaksi' => $trx->id_transaksi,
@@ -281,11 +288,18 @@ class KasirPosController extends Controller
                 ]);
                 $warning = 'Transaksi berhasil dipilih, tapi auto-sync dari RME gagal. '
                     .'Silakan tambah item manual atau hubungi admin untuk cek master item.';
+                if (app()->environment(['local', 'development'])) {
+                    $warning .= ' (debug: '.$exception->getMessage().')';
+                }
             }
         }
 
+        if ($warning === null && $missingItems !== []) {
+            $warning = 'Sebagian item resep tidak ditemukan: '.implode(', ', $missingItems).'.';
+        }
+
         if ($rme->eResep && $rme->eResep->status_eresep !== 'final') {
-            $warning = 'e-Resep belum final (menunggu dokter).';
+            $warning = trim(($warning ? $warning.' ' : '').'e-Resep belum final (menunggu dokter).');
         }
 
         $redirect = redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
@@ -436,8 +450,9 @@ class KasirPosController extends Controller
         }
 
         $warning = null;
+        $missingItems = [];
         try {
-            $this->syncRmeCart($trx, $rme);
+            $missingItems = $this->syncRmeCart($trx, $rme);
         } catch (\Throwable $exception) {
             Log::warning('kasir.pos.copy_eresep_failed', [
                 'id_transaksi' => $trx->id_transaksi,
@@ -445,6 +460,14 @@ class KasirPosController extends Controller
                 'error' => $exception->getMessage(),
             ]);
             $warning = 'Sebagian item resep tidak bisa ditambahkan otomatis (cek master item).';
+            if (app()->environment(['local', 'development'])) {
+                $warning .= ' (debug: '.$exception->getMessage().')';
+            }
+            session()->flash('pos_warning', $warning);
+        }
+
+        if ($warning === null && $missingItems !== []) {
+            $warning = 'Sebagian item resep tidak ditemukan: '.implode(', ', $missingItems).'.';
             session()->flash('pos_warning', $warning);
         }
 
@@ -559,34 +582,49 @@ class KasirPosController extends Controller
             abort(409, 'Transaksi terkunci. Tidak bisa mengubah keranjang.');
         }
 
-        DB::transaction(function () use ($trx, $payload) {
-            $item = Item::whereKey($payload['id_item'])->firstOrFail();
+        try {
+            DB::transaction(function () use ($trx, $payload, $cartService) {
+                $item = Item::whereKey($payload['id_item'])->firstOrFail();
 
-            $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
-                ->where('id_item', $item->id_item)
-                ->first();
+                $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                    ->where('id_item', $item->id_item)
+                    ->first();
 
-            if (! $detail) {
-                $detail = new DetailTransaksi([
-                    'id_transaksi' => $trx->id_transaksi,
-                    'id_item' => $item->id_item,
-                    'nama_item_snapshot' => $item->nama_item,
-                    'satuan_snapshot' => $item->satuan,
-                    'qty' => 1,
-                    'harga_satuan' => (int) $item->harga_default,
-                    'subtotal' => (int) $item->harga_default,
-                    'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
-                    'source' => 'manual',
-                ]);
-                $detail->save();
-            } else {
-                $detail->qty += 1;
-                $detail->subtotal = $detail->qty * (int) $detail->harga_satuan;
-                $detail->save();
-            }
+                $nextQty = $detail ? $detail->qty + 1 : 1;
+                $unitInfo = $cartService->resolveUnitInfo($item, $detail?->satuan_snapshot);
+                if (! $cartService->isServiceItem($item)) {
+                    $available = (int) ($item->stok ?? 0);
+                    $baseQty = $cartService->toBaseQty($nextQty, $unitInfo['factor_to_base']);
+                    if ($available < $baseQty) {
+                        throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
+                    }
+                }
 
-            $this->refreshTotals($trx->refresh());
-        });
+                if (! $detail) {
+                    $detail = new DetailTransaksi([
+                        'id_transaksi' => $trx->id_transaksi,
+                        'id_item' => $item->id_item,
+                        'nama_item_snapshot' => $item->nama_item,
+                        'satuan_snapshot' => $unitInfo['unit'],
+                        'qty' => 1,
+                        'harga_satuan' => $unitInfo['unit_price'],
+                        'subtotal' => (int) $unitInfo['unit_price'],
+                        'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
+                        'source' => 'manual',
+                    ]);
+                    $detail->save();
+                } else {
+                    $detail->qty += 1;
+                    $detail->harga_satuan = $unitInfo['unit_price'];
+                    $detail->subtotal = $detail->qty * (int) $detail->harga_satuan;
+                    $detail->save();
+                }
+
+                $this->refreshTotals($trx->refresh());
+            });
+        } catch (RuntimeException $exception) {
+            return back()->withErrors(['items' => $exception->getMessage()]);
+        }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
     }
@@ -609,19 +647,95 @@ class KasirPosController extends Controller
             abort(409, 'Transaksi terkunci. Tidak bisa mengubah keranjang.');
         }
 
-        DB::transaction(function () use ($trx, $id_detail, $payload) {
-            $detail = DetailTransaksi::whereKey($id_detail)
-                ->where('id_transaksi', $trx->id_transaksi)
-                ->first();
+        try {
+            DB::transaction(function () use ($trx, $id_detail, $payload, $cartService) {
+                $detail = DetailTransaksi::whereKey($id_detail)
+                    ->where('id_transaksi', $trx->id_transaksi)
+                    ->first();
 
-            if ($detail) {
-                $detail->qty = $payload['qty'];
-                $detail->subtotal = $detail->qty * (int) $detail->harga_satuan;
-                $detail->save();
-            }
+                if ($detail) {
+                    $item = Item::whereKey($detail->id_item)->first();
+                    if ($item) {
+                        $unit = $detail->satuan_snapshot ?? $item->satuan;
+                        $unitInfo = $cartService->resolveUnitInfo($item, $unit);
+                        $qty = (int) $payload['qty'];
 
-            $this->refreshTotals($trx->refresh());
-        });
+                        if (! $cartService->isServiceItem($item)) {
+                            $available = (int) ($item->stok ?? 0);
+                            $baseQty = $cartService->toBaseQty($qty, $unitInfo['factor_to_base']);
+                            if ($baseQty > $available) {
+                                throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
+                            }
+                        }
+
+                        $detail->satuan_snapshot = $unitInfo['unit'];
+                        $detail->harga_satuan = $unitInfo['unit_price'];
+                        $detail->qty = $qty;
+                        $detail->subtotal = $detail->qty * (int) $detail->harga_satuan;
+                        $detail->save();
+                    }
+                }
+
+                $this->refreshTotals($trx->refresh());
+            });
+        } catch (RuntimeException $exception) {
+            return back()->withErrors(['items' => $exception->getMessage()]);
+        }
+
+        return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
+    }
+
+    public function updateUnit(Request $request, string $id_transaksi, int $id_detail): RedirectResponse
+    {
+        $kasir = $this->requireKasir();
+
+        $payload = $request->validate([
+            'satuan' => ['required', 'string'],
+        ]);
+
+        $trx = TransaksiPenjualan::whereKey($id_transaksi)->first();
+        if (! $trx) {
+            return back()->withErrors(['transaksi' => 'Transaksi tidak ditemukan.']);
+        }
+
+        $cartService = app(PosCartService::class);
+        if ($cartService->isLocked($trx)) {
+            abort(409, 'Transaksi terkunci. Tidak bisa mengubah keranjang.');
+        }
+
+        try {
+            DB::transaction(function () use ($trx, $id_detail, $payload, $cartService) {
+                $detail = DetailTransaksi::whereKey($id_detail)
+                    ->where('id_transaksi', $trx->id_transaksi)
+                    ->first();
+
+                if ($detail) {
+                    $item = Item::whereKey($detail->id_item)->first();
+                    if ($item) {
+                        $unitInfo = $cartService->resolveUnitInfo($item, $payload['satuan']);
+                        $qty = (int) $detail->qty;
+
+                        if (! $cartService->isServiceItem($item)) {
+                            $available = (int) ($item->stok ?? 0);
+                            $baseQty = $cartService->toBaseQty($qty, $unitInfo['factor_to_base']);
+                            if ($baseQty > $available) {
+                                throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
+                            }
+                        }
+
+                        $detail->satuan_snapshot = $unitInfo['unit'];
+                        $detail->harga_satuan = $unitInfo['unit_price'];
+                        $detail->qty = $qty;
+                        $detail->subtotal = $detail->qty * (int) $detail->harga_satuan;
+                        $detail->save();
+                    }
+                }
+
+                $this->refreshTotals($trx->refresh());
+            });
+        } catch (RuntimeException $exception) {
+            return back()->withErrors(['items' => $exception->getMessage()]);
+        }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
     }
@@ -919,12 +1033,18 @@ class KasirPosController extends Controller
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
     }
 
-    private function syncRmeCart(TransaksiPenjualan $trx, Rme $rme): void
+    private function syncRmeCart(TransaksiPenjualan $trx, Rme $rme): array
     {
         $jasaItem = $this->resolveJasaItem();
+        $rme->loadMissing('layanan');
+        $missingItems = [];
 
         $existingJasa = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
             ->where('id_item', $jasaItem->id_item)
+            ->where(function ($query) {
+                $query->whereNull('nama_item_snapshot')
+                    ->orWhere('nama_item_snapshot', 'not like', 'Layanan:%');
+            })
             ->first();
 
         if (! $existingJasa) {
@@ -945,66 +1065,125 @@ class KasirPosController extends Controller
             ->orderByDesc('id_eresep')
             ->first();
 
-        if (! $eResep) {
-            $this->refreshTotals($trx->refresh());
-            return;
-        }
-
-        if ($eResep->status_eresep !== 'final') {
-            $this->refreshTotals($trx->refresh());
-            return;
-        }
-
-        if ($trx->id_eresep !== $eResep->id_eresep) {
-            $trx->id_eresep = $eResep->id_eresep;
-            $trx->save();
-        }
-
-        $missingItems = [];
-        $eResepItems = EResepItem::where('id_eresep', $eResep->id_eresep)->get();
-        foreach ($eResepItems as $eItem) {
-            $item = Item::whereKey($eItem->id_item)->first();
-            if (! $item) {
-                $missingItems[] = $eItem->id_item;
+        $totalLayanan = 0;
+        $names = [];
+        foreach ($rme->layanan as $layanan) {
+            $qty = (int) ($layanan->qty ?? 1);
+            $tarif = (int) ($layanan->tarif ?? 0);
+            if ($qty < 1 || $tarif < 1) {
                 continue;
             }
-
-            $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
-                ->where('id_item', $item->id_item)
-                ->where('source', 'eresep')
-                ->first();
-
-            $namaSnapshot = $eItem->nama_item_snapshot ?: $item->nama_item;
-            $qty = (int) ($eItem->qty ?? 1);
-
-            if (! $detail) {
-                DetailTransaksi::create([
-                    'id_transaksi' => $trx->id_transaksi,
-                    'id_item' => $item->id_item,
-                    'nama_item_snapshot' => $namaSnapshot,
-                    'satuan_snapshot' => $item->satuan,
-                    'qty' => $qty,
-                    'harga_satuan' => (int) $item->harga_default,
-                    'subtotal' => $qty * (int) $item->harga_default,
-                    'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
-                    'source' => 'eresep',
-                ]);
-            } else {
-                $detail->nama_item_snapshot = $namaSnapshot;
-                $detail->satuan_snapshot = $item->satuan;
-                $detail->qty = $qty;
-                $detail->harga_satuan = (int) $item->harga_default;
-                $detail->subtotal = $qty * (int) $item->harga_default;
-                $detail->kode_akun_pendapatan = $item->kode_akun_pendapatan;
-                $detail->save();
+            $totalLayanan += $qty * $tarif;
+            if ($layanan->nama_layanan) {
+                $names[] = trim((string) $layanan->nama_layanan);
             }
         }
 
-        if ($missingItems !== []) {
-            throw new \RuntimeException('Item resep tidak ditemukan: '.implode(', ', $missingItems));
+        $names = array_values(array_unique(array_filter($names)));
+        if ($totalLayanan > 0 && $names !== []) {
+            $label = 'Layanan ('.count($names).'): '.implode('; ', $names);
+            if (strlen($label) > 180) {
+                $label = substr($label, 0, 177).'...';
+            }
+
+            $layananDetail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                ->where('id_item', $jasaItem->id_item)
+                ->where('source', 'manual')
+                ->where('nama_item_snapshot', 'like', 'Layanan%')
+                ->first();
+
+            if ($layananDetail) {
+                $layananDetail->nama_item_snapshot = $label;
+                $layananDetail->satuan_snapshot = $jasaItem->satuan ?? '-';
+                $layananDetail->qty = 1;
+                $layananDetail->harga_satuan = $totalLayanan;
+                $layananDetail->subtotal = $totalLayanan;
+                $layananDetail->kode_akun_pendapatan = $jasaItem->kode_akun_pendapatan;
+                $layananDetail->save();
+            } else {
+                DetailTransaksi::create([
+                    'id_transaksi' => $trx->id_transaksi,
+                    'id_item' => $jasaItem->id_item,
+                    'nama_item_snapshot' => $label,
+                    'satuan_snapshot' => $jasaItem->satuan ?? '-',
+                    'qty' => 1,
+                    'harga_satuan' => $totalLayanan,
+                    'subtotal' => $totalLayanan,
+                    'kode_akun_pendapatan' => $jasaItem->kode_akun_pendapatan,
+                    'source' => 'manual',
+                ]);
+            }
+        } else {
+            DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                ->where('id_item', $jasaItem->id_item)
+                ->where('source', 'manual')
+                ->where('nama_item_snapshot', 'like', 'Layanan%')
+                ->delete();
+        }
+
+        if ($eResep && $eResep->status_eresep === 'final') {
+            if ($trx->id_eresep !== $eResep->id_eresep) {
+                $trx->id_eresep = $eResep->id_eresep;
+                $trx->save();
+            }
+
+            $eResepItems = EResepItem::where('id_eresep', $eResep->id_eresep)->get();
+            foreach ($eResepItems as $eItem) {
+                $item = Item::whereKey($eItem->id_item)->first();
+                if (! $item) {
+                    $missingItems[] = $eItem->id_item;
+                    continue;
+                }
+
+                $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                    ->where('id_item', $item->id_item)
+                    ->where('source', 'eresep')
+                    ->first();
+
+                $namaSnapshot = $eItem->nama_item_snapshot ?: $item->nama_item;
+                $qty = (int) ($eItem->qty ?? 1);
+                $cartService = app(PosCartService::class);
+                $unitInfo = $cartService->resolveUnitInfo($item, null);
+                if (! $cartService->isServiceItem($item)) {
+                    $available = (int) ($item->stok ?? 0);
+                    $otherQty = (int) DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                        ->where('id_item', $item->id_item)
+                        ->when($detail, function ($query) use ($detail) {
+                            $query->where('id_detail', '!=', $detail->id_detail);
+                        })
+                        ->sum('qty');
+                    $baseQty = $cartService->toBaseQty($qty, $unitInfo['factor_to_base']);
+                    if ($otherQty + $baseQty > $available) {
+                        throw new \RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
+                    }
+                }
+
+                if (! $detail) {
+                    DetailTransaksi::create([
+                        'id_transaksi' => $trx->id_transaksi,
+                        'id_item' => $item->id_item,
+                        'nama_item_snapshot' => $namaSnapshot,
+                        'satuan_snapshot' => $unitInfo['unit'],
+                        'qty' => $qty,
+                        'harga_satuan' => $unitInfo['unit_price'],
+                        'subtotal' => $qty * (int) $unitInfo['unit_price'],
+                        'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
+                        'source' => 'eresep',
+                    ]);
+                } else {
+                    $detail->nama_item_snapshot = $namaSnapshot;
+                    $detail->satuan_snapshot = $unitInfo['unit'];
+                    $detail->qty = $qty;
+                    $detail->harga_satuan = $unitInfo['unit_price'];
+                    $detail->subtotal = $qty * (int) $unitInfo['unit_price'];
+                    $detail->kode_akun_pendapatan = $item->kode_akun_pendapatan;
+                    $detail->save();
+                }
+            }
         }
 
         $this->refreshTotals($trx->refresh());
+        return $missingItems;
     }
 
     private function resolveJasaItem(): Item

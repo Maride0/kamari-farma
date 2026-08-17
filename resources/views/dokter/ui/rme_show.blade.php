@@ -8,7 +8,7 @@
         $owned = $rme->id_dokter && $dokter && $rme->id_dokter === $dokter->id_dokter;
         $editable = $status === 'draft' && $owned;
         $dokterName = $rme->dokter?->user?->name ?? $dokter?->user?->name ?? '-';
-        $dokterSip = $rme->dokter?->sip ?? $dokter?->sip ?? '-';
+        $dokterSip = $rme->dokter?->nomor_izin_praktik ?? $dokter?->nomor_izin_praktik ?? '-';
         $tglKunjungan = $rme->tgl_kunjungan?->format('d/m/Y') ?? $rme->created_at?->format('d/m/Y') ?? '-';
         $timezone = config('app.timezone');
         $waktuKunjungan = $rme->created_at?->timezone($timezone)->format('H:i') ?? '-';
@@ -229,7 +229,7 @@
                                     name="lingkar_kepala"
                                     class="{{ $inputClass }} {{ $mutedClass }}"
                                     placeholder="cm"
-                                    value="{{ old('lingkar_kepala', $rme->lingkar_kepala) }}"
+                                    value="{{ ($value = old('lingkar_kepala', $rme->lingkar_kepala)) !== null ? rtrim(rtrim((string) $value, '0'), '.') : '' }}"
                                     @if (! $editable) readonly @endif
                                 >
                             </div>
@@ -241,7 +241,7 @@
                                     name="lingkar_perut"
                                     class="{{ $inputClass }} {{ $mutedClass }}"
                                     placeholder="cm"
-                                    value="{{ old('lingkar_perut', $rme->lingkar_perut) }}"
+                                    value="{{ ($value = old('lingkar_perut', $rme->lingkar_perut)) !== null ? rtrim(rtrim((string) $value, '0'), '.') : '' }}"
                                     @if (! $editable) readonly @endif
                                 >
                             </div>
@@ -323,7 +323,8 @@
                         @enderror
                     </div>
 
-                    <label class="mb-2 mt-6 block text-sm font-semibold text-slate-900">Diagnosis tambahan (opsional)</label>
+                    <label class="mb-2 mt-6 block text-sm font-semibold text-slate-900">Diagnosis tambahan</label>
+                    <p class="text-xs text-slate-500">Gunakan kolom ini apabila diagnosis tidak tersedia dalam daftar ICD-10.</p>
                     <input
                         type="text"
                         name="diagnosis_text"
@@ -332,6 +333,166 @@
                         value="{{ old('diagnosis_text', $rme->diagnosis_text) }}"
                         @if (! $editable) readonly @endif
                     >
+                </div>
+
+                <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-widest text-slate-500">Tindakan & Layanan Medis</p>
+                            <p class="mt-1 text-sm text-slate-600">Catat tindakan, lab, atau imunisasi sebagai jasa layanan.</p>
+                            @if ($errors->has('rows.*'))
+                                <p class="mt-2 text-xs font-semibold text-rose-600">Periksa kembali data layanan medis yang diinput.</p>
+                            @endif
+                        </div>
+                        @if ($editable)
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                id="btnAddLayanan"
+                            >
+                                + Tambah Layanan
+                            </button>
+                        @endif
+                    </div>
+
+                    @php
+                        $oldJenis = old('layanan_jenis', []);
+                        $oldNama = old('layanan_nama', []);
+                        $oldQty = old('layanan_qty', []);
+                        $oldTarif = old('layanan_tarif', []);
+                        $oldItemIds = old('layanan_item_id', []);
+                        $oldCatatan = old('layanan_catatan', []);
+                        $oldIds = old('layanan_id', []);
+                        $layananRows = [];
+
+                        if (! empty($oldJenis)) {
+                            foreach ($oldJenis as $idx => $jenis) {
+                                $layananRows[] = [
+                                    'id' => $oldIds[$idx] ?? null,
+                                    'jenis' => $jenis,
+                                    'nama' => $oldNama[$idx] ?? '',
+                                    'item_id' => $oldItemIds[$idx] ?? '',
+                                    'qty' => $oldQty[$idx] ?? 1,
+                                    'tarif' => $oldTarif[$idx] ?? 0,
+                                    'catatan' => $oldCatatan[$idx] ?? '',
+                                ];
+                            }
+                        } else {
+                            foreach ($rme->layanan as $row) {
+                                $layananRows[] = [
+                                    'id' => $row->id,
+                                    'jenis' => $row->jenis_layanan,
+                                    'nama' => $row->nama_layanan,
+                                    'item_id' => '',
+                                    'qty' => $row->qty,
+                                    'tarif' => $row->tarif,
+                                    'catatan' => $row->catatan,
+                                ];
+                            }
+                        }
+                        $totalJasa = 0;
+                        foreach ($layananRows as $row) {
+                            $qtyRaw = preg_replace('/\D/', '', (string) ($row['qty'] ?? ''));
+                            $tarifRaw = preg_replace('/\D/', '', (string) ($row['tarif'] ?? ''));
+                            $qty = (int) ($qtyRaw !== '' ? $qtyRaw : 0);
+                            $tarif = (int) ($tarifRaw !== '' ? $tarifRaw : 0);
+                            $totalJasa += max($qty, 0) * max($tarif, 0);
+                        }
+                    @endphp
+
+                    <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200">
+                        <table class="w-full table-fixed text-sm">
+                            <colgroup>
+                                <col class="w-24">
+                                <col class="w-auto max-w-[320px]">
+                                <col class="w-20">
+                                <col class="w-28">
+                                <col class="w-28">
+                                <col class="w-56">
+                                @if ($editable)
+                                    <col class="w-20">
+                                @endif
+                            </colgroup>
+                            <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
+                                <tr>
+                                    <th class="px-3 py-2">Jenis</th>
+                                    <th class="px-3 py-2 w-[280px]">Layanan</th>
+                                    <th class="px-3 py-2 text-center">Qty</th>
+                                    <th class="px-3 py-2 text-right">Tarif</th>
+                                    <th class="px-3 py-2 text-right">Subtotal</th>
+                                    <th class="px-3 py-2">Catatan</th>
+                                    @if ($editable)
+                                        <th class="px-3 py-2 text-right">Aksi</th>
+                                    @endif
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100" id="layananRows">
+                                @forelse ($layananRows as $row)
+                                    <tr class="layanan-row">
+                                        @if ($editable)
+                                            <td class="px-3 py-2">
+                                                <input type="hidden" name="layanan_id[]" value="{{ $row['id'] }}">
+                                                <select name="layanan_jenis[]" class="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700">
+                                                    <option value="">Pilih jenis</option>
+                                                    <option value="tindakan" @selected($row['jenis'] === 'tindakan')>Tindakan</option>
+                                                    <option value="lab" @selected($row['jenis'] === 'lab')>Lab</option>
+                                                    <option value="imunisasi" @selected($row['jenis'] === 'imunisasi')>Imunisasi</option>
+                                                </select>
+                                            </td>
+                                            <td class="px-3 py-2">
+                                                <div class="space-y-1">
+                                                    <input type="hidden" name="layanan_nama[]" value="{{ $row['nama'] }}">
+                                                    <input type="hidden" name="layanan_tarif[]" value="{{ $row['tarif'] }}">
+                                                    <div class="max-w-[320px] truncate">
+                                                        <select name="layanan_item_id[]" class="w-full truncate rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700" data-layanan-preset data-current-nama="{{ $row['nama'] }}" data-current-id="{{ $row['item_id'] }}">
+                                                            <option value="">Pilih layanan</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td class="px-3 py-2 text-center">
+                                                <input type="number" name="layanan_qty[]" min="1" value="{{ $row['qty'] }}" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 text-center">
+                                            </td>
+                                            <td class="px-3 py-2 text-right">
+                                                <span class="min-w-[120px] whitespace-nowrap text-xs font-semibold text-slate-900" data-tarif-display>Rp 0</span>
+                                            </td>
+                                            <td class="px-3 py-2 text-right font-semibold text-slate-900 whitespace-nowrap">
+                                                Rp <span data-subtotal>0</span>
+                                            </td>
+                                            <td class="px-3 py-2">
+                                                <input type="text" name="layanan_catatan[]" value="{{ $row['catatan'] }}" class="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700" placeholder="Catatan (opsional)">
+                                            </td>
+                                            <td class="px-3 py-2 text-right">
+                                                <button type="button" class="rounded-md border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50" data-layanan-remove>Hapus</button>
+                                            </td>
+                                        @else
+                                            <td class="px-3 py-2 uppercase text-xs font-semibold text-slate-600">{{ $row['jenis'] }}</td>
+                                            <td class="px-3 py-2 text-slate-900">{{ $row['nama'] }}</td>
+                                            <td class="px-3 py-2 text-center text-slate-700">{{ $row['qty'] }}</td>
+                                            <td class="px-3 py-2 text-right text-slate-700">Rp {{ number_format((int) $row['tarif'], 0, ',', '.') }}</td>
+                                            <td class="px-3 py-2 text-right font-semibold text-slate-900">Rp {{ number_format((int) $row['tarif'] * (int) $row['qty'], 0, ',', '.') }}</td>
+                                            <td class="px-3 py-2 text-slate-600">{{ $row['catatan'] ?: '-' }}</td>
+                                        @endif
+                                    </tr>
+                                @empty
+                                    @if (! $editable)
+                                        <tr>
+                                            <td colspan="6" class="px-3 py-6 text-center text-xs text-slate-500">Belum ada layanan.</td>
+                                        </tr>
+                                    @endif
+                                @endforelse
+                            </tbody>
+                            <tfoot class="bg-slate-50">
+                                <tr>
+                                    <td colspan="{{ $editable ? 4 : 3 }}" class="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Total Jasa</td>
+                                    <td class="px-3 py-2 text-right font-semibold text-slate-900">
+                                        <span class="whitespace-nowrap tabular-nums" data-layanan-total-display>Rp {{ number_format($totalJasa, 0, ',', '.') }}</span>
+                                    </td>
+                                    <td colspan="{{ $editable ? 2 : 2 }}" class="px-3 py-2"></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
                 </div>
 
                 <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -494,6 +655,223 @@
 
             icdInput.addEventListener('input', syncIcd10Id);
             icdInput.addEventListener('change', syncIcd10Id);
+        })();
+    </script>
+
+    <script>
+        (function () {
+            var rowsContainer = document.getElementById('layananRows');
+            var addButton = document.getElementById('btnAddLayanan');
+            var totalDisplay = document.querySelector('[data-layanan-total-display]');
+            var jasaEndpoint = "{{ route('dokter.ui.items.jasa') }}";
+            if (!rowsContainer) {
+                if (!rowsContainer) {
+                    console.warn('Tbody layanan tidak ditemukan: #layananRows');
+                }
+                return;
+            }
+
+            var jasaCache = {};
+
+            function formatNumber(value) {
+                return Number(value || 0).toLocaleString('id-ID');
+            }
+
+            function parseNumber(value) {
+                var raw = String(value || '').replace(/[^0-9]/g, '');
+                return raw ? parseInt(raw, 10) : 0;
+            }
+
+            function fetchJasaItems(jenis) {
+                if (!jenis) {
+                    return Promise.resolve([]);
+                }
+                if (jasaCache[jenis]) {
+                    return Promise.resolve(jasaCache[jenis]);
+                }
+                var url = jasaEndpoint + '?jenis=' + encodeURIComponent(jenis);
+                return fetch(url, { headers: { 'Accept': 'application/json' } })
+                    .then(function (response) { return response.ok ? response.json() : []; })
+                    .then(function (items) {
+                        jasaCache[jenis] = Array.isArray(items) ? items : [];
+                        return jasaCache[jenis];
+                    })
+                    .catch(function () { return []; });
+            }
+
+            function buildPresetOptions(select, jenis, currentValue, currentName) {
+                if (!jenis) {
+                    select.innerHTML = '<option value="">Pilih jenis dulu</option>';
+                    select.disabled = true;
+                    return;
+                }
+                select.disabled = false;
+                select.innerHTML = '<option value="">Pilih layanan</option>';
+                if (!jenis) {
+                    return;
+                }
+                fetchJasaItems(jenis).then(function (items) {
+                    items.forEach(function (item) {
+                        var option = document.createElement('option');
+                        option.value = item.id_item;
+                        option.textContent = item.nama_item;
+                        option.setAttribute('data-nama', item.nama_item);
+                        option.setAttribute('data-tarif', item.harga_default);
+                        if (currentValue && currentValue === item.id_item) {
+                            option.selected = true;
+                        } else if (!currentValue && currentName && currentName === item.nama_item) {
+                            option.selected = true;
+                        }
+                        select.appendChild(option);
+                    });
+                });
+            }
+
+            function computeTotals() {
+                var total = 0;
+                rowsContainer.querySelectorAll('.layanan-row').forEach(function (row) {
+                    var qtyInput = row.querySelector('input[name="layanan_qty[]"]');
+                    var tarifInput = row.querySelector('input[name="layanan_tarif[]"]');
+                    var subtotalEl = row.querySelector('[data-subtotal]');
+                    var tarifDisplay = row.querySelector('[data-tarif-display]');
+                    if (!qtyInput || !tarifInput || !subtotalEl) {
+                        return;
+                    }
+                    var qty = parseNumber(qtyInput.value);
+                    var tarif = parseNumber(tarifInput.value);
+                    var subtotal = Math.max(qty, 0) * Math.max(tarif, 0);
+                    subtotalEl.textContent = formatNumber(subtotal);
+                    if (tarifDisplay) {
+                        tarifDisplay.textContent = 'Rp ' + formatNumber(tarif);
+                    }
+                    total += subtotal;
+                });
+                if (totalDisplay) {
+                    totalDisplay.textContent = 'Rp ' + formatNumber(total);
+                }
+            }
+
+            function bindRow(row) {
+                row.querySelectorAll('input[name="layanan_qty[]"]').forEach(function (input) {
+                    input.addEventListener('input', computeTotals);
+                });
+                var jenisSelect = row.querySelector('select[name="layanan_jenis[]"]');
+                var presetSelect = row.querySelector('[data-layanan-preset]');
+                var namaInput = row.querySelector('input[name="layanan_nama[]"]');
+                var tarifInput = row.querySelector('input[name="layanan_tarif[]"]');
+                if (presetSelect && jenisSelect) {
+                    var currentName = presetSelect.getAttribute('data-current-nama');
+                    var currentId = presetSelect.getAttribute('data-current-id');
+                    buildPresetOptions(presetSelect, jenisSelect.value, currentId, currentName);
+                    jenisSelect.addEventListener('change', function () {
+                        buildPresetOptions(presetSelect, jenisSelect.value);
+                        presetSelect.value = '';
+                        presetSelect.removeAttribute('data-current-nama');
+                        presetSelect.removeAttribute('data-current-id');
+                        if (namaInput) {
+                            namaInput.value = '';
+                        }
+                        if (tarifInput) {
+                            tarifInput.value = '';
+                        }
+                        var subtotalEl = row.querySelector('[data-subtotal]');
+                        if (subtotalEl) {
+                            subtotalEl.textContent = '0';
+                        }
+                        computeTotals();
+                    });
+                    presetSelect.addEventListener('change', function () {
+                        if (!presetSelect.value) {
+                            if (namaInput) {
+                                namaInput.value = '';
+                            }
+                            if (tarifInput) {
+                                tarifInput.value = '';
+                            }
+                            computeTotals();
+                            return;
+                        }
+                        var selected = presetSelect.options[presetSelect.selectedIndex];
+                        if (!selected || !selected.getAttribute) {
+                            return;
+                        }
+                        var nama = selected.getAttribute('data-nama');
+                        var tarif = selected.getAttribute('data-tarif');
+                        if (nama && namaInput) {
+                            namaInput.value = nama;
+                        }
+                        if (tarif && tarifInput) {
+                            tarifInput.value = tarif;
+                            computeTotals();
+                        }
+                    });
+                }
+                var remove = row.querySelector('[data-layanan-remove]');
+                if (remove) {
+                    remove.addEventListener('click', function () {
+                        var idInput = row.querySelector('input[name="layanan_id[]"]');
+                        if (idInput && idInput.value) {
+                            var ok = confirm('Hapus layanan ini?');
+                            if (!ok) {
+                                return;
+                            }
+                        }
+                        row.remove();
+                        computeTotals();
+                    });
+                }
+            }
+
+            rowsContainer.querySelectorAll('.layanan-row').forEach(bindRow);
+
+            if (!addButton) {
+                console.warn('Tombol tambah layanan tidak ditemukan: #btnAddLayanan');
+                return;
+            }
+
+            addButton.addEventListener('click', function () {
+                var row = document.createElement('tr');
+                row.className = 'layanan-row';
+                row.innerHTML = '' +
+                        '<td class="px-3 py-2">' +
+                        '  <input type="hidden" name="layanan_id[]" value="">' +
+                        '  <select name="layanan_jenis[]" class="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700">' +
+                        '    <option value="">Pilih jenis</option>' +
+                        '    <option value="tindakan">Tindakan</option>' +
+                        '    <option value="lab">Lab</option>' +
+                        '    <option value="imunisasi">Imunisasi</option>' +
+                        '  </select>' +
+                        '</td>' +
+                        '<td class="px-3 py-2">' +
+                        '  <div class="space-y-1">' +
+                        '    <input type="hidden" name="layanan_nama[]" value="">' +
+                        '    <input type="hidden" name="layanan_tarif[]" value="">' +
+                        '    <div class="max-w-[320px] truncate">' +
+                        '      <select name="layanan_item_id[]" class="w-full truncate rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700" data-layanan-preset>' +
+                        '        <option value="">Pilih jenis dulu</option>' +
+                        '      </select>' +
+                        '    </div>' +
+                        '  </div>' +
+                        '</td>' +
+                        '<td class="px-3 py-2 text-center">' +
+                        '  <input type="number" name="layanan_qty[]" min="1" value="1" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 text-center">' +
+                        '</td>' +
+                        '<td class="px-3 py-2 text-right">' +
+                        '  <span class="min-w-[120px] whitespace-nowrap text-xs font-semibold text-slate-900" data-tarif-display>Rp 0</span>' +
+                        '</td>' +
+                        '<td class="px-3 py-2 text-right font-semibold text-slate-900 whitespace-nowrap">Rp <span data-subtotal>0</span></td>' +
+                        '<td class="px-3 py-2">' +
+                        '  <input type="text" name="layanan_catatan[]" class="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700" placeholder="Catatan (opsional)">' +
+                        '</td>' +
+                        '<td class="px-3 py-2 text-right">' +
+                        '  <button type="button" class="rounded-md border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50" data-layanan-remove>Hapus</button>' +
+                        '</td>';
+                rowsContainer.appendChild(row);
+                bindRow(row);
+                computeTotals();
+            });
+
+            computeTotals();
         })();
     </script>
 

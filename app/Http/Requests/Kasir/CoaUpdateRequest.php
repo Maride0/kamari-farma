@@ -27,11 +27,17 @@ class CoaUpdateRequest extends FormRequest
     {
         $rules = [
             'nama_akun' => ['required', 'string', 'max:255'],
-            'tipe' => ['required', 'string', 'max:20', Rule::in(['asset', 'liability', 'equity', 'revenue', 'expense'])],
-            'opening_as_of_date' => ['nullable', 'date', 'required_with:opening_amount'],
-            'opening_amount' => ['nullable', 'integer', 'required_with:opening_as_of_date'],
-            'opening_notes' => ['nullable', 'string', 'max:255'],
+            'tipe' => ['required', 'string', 'max:20', Rule::in(['aset', 'kewajiban', 'ekuitas', 'pendapatan', 'beban'])],
+            'status' => ['required', 'string', 'max:10', Rule::in(['aktif', 'nonaktif'])],
         ];
+
+        if (Schema::hasTable('coa_headers')) {
+            $rules['header_id'] = ['required', 'integer', Rule::exists('coa_headers', 'id')];
+        }
+
+        if (Schema::hasColumn('coas', 'normal_balance_override')) {
+            $rules['normal_balance_override'] = ['nullable', 'string', 'size:1', Rule::in(['D', 'K'])];
+        }
 
         if (Schema::hasColumn('coas', 'is_active')) {
             $rules['is_active'] = ['sometimes', 'boolean'];

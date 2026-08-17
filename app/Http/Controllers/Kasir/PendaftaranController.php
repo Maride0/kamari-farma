@@ -22,7 +22,8 @@ class PendaftaranController extends Controller
             ->get();
 
         $dokters = Dokter::query()
-            ->with('user')
+            ->with(['user:id,name'])
+            ->select('id_dokter', 'user_id', 'jadwal_praktek')
             ->orderBy('id_dokter')
             ->get();
 

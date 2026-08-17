@@ -69,43 +69,49 @@
                 </form>
             </div>
 
+            @php
+                $normalBalance = $normalBalance ?? 'D';
+                $saldoLabel = $normalBalance === 'K' ? 'Saldo (K)' : 'Saldo (D)';
+                $accountLabel = $selectedCoa
+                    ? $selectedCoa->kode_akun.' - '.$selectedCoa->nama_akun
+                    : '-';
+            @endphp
+
             @if (! ($filters['kode_akun'] ?? null))
                 <div class="rounded-xl border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
                     Pilih akun untuk melihat buku besar.
                 </div>
             @else
+                @if ($selectedCoa?->header)
+                    <div class="text-xs text-slate-500">
+                        Header akun: {{ $selectedCoa->header->code }} - {{ $selectedCoa->header->name }}
+                    </div>
+                @endif
                 <div class="rounded-xl border border-slate-200 bg-white shadow-sm">
                     <div class="overflow-x-auto">
                         <table class="min-w-full divide-y divide-slate-200 text-sm">
                             <thead class="bg-slate-50">
                                 <tr>
                                     <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Tanggal</th>
-                                    <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Ref</th>
                                     <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Keterangan</th>
+                                    <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Akun</th>
                                     <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Debit</th>
                                     <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Kredit</th>
-                                    <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Saldo</th>
+                                    <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">{{ $saldoLabel }}</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100 bg-white">
-                                @if ($openingBalance !== 0)
-                                    <tr class="bg-slate-50">
-                                        <td class="px-4 py-3 text-slate-600">-</td>
-                                        <td class="px-4 py-3 text-slate-600">Saldo Awal</td>
-                                        <td class="px-4 py-3 text-slate-500">Saldo sebelum periode</td>
-                                        <td class="px-4 py-3 text-right text-slate-600">-</td>
-                                        <td class="px-4 py-3 text-right text-slate-600">-</td>
-                                        <td class="px-4 py-3 text-right font-semibold text-slate-800">{{ number_format($openingBalance, 0, ',', '.') }}</td>
-                                    </tr>
-                                @endif
                                 @forelse ($entries as $entry)
                                     <tr>
                                         <td class="px-4 py-3 text-slate-700">{{ optional($entry->tgl_jurnal)->format('d-m-Y') }}</td>
-                                        <td class="px-4 py-3 text-slate-700">
-                                            <div class="font-semibold text-slate-800">{{ $entry->ref_type }} · {{ $entry->ref_id }}</div>
-                                            <div class="text-xs text-slate-500">{{ $entry->assignment ?? '-' }}</div>
-                                        </td>
                                         <td class="px-4 py-3 text-slate-700">{{ $entry->keterangan ?? '-' }}</td>
+                                        <td class="px-4 py-3 text-slate-700">
+                                            <div class="font-semibold text-slate-800">{{ $accountLabel }}</div>
+                                            <div class="text-xs text-slate-500">{{ $entry->ref_type }} · {{ $entry->ref_id }}</div>
+                                            @if ($entry->assignment)
+                                                <div class="text-xs text-slate-500">{{ $entry->assignment }}</div>
+                                            @endif
+                                        </td>
                                         <td class="px-4 py-3 text-right text-slate-700">
                                             {{ $entry->posisi_dr_cr === 'D' ? number_format($entry->nominal, 0, ',', '.') : '-' }}
                                         </td>
