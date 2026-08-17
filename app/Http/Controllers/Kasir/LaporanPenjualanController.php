@@ -45,8 +45,7 @@ class LaporanPenjualanController extends Controller
         // Screen fields (jumlah_bruto/ppn/jumlah_neto/metode/jenis_transaksi)
         $this->applyReportFields($transactions);
 
-        // PDF-only fields (pdf_total/pdf_total_bersih) so PDF matches accounting meaning:
-        // Total = gross receipt (includes PPN), Total Bersih = Total - PPN
+        // PDF fields reuse the POS-equivalent Subtotal and Total values.
         $this->applyPdfFields($transactions);
 
         $periodLabel = $this->buildPeriodLabel($filters);
@@ -174,7 +173,8 @@ class LaporanPenjualanController extends Controller
             // totals = ['subtotal' => ..., 'ppn' => ..., 'total' => ...]
             $totals = $paymentService->calculateTotals($trx);
 
-            $trx->jumlah_bruto = (int) ($totals['subtotal'] ?? 0); // DPP (without PPN)
+            $trx->jumlah_bruto = (int) ($totals['subtotal'] ?? 0); // Subtotal before discount and PPN
+            $trx->diskon_laporan = (int) ($totals['diskon'] ?? 0);
             $trx->ppn = (int) ($totals['ppn'] ?? 0);
             $trx->jumlah_neto = (int) ($totals['total'] ?? 0);     // gross receipt (includes PPN)
 
@@ -183,22 +183,13 @@ class LaporanPenjualanController extends Controller
     }
 
     /**
-     * PDF-only mapping:
-     * - Total = gross receipt (jumlah_neto)
-     * - Total Bersih = Total - PPN
-     * This matches the accounting flow in your “aliran data”.
+     * PDF mapping uses the same monetary terminology as POS.
      */
     protected function applyPdfFields(Collection $transactions): void
     {
         $transactions->transform(function ($trx) {
-            $gross = (int) ($trx->jumlah_neto ?? 0);  // includes PPN
-            $ppn = (int) ($trx->ppn ?? 0);
-
-            $trx->pdf_total = $gross > 0
-                ? $gross
-                : (int) ($trx->jumlah_bruto ?? 0) + $ppn;
-
-            $trx->pdf_total_bersih = max($trx->pdf_total - $ppn, 0);
+            $trx->pdf_subtotal = (int) ($trx->jumlah_bruto ?? 0);
+            $trx->pdf_total = (int) ($trx->jumlah_neto ?? 0);
 
             return $trx;
         });
@@ -262,7 +253,7 @@ class LaporanPenjualanController extends Controller
         $anchor = $this->resolveAnchorDate($filters, $transactions);
 
         if (! $anchor) {
-            return ['Total Penjualan Hari Ini', ['total' => 0, 'ppn' => 0, 'total_bersih' => 0]];
+            return ['Total Penjualan Hari Ini', ['subtotal' => 0, 'diskon' => 0, 'ppn' => 0, 'total' => 0]];
         }
 
         $rows = $transactions->filter(function ($trx) use ($anchor) {
@@ -296,7 +287,7 @@ class LaporanPenjualanController extends Controller
         $anchor = $this->resolveAnchorDate($filters, $transactions);
 
         if (! $anchor) {
-            return ['Total Penjualan Bulan', ['total' => 0, 'ppn' => 0, 'total_bersih' => 0]];
+            return ['Total Penjualan Bulan', ['subtotal' => 0, 'diskon' => 0, 'ppn' => 0, 'total' => 0]];
         }
 
         $rows = $transactions->filter(function ($trx) use ($anchor) {
@@ -317,9 +308,10 @@ class LaporanPenjualanController extends Controller
     protected function summarizePdfTotals(Collection $transactions): array
     {
         return [
-            'total' => (int) $transactions->sum('pdf_total'),
+            'subtotal' => (int) $transactions->sum('jumlah_bruto'),
+            'diskon' => (int) $transactions->sum('diskon_laporan'),
             'ppn' => (int) $transactions->sum('ppn'),
-            'total_bersih' => (int) $transactions->sum('pdf_total_bersih'),
+            'total' => (int) $transactions->sum('jumlah_neto'),
         ];
     }
 

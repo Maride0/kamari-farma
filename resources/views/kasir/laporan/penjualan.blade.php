@@ -78,16 +78,20 @@
                     <div class="text-sm font-semibold text-slate-800">{{ $dailyLabel ?? 'Total Penjualan Hari Ini' }}</div>
                     <div class="mt-3 grid gap-2 text-sm text-slate-600">
                         <div class="flex items-center justify-between">
-                            <span>Total</span>
-                            <span class="font-semibold text-slate-900">Rp {{ number_format($dailyTotals['total'] ?? 0, 0, ',', '.') }}</span>
+                            <span>Subtotal</span>
+                            <span class="font-semibold text-slate-900">Rp {{ number_format($dailyTotals['subtotal'] ?? 0, 0, ',', '.') }}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span>Diskon</span>
+                            <span class="font-semibold text-slate-900">Rp {{ number_format($dailyTotals['diskon'] ?? 0, 0, ',', '.') }}</span>
                         </div>
                         <div class="flex items-center justify-between">
                             <span>PPN</span>
                             <span class="font-semibold text-slate-900">Rp {{ number_format($dailyTotals['ppn'] ?? 0, 0, ',', '.') }}</span>
                         </div>
                         <div class="flex items-center justify-between">
-                            <span>Total Bersih</span>
-                            <span class="font-semibold text-slate-900">Rp {{ number_format($dailyTotals['total_bersih'] ?? 0, 0, ',', '.') }}</span>
+                            <span>Total</span>
+                            <span class="font-semibold text-slate-900">Rp {{ number_format($dailyTotals['total'] ?? 0, 0, ',', '.') }}</span>
                         </div>
                     </div>
                 </div>
@@ -95,16 +99,20 @@
                     <div class="text-sm font-semibold text-slate-800">{{ $monthLabel ?? 'Total Penjualan Bulan Ini' }}</div>
                     <div class="mt-3 grid gap-2 text-sm text-slate-600">
                         <div class="flex items-center justify-between">
-                            <span>Total</span>
-                            <span class="font-semibold text-slate-900">Rp {{ number_format($monthTotals['total'] ?? 0, 0, ',', '.') }}</span>
+                            <span>Subtotal</span>
+                            <span class="font-semibold text-slate-900">Rp {{ number_format($monthTotals['subtotal'] ?? 0, 0, ',', '.') }}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span>Diskon</span>
+                            <span class="font-semibold text-slate-900">Rp {{ number_format($monthTotals['diskon'] ?? 0, 0, ',', '.') }}</span>
                         </div>
                         <div class="flex items-center justify-between">
                             <span>PPN</span>
                             <span class="font-semibold text-slate-900">Rp {{ number_format($monthTotals['ppn'] ?? 0, 0, ',', '.') }}</span>
                         </div>
                         <div class="flex items-center justify-between">
-                            <span>Total Bersih</span>
-                            <span class="font-semibold text-slate-900">Rp {{ number_format($monthTotals['total_bersih'] ?? 0, 0, ',', '.') }}</span>
+                            <span>Total</span>
+                            <span class="font-semibold text-slate-900">Rp {{ number_format($monthTotals['total'] ?? 0, 0, ',', '.') }}</span>
                         </div>
                     </div>
                 </div>
@@ -119,9 +127,10 @@
                                 <th class="px-4 py-3 text-left font-semibold">No Transaksi</th>
                                 <th class="px-4 py-3 text-left font-semibold">Jenis Transaksi</th>
                                 <th class="px-4 py-3 text-left font-semibold">Metode Pembayaran</th>
-                                <th class="px-4 py-3 text-right font-semibold">Jumlah Bruto</th>
+                                <th class="px-4 py-3 text-right font-semibold">Subtotal</th>
+                                <th class="px-4 py-3 text-right font-semibold">Diskon</th>
                                 <th class="px-4 py-3 text-right font-semibold">PPN</th>
-                                <th class="px-4 py-3 text-right font-semibold">Jumlah Neto</th>
+                                <th class="px-4 py-3 text-right font-semibold">Total</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 text-slate-700">
@@ -132,12 +141,13 @@
                                     <td class="px-4 py-3">{{ $trx->jenis_transaksi }}</td>
                                     <td class="px-4 py-3 uppercase text-xs font-semibold">{{ $trx->metode }}</td>
                                     <td class="px-4 py-3 text-right">{{ number_format($trx->jumlah_bruto, 0, ',', '.') }}</td>
+                                    <td class="px-4 py-3 text-right">{{ number_format($trx->diskon_laporan, 0, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-right">{{ number_format($trx->ppn, 0, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-right font-semibold">{{ number_format($trx->jumlah_neto, 0, ',', '.') }}</td>
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="7" class="px-4 py-8 text-center text-slate-500">
+                                    <td colspan="8" class="px-4 py-8 text-center text-slate-500">
                                         Tidak ada data penjualan pada periode ini.
                                     </td>
                                 </tr>
