@@ -3,16 +3,89 @@
 namespace App\Services;
 
 use App\Models\Dokter;
+use App\Models\DetailTransaksi;
 use App\Models\EResep;
 use App\Models\EResepItem;
 use App\Models\Item;
 use App\Models\Rme;
+use App\Models\TransaksiPenjualan;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 
 class EResepService
 {
+    public function deleteDrafts(array $ids, Dokter $dokter): int
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map(static fn ($id) => trim((string) $id), $ids),
+            static fn (string $id) => $id !== ''
+        )));
+        sort($ids, SORT_STRING);
+
+        if ($ids === []) {
+            throw new RuntimeException('Pilih minimal 1 e-Resep.');
+        }
+
+        return DB::transaction(function () use ($ids, $dokter) {
+            $ereceps = EResep::query()
+                ->whereIn('id_eresep', $ids)
+                ->orderBy('id_eresep')
+                ->lockForUpdate()
+                ->get();
+
+            if ($ereceps->count() !== count($ids)) {
+                throw new RuntimeException('Sebagian e-Resep tidak ditemukan. Tidak ada data yang dihapus.');
+            }
+
+            $rmeIds = $ereceps->pluck('id_rme')
+                ->filter()
+                ->unique()
+                ->sort()
+                ->values();
+            $rmes = Rme::query()
+                ->whereIn('id_rme', $rmeIds)
+                ->orderBy('id_rme')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id_rme');
+
+            foreach ($ereceps as $eresep) {
+                $rme = $eresep->id_rme ? $rmes->get($eresep->id_rme) : null;
+
+                if (! $rme) {
+                    throw new RuntimeException('e-Resep tanpa RME tidak dapat dihapus.');
+                }
+
+                if ($rme->id_dokter !== $dokter->id_dokter) {
+                    throw new AuthorizationException('e-Resep bukan milik dokter ini.');
+                }
+
+                if ($eresep->status_eresep !== 'draft') {
+                    throw new RuntimeException('e-Resep final tidak dapat dihapus.');
+                }
+
+                if (TransaksiPenjualan::where('id_eresep', $eresep->id_eresep)->exists()) {
+                    throw new RuntimeException('e-Resep tidak dapat dihapus karena sudah terhubung ke transaksi penjualan.');
+                }
+
+                if (DetailTransaksi::whereIn(
+                    'eresep_item_id',
+                    $eresep->items()->select('id')
+                )->exists()) {
+                    throw new RuntimeException('e-Resep tidak dapat dihapus karena itemnya sudah terhubung ke transaksi penjualan.');
+                }
+            }
+
+            foreach ($ereceps as $eresep) {
+                $eresep->delete();
+            }
+
+            return $ereceps->count();
+        });
+    }
+
     public function createFromFinalRme(Rme $rme, Dokter $dokter): EResep
     {
         return DB::transaction(function () use ($rme, $dokter) {

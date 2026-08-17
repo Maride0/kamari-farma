@@ -64,13 +64,17 @@
                     @forelse ($ereceps as $eresep)
                         <tr class="hover:bg-slate-50 transition-colors">
                             <td class="px-6 py-4 text-sm text-slate-700">
-                                <input
-                                    type="checkbox"
-                                    name="ids[]"
-                                    value="{{ $eresep->id_eresep }}"
-                                    class="h-4 w-4 rounded border-slate-300 text-blue-600"
-                                    data-select-item
-                                />
+                                @if ($eresep->status_eresep === 'draft' && $eresep->rme?->id_dokter === $dokter->id_dokter)
+                                    <input
+                                        type="checkbox"
+                                        name="ids[]"
+                                        value="{{ $eresep->id_eresep }}"
+                                        class="h-4 w-4 rounded border-slate-300 text-blue-600"
+                                        data-select-item
+                                    />
+                                @else
+                                    <span class="text-slate-300">—</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 text-sm text-slate-700">
                                             {{ $eresep->tgl_eresep ? \Carbon\Carbon::parse($eresep->tgl_eresep)->format('d M Y') : '-' }}

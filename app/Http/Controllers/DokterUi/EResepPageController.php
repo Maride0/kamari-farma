@@ -79,30 +79,20 @@ class EResepPageController extends Controller
         return back()->with('success', 'e-Resep difinalkan.');
     }
 
-    public function cancel(string $id_eresep): RedirectResponse
+    public function cancel(string $id_eresep, EResepService $service): RedirectResponse
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
             abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
-        $eresep = EResep::with('rme')->whereKey($id_eresep)->first();
-        if (! $eresep) {
-            return redirect()
-                ->route('dokter.ui.eresep.index')
-                ->with('error', 'e-Resep sudah dibatalkan atau tidak ditemukan.');
-        }
+        $rmeId = EResep::whereKey($id_eresep)->value('id_rme');
 
-        if ($eresep->rme?->id_dokter && $eresep->rme->id_dokter !== $dokter->id_dokter) {
-            abort(403, 'e-Resep bukan milik dokter ini.');
+        try {
+            $service->deleteDrafts([$id_eresep], $dokter);
+        } catch (RuntimeException $exception) {
+            return back()->withErrors(['eresep' => $exception->getMessage()]);
         }
-
-        if (($eresep->status_eresep ?? 'draft') === 'final') {
-            return back()->withErrors(['eresep' => 'e-Resep sudah final, tidak bisa dibatalkan.']);
-        }
-
-        $rmeId = $eresep->id_rme;
-        $eresep->delete();
 
         $redirect = $rmeId
             ? redirect()->route('dokter.ui.rme.show', $rmeId)
