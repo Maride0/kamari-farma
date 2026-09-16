@@ -50,6 +50,14 @@ class User extends Authenticatable
         ];
     }
 
+    protected static function booted(): void
+    {
+        // Deleting a user cascades to its doctor without firing doctor model events.
+        static::deleting(function (User $user) {
+            $user->dokter()->first()?->assertUnreferenced();
+        });
+    }
+
     public function dokter(): HasOne
     {
         return $this->hasOne(Dokter::class, 'user_id', 'id');

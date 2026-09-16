@@ -19,6 +19,8 @@ class TransaksiPostingService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            app(TransactionIdentityService::class)->assertFinalizable($trx);
+
             if (JurnalEntry::where('ref_type', 'revenue')
                 ->where('ref_id', $trx->id_transaksi)
                 ->exists()) {

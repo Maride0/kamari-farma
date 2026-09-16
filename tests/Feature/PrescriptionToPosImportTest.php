@@ -19,6 +19,10 @@ use App\Services\Kasir\PosCartService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use RuntimeException;
 use Tests\TestCase;
+use App\Services\TransaksiPostingService;
+use App\Http\Controllers\Kasir\KasirPosController;
+use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class PrescriptionToPosImportTest extends TestCase
 {
@@ -234,6 +238,252 @@ class PrescriptionToPosImportTest extends TestCase
             $this->assertPrescriptionUnchanged($prescriptionItem, $original[$prescriptionItem->id]);
         }
         $this->assertSame($originalHeader, $this->prescriptionHeaderSnapshot($fixture['eresep']->refresh()));
+    }
+
+    // These legacy controller actions have no production routes. Exercise them without exposing new endpoints.
+    private function registerAttachmentRoutes(): void
+    {
+        Route::middleware(['web', 'auth', 'role:kasir'])->group(function () {
+            Route::post('/phase1/rme/{id_transaksi}', [KasirPosController::class, 'attachRme'])->name('phase1.rme');
+            Route::post('/phase1/prescription/{id_transaksi}', [KasirPosController::class, 'attachEresep'])->name('phase1.prescription');
+        });
+        Route::getRoutes()->refreshNameLookups();
+    }
+
+    public static function conflictingAttachments(): array
+    {
+        $cases = [];
+        foreach (['selected', 'rme', 'prescription'] as $path) {
+            foreach (['id_dokter', 'id_pasien', 'id_rme'] as $field) {
+                $cases[$path.' '.$field] = [$path, $field];
+            }
+        }
+        return $cases;
+    }
+
+    #[DataProvider('conflictingAttachments')]
+    public function test_attachment_rejects_conflicts_without_changing_identity_or_cart(string $path, string $field): void
+    {
+        $this->registerAttachmentRoutes();
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->transaction($fixture);
+        $otherRme = Rme::create([
+            'id_rme' => 'OTHER-RME', 'id_pasien' => $fixture['patient']->id_pasien,
+            'id_dokter' => $fixture['doctor']->id_dokter, 'tgl_kunjungan' => now()->toDateString(),
+            'status_rme' => 'final',
+        ]);
+        $value = match ($field) {
+            'id_dokter' => $this->doctor()->id_dokter,
+            'id_pasien' => $this->patient()->id_pasien,
+            'id_rme' => $otherRme->id_rme,
+        };
+        $transaction->update(['id_rme' => null, $field => $value]);
+        DetailTransaksi::create([
+            'id_transaksi' => $transaction->id_transaksi, 'id_item' => $fixture['item']->id_item,
+            'nama_item_snapshot' => 'Existing cart item', 'qty' => 1, 'harga_satuan' => 123,
+            'subtotal' => 123, 'kode_akun_pendapatan' => 'REV-DRUG', 'source' => 'manual',
+        ]);
+        $before = $transaction->refresh()->getAttributes();
+        $cart = DetailTransaksi::all()->toArray();
+        $this->actingAs($fixture['cashier']->user);
+        if ($path === 'selected') {
+            $this->post(route('kasir.pos.transaksi.create'), [
+                'id_rme' => $fixture['rme']->id_rme, 'selected_transaksi_id' => $transaction->id_transaksi,
+            ])->assertSessionHasErrors('transaksi');
+        } elseif ($path === 'rme') {
+            $this->postJson(route('phase1.rme', $transaction->id_transaksi), [
+                'id_rme' => $fixture['rme']->id_rme,
+            ])->assertStatus(409);
+        } else {
+            $this->postJson(route('phase1.prescription', $transaction->id_transaksi), [
+                'id_eresep' => $fixture['eresep']->id_eresep,
+                'selected_item_ids' => $fixture['prescriptionItems']->pluck('id')->all(),
+            ])->assertStatus(422);
+        }
+        $this->assertSame($before, $transaction->refresh()->getAttributes());
+        $this->assertSame($cart, DetailTransaksi::all()->toArray());
+        $this->assertSame($fixture['doctor']->id_dokter, $fixture['rme']->refresh()->id_dokter);
+    }
+
+    public static function attachmentPaths(): array
+    {
+        return [['selected'], ['rme'], ['prescription']];
+    }
+
+    #[DataProvider('attachmentPaths')]
+    public function test_empty_transaction_inherits_authoritative_visit_identity(string $path): void
+    {
+        $this->registerAttachmentRoutes();
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->transaction($fixture);
+        $transaction->update(['id_rme' => null, 'id_dokter' => null, 'id_pasien' => null]);
+        $this->actingAs($fixture['cashier']->user);
+        if ($path === 'selected') {
+            $this->post(route('kasir.pos.transaksi.create'), [
+                'id_rme' => $fixture['rme']->id_rme, 'selected_transaksi_id' => $transaction->id_transaksi,
+            ])->assertSessionHasNoErrors();
+        } elseif ($path === 'rme') {
+            $this->postJson(route('phase1.rme', $transaction->id_transaksi), [
+                'id_rme' => $fixture['rme']->id_rme,
+            ])->assertOk();
+        } else {
+            $this->postJson(route('phase1.prescription', $transaction->id_transaksi), [
+                'id_eresep' => $fixture['eresep']->id_eresep,
+                'selected_item_ids' => $fixture['prescriptionItems']->pluck('id')->all(),
+            ])->assertOk();
+        }
+        $this->assertSame($fixture['rme']->only(['id_rme', 'id_pasien', 'id_dokter']),
+            $transaction->refresh()->only(['id_rme', 'id_pasien', 'id_dokter']));
+    }
+
+    public function test_failed_prescription_import_rolls_back_inherited_identity_and_cart(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2, 200]);
+        $transaction = $this->transaction($fixture);
+        $transaction->update(['id_rme' => null, 'id_dokter' => null, 'id_pasien' => null]);
+        $before = $transaction->refresh()->getAttributes();
+        try {
+            app(PosCartService::class)->attachEresep($transaction, $fixture['eresep']->id_eresep,
+                $fixture['prescriptionItems']->pluck('id')->all());
+            $this->fail('Insufficient stock must roll back the entire attachment.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('Stok tidak cukup', $exception->getMessage());
+        }
+        $this->assertSame($before, $transaction->refresh()->getAttributes());
+        $this->assertDatabaseCount('detail_transaksis', 0);
+    }
+
+    public function test_consistent_rme_transfer_and_finalization_succeeds(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->selectRme($fixture);
+        $result = app(TransaksiPostingService::class)->finalize($transaction);
+        $this->assertNotNull($result->finalized_at);
+        $this->assertSame($fixture['doctor']->id_dokter, $result->id_dokter);
+        $this->assertSame($fixture['rme']->id_rme, $result->id_rme);
+        $this->assertSame($fixture['eresep']->id_eresep, $result->id_eresep);
+    }
+
+    public static function invalidFinalizationIdentity(): array
+    {
+        return [['id_pasien', false], ['id_dokter', false], ['id_rme', false],
+            ['id_pasien', true], ['id_dokter', true], ['id_eresep', true]];
+    }
+
+    #[DataProvider('invalidFinalizationIdentity')]
+    public function test_finalization_rejects_missing_or_contradictory_identity_without_side_effects(string $field, bool $conflict): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->selectRme($fixture);
+        $value = null;
+        if ($conflict) {
+            $value = match ($field) {
+                'id_pasien' => $this->patient()->id_pasien,
+                'id_dokter' => $this->doctor()->id_dokter,
+                'id_eresep' => $this->otherPrescription($fixture)->id_eresep,
+            };
+        }
+        $transaction->update([$field => $value]);
+        $before = $transaction->refresh()->getAttributes();
+        $stock = $fixture['item']->refresh()->stok;
+        try {
+            app(TransaksiPostingService::class)->finalize($transaction);
+            $this->fail('Invalid identity must not finalize.');
+        } catch (RuntimeException $exception) {
+            $this->assertNotEmpty($exception->getMessage());
+        }
+        $this->assertSame($before, $transaction->refresh()->getAttributes());
+        $this->assertSame($stock, $fixture['item']->refresh()->stok);
+        $this->assertDatabaseCount('jurnal_entries', 0);
+    }
+
+    public function test_finalization_endpoint_returns_validation_error_for_service_without_visit(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->selectRme($fixture);
+        $transaction->update(['id_rme' => null]);
+        $this->actingAs($fixture['cashier']->user)
+            ->postJson(route('kasir.transaksi.finalize', $transaction->id_transaksi))
+            ->assertStatus(422)->assertJsonPath('message',
+                'Transaksi konsultasi harus memiliki pasien dan dokter yang merawat serta RME yang sesuai.');
+        $this->assertNull($transaction->refresh()->finalized_at);
+    }
+
+    public function test_existing_internal_prescription_blocks_a_different_rme_before_cart_sync(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $other = $this->otherPrescription($fixture);
+        $transaction = $this->transaction($fixture, $other->id_eresep);
+        $transaction->update(['id_rme' => null, 'id_dokter' => null, 'id_pasien' => null]);
+        $before = $transaction->refresh()->getAttributes();
+        $this->actingAs($fixture['cashier']->user)->post(route('kasir.pos.transaksi.create'), [
+            'id_rme' => $fixture['rme']->id_rme, 'selected_transaksi_id' => $transaction->id_transaksi,
+        ])->assertSessionHasErrors('transaksi');
+        $this->assertSame($before, $transaction->refresh()->getAttributes());
+        $this->assertDatabaseCount('detail_transaksis', 0);
+    }
+
+    public function test_internal_prescription_header_patient_must_match_its_rme(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->transaction($fixture);
+        $fixture['eresep']->update(['id_pasien' => $this->patient()->id_pasien]);
+        $before = $transaction->refresh()->getAttributes();
+        try {
+            app(PosCartService::class)->attachEresep($transaction, $fixture['eresep']->id_eresep,
+                $fixture['prescriptionItems']->pluck('id')->all());
+            $this->fail('Contradictory prescription patient must be rejected.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('Pasien resep', $exception->getMessage());
+        }
+        $this->assertSame($before, $transaction->refresh()->getAttributes());
+        $this->assertDatabaseCount('detail_transaksis', 0);
+    }
+
+    public function test_orphan_internal_prescription_does_not_assign_transaction_identity(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->transaction($fixture);
+        $fixture['eresep']->update(['id_rme' => null]);
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('e-Resep internal harus memiliki RME.');
+        app(PosCartService::class)->attachEresep($transaction, $fixture['eresep']->id_eresep,
+            $fixture['prescriptionItems']->pluck('id')->all());
+    }
+
+    private function otherPrescription(array $fixture): EResep
+    {
+        $rme = Rme::create([
+            'id_rme' => 'OTHER-RME', 'id_pasien' => $fixture['patient']->id_pasien,
+            'id_dokter' => $this->doctor()->id_dokter, 'tgl_kunjungan' => now()->toDateString(),
+            'status_rme' => 'final',
+        ]);
+        return EResep::create(['id_eresep' => 'OTHER-RX', 'id_rme' => $rme->id_rme]);
+    }
+
+    public function test_identity_endpoint_cannot_replace_existing_doctor_or_patient(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->transaction($fixture);
+        $transaction->update(['id_rme' => null]);
+        $before = $transaction->refresh()->getAttributes();
+        $this->actingAs($fixture['cashier']->user)->post(route('kasir.pos.transaksi.identity', $transaction->id_transaksi), [
+            'id_pasien' => $this->patient()->id_pasien, 'id_dokter' => $this->doctor()->id_dokter,
+        ])->assertSessionHasErrors('transaksi');
+        $this->assertSame($before, $transaction->refresh()->getAttributes());
+    }
+
+    public function test_external_prescription_text_never_assigns_a_structured_doctor(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->transaction($fixture);
+        $transaction->update(['id_rme' => null, 'id_dokter' => null, 'id_pasien' => null]);
+        $fixture['eresep']->forceFill(['id_rme' => null, 'source' => 'external',
+            'external_doctor_name' => $fixture['doctor']->user->name])->save();
+        app(PosCartService::class)->attachEresep($transaction, $fixture['eresep']->id_eresep,
+            $fixture['prescriptionItems']->pluck('id')->all());
+        $this->assertNull($transaction->refresh()->id_dokter);
+        $this->assertNull($transaction->id_rme);
     }
 
     private function fixtureWithPrescription(array $quantities, bool $sameItem = false): array

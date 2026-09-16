@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Validation\ValidationException;
 
 class Rme extends Model
 {
@@ -45,6 +46,17 @@ class Rme extends Model
         'tindakan',
         'status_rme',
     ];
+
+    protected static function booted(): void
+    {
+        static::updating(function (Rme $rme) {
+            if ($rme->getOriginal('id_dokter') !== null && $rme->isDirty('id_dokter')) {
+                throw ValidationException::withMessages([
+                    'id_dokter' => 'Dokter kunjungan tidak dapat diganti. Batalkan kunjungan draft dan daftarkan ulang dengan dokter yang benar.',
+                ]);
+            }
+        });
+    }
 
     protected function casts(): array
     {

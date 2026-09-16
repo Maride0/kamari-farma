@@ -293,6 +293,33 @@ class RmeWorkflowTest extends TestCase
             ->assertDontSee('RME-FINAL');
     }
 
+    public function test_claimed_rme_rejects_doctor_reassignment_payload(): void
+    {
+        $owner = $this->doctor('A');
+        $other = $this->doctor('B');
+        $rme = $this->rme($owner, Rme::STATUS_CLAIMED);
+        $this->actingAs($owner->user)->put(route('dokter.ui.rme.update', $rme), [
+            'id_dokter' => $other->id_dokter, 'keluhan' => 'Attempted change',
+        ])->assertSessionHasErrors('id_dokter');
+        $this->assertSame($owner->id_dokter, $rme->refresh()->id_dokter);
+    }
+
+    public function test_registered_doctor_cannot_be_replaced_or_cleared_on_the_model(): void
+    {
+        $owner = $this->doctor('A');
+        $other = $this->doctor('B');
+        $rme = $this->rme($owner, Rme::STATUS_DRAFT);
+        foreach ([$other->id_dokter, null] as $doctorId) {
+            try {
+                $rme->update(['id_dokter' => $doctorId]);
+                $this->fail('Registered doctor must remain assigned.');
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                $this->assertArrayHasKey('id_dokter', $exception->errors());
+            }
+            $this->assertSame($owner->id_dokter, $rme->refresh()->id_dokter);
+        }
+    }
+
     private function user(string $role): User
     {
         return User::factory()->create([

@@ -6,13 +6,18 @@ use App\Http\Controllers\Controller;
 use App\Models\TransaksiPenjualan;
 use App\Services\TransaksiPostingService;
 use Illuminate\Http\JsonResponse;
+use RuntimeException;
 
 class TransaksiPostingController extends Controller
 {
     public function finalize(string $id_transaksi, TransaksiPostingService $service): JsonResponse
     {
         $trx = TransaksiPenjualan::findOrFail($id_transaksi);
-        $trx = $service->finalize($trx);
+        try {
+            $trx = $service->finalize($trx);
+        } catch (RuntimeException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 422);
+        }
 
         return response()->json([
             'success' => true,

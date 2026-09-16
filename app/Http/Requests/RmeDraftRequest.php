@@ -14,6 +14,7 @@ class RmeDraftRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'id_dokter' => ['prohibited'],
             'tanggal_kunjungan' => ['nullable', 'date'],
             'tgl_kunjungan' => ['nullable', 'date'],
             'keluhan' => ['nullable', 'string'],

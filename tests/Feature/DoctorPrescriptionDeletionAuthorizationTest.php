@@ -150,7 +150,8 @@ class DoctorPrescriptionDeletionAuthorizationTest extends TestCase
     {
         $doctor = $this->doctor();
         $prescription = $this->prescription($doctor, 'draft');
-        $prescription['rme']->update(['id_dokter' => null]);
+        // Simulate a legacy unassigned database record; normal model updates now forbid clearing attribution.
+        Rme::whereKey($prescription['rme']->id_rme)->update(['id_dokter' => null]);
 
         $this->actingAs($doctor->user)
             ->post(route('dokter.ui.eresep.cancel', $prescription['eresep']->id_eresep))

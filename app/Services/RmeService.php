@@ -38,10 +38,6 @@ class RmeService
 
             $this->ensureEditable($rme, $dokter);
 
-            if ($rme->id_dokter === null) {
-                $rme->id_dokter = $dokter->id_dokter;
-            }
-
             $updates = [
                 'tgl_kunjungan' => $payload['tgl_kunjungan'] ?? $rme->tgl_kunjungan,
                 'keluhan' => $payload['keluhan'] ?? $rme->keluhan,

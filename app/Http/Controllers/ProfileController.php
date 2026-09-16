@@ -48,6 +48,8 @@ class ProfileController extends Controller
 
         $user = $request->user();
 
+        $user->dokter()->first()?->assertUnreferenced();
+
         Auth::logout();
 
         $user->delete();

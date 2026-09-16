@@ -10,6 +10,7 @@ use App\Models\Item;
 use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
+use App\Services\TransactionIdentityService;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Illuminate\Support\Str;
@@ -72,10 +73,11 @@ class PosCartService
                 throw new RuntimeException('e-Resep belum final atau tidak ditemukan.');
             }
 
+            $this->assertEditable($trx);
+            app(TransactionIdentityService::class)->inherit($trx, prescription: $eresep);
+
             if ($trx->id_eresep) {
-                if ($trx->id_eresep !== $eresep->id_eresep) {
-                    throw new RuntimeException('Transaksi sudah terhubung dengan e-Resep lain.');
-                }
+                $trx->save();
 
                 return 0;
             }
@@ -159,6 +161,9 @@ class PosCartService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            $this->assertEditable($trx);
+            app(TransactionIdentityService::class)->inherit($trx);
+
             if (! $trx->id_pasien) {
                 throw new RuntimeException('Pilih pasien terlebih dahulu.');
             }
@@ -177,6 +182,7 @@ class PosCartService
             if ($trx->id_rme) {
                 $existing = EResep::where('id_rme', $trx->id_rme)->lockForUpdate()->first();
                 if ($existing) {
+                    app(TransactionIdentityService::class)->inherit($trx, prescription: $existing);
                     if (! $existing->id_pasien && $trx->id_pasien) {
                         $existing->id_pasien = $trx->id_pasien;
                         $existing->save();

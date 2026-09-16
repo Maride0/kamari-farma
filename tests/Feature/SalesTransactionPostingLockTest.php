@@ -465,7 +465,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame(99, $fixture['item']->refresh()->stok);
     }
 
-    private function fixture(bool $accounts = true, bool $withRme = false): array
+    private function fixture(bool $accounts = true, bool $withRme = true): array
     {
         $this->accounts($accounts);
         $cashier = $this->cashier();

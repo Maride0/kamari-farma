@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Validation\ValidationException;
 
 class Dokter extends Model
 {
@@ -24,6 +25,27 @@ class Dokter extends Model
         'jadwal_praktek',
         'persentase_fee',
     ];
+
+    protected static function booted(): void
+    {
+        static::deleting(fn (Dokter $dokter) => $dokter->assertUnreferenced());
+        static::updating(function (Dokter $dokter) {
+            if ($dokter->isDirty('user_id')) {
+                $dokter->assertUnreferenced();
+            }
+        });
+    }
+
+    public function assertUnreferenced(): void
+    {
+        if ($this->rmes()->exists() || $this->transaksiPenjualans()->exists()
+            || JurnalEntry::whereIn('ref_type', ['doctor_fee', 'doctor_fee_settlement'])
+                ->where('assignment', 'doctor_id:'.$this->id_dokter)->exists()) {
+            throw ValidationException::withMessages([
+                'dokter' => 'Dokter memiliki riwayat klinis atau transaksi dan tidak dapat dihapus atau diganti akunnya. Nonaktifkan akun pengguna dokter melalui menu Pengguna.',
+            ]);
+        }
+    }
 
     public function user(): BelongsTo
     {

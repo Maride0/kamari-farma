@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
+use App\Services\TransactionIdentityService;
 use App\Models\DetailTransaksi;
 use App\Models\EResep;
 use App\Models\EResepItem;
@@ -246,9 +247,6 @@ class KasirPosController extends Controller
                     if ($trx->status_pembayaran !== 'unpaid' || $cartService->isLocked($trx)) {
                         throw new \RuntimeException('Transaksi terkunci atau sudah dibayar.');
                     }
-                    if ($trx->id_rme && $trx->id_rme !== $rme->id_rme) {
-                        throw new \RuntimeException('Transaksi sudah terhubung dengan RME lain.');
-                    }
                 } else {
                     $trx = TransaksiPenjualan::where('id_rme', $rme->id_rme)
                         ->orderBy('id_transaksi')
@@ -269,6 +267,7 @@ class KasirPosController extends Controller
                         'total' => 0,
                         'status_pembayaran' => 'unpaid',
                     ]);
+                    app(TransactionIdentityService::class)->inherit($trx, $rme, $rme->eResep()->first());
                     $trx->save();
                 } else {
                     if ($cartService->hasRevenuePosting($trx)) {
@@ -283,17 +282,9 @@ class KasirPosController extends Controller
                         return $trx;
                     }
                     $cartService->assertEditable($trx);
-                    if (! $trx->id_pasien && $rme->id_pasien) {
-                        $trx->id_pasien = $rme->id_pasien;
-                    }
-                    if (! $trx->id_dokter && $rme->id_dokter) {
-                        $trx->id_dokter = $rme->id_dokter;
-                    }
+                    app(TransactionIdentityService::class)->inherit($trx, $rme, $rme->eResep()->first());
                     if (! $trx->id_kasir) {
                         $trx->id_kasir = $kasir->id_kasir;
-                    }
-                    if (! $trx->id_rme) {
-                        $trx->id_rme = $rme->id_rme;
                     }
                     if ($trx->isDirty()) {
                         $trx->save();
@@ -408,8 +399,14 @@ class KasirPosController extends Controller
                 $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
                 $cartService->assertEditable($trx);
 
+                foreach (['id_pasien', 'id_dokter'] as $field) {
+                    if ($trx->{$field} !== null && $trx->{$field} !== $payload[$field]) {
+                        throw new RuntimeException('Identitas pasien dan dokter transaksi tidak dapat diganti.');
+                    }
+                }
                 $trx->id_pasien = $payload['id_pasien'];
                 $trx->id_dokter = $payload['id_dokter'];
+                app(TransactionIdentityService::class)->inherit($trx);
                 $trx->id_kasir = $trx->id_kasir ?: $kasir->id_kasir;
                 $trx->save();
             });
@@ -440,23 +437,17 @@ class KasirPosController extends Controller
             return response()->json(['message' => 'RME belum final atau tidak ditemukan.'], 422);
         }
 
-        if ($trx->id_rme && $trx->id_rme !== $rme->id_rme) {
-            return response()->json(['message' => 'Transaksi sudah terhubung dengan RME lain.'], 409);
+        try {
+            DB::transaction(function () use ($trx, $rme, $service) {
+                $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)->lockForUpdate()->firstOrFail();
+                $service->assertEditable($trx);
+                app(TransactionIdentityService::class)->inherit($trx, $rme, $rme->eResep()->first());
+                $trx->id_kasir = $trx->id_kasir ?: $this->requireKasir()->id_kasir;
+                $trx->save();
+            });
+        } catch (RuntimeException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 409);
         }
-
-        if ($trx->id_pasien && $trx->id_pasien !== $rme->id_pasien) {
-            return response()->json(['message' => 'Pasien transaksi berbeda dengan RME terpilih.'], 409);
-        }
-
-        if ($trx->id_dokter && $trx->id_dokter !== $rme->id_dokter) {
-            return response()->json(['message' => 'Dokter transaksi berbeda dengan RME terpilih.'], 409);
-        }
-
-        $trx->id_rme = $rme->id_rme;
-        $trx->id_pasien = $rme->id_pasien;
-        $trx->id_dokter = $rme->id_dokter;
-        $trx->id_kasir = $trx->id_kasir ?: $this->requireKasir()->id_kasir;
-        $trx->save();
 
         $eResep = EResep::where('id_rme', $rme->id_rme)
             ->orderByDesc('id_eresep')
@@ -494,7 +485,12 @@ class KasirPosController extends Controller
         $warning = null;
         $missingItems = [];
         try {
-            $missingItems = $this->syncRmeCart($trx, $rme);
+            $missingItems = DB::transaction(function () use ($trx, $rme, $cartService) {
+                $locked = TransaksiPenjualan::whereKey($trx->id_transaksi)->lockForUpdate()->firstOrFail();
+                $cartService->assertEditable($locked);
+
+                return $this->syncRmeCart($locked, $rme);
+            });
         } catch (\Throwable $exception) {
             Log::warning('kasir.pos.copy_eresep_failed', [
                 'id_transaksi' => $trx->id_transaksi,
@@ -1103,6 +1099,8 @@ class KasirPosController extends Controller
 
     private function syncRmeCart(TransaksiPenjualan $trx, Rme $rme): array
     {
+        app(TransactionIdentityService::class)->inherit($trx, $rme, $rme->eResep()->first());
+        $trx->save();
         $jasaItem = $this->resolveJasaItem();
         $rme->loadMissing('layanan');
         $missingItems = [];
@@ -1203,6 +1201,8 @@ class KasirPosController extends Controller
             $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            app(TransactionIdentityService::class)->inherit($trx, prescription: $eResep);
 
             if ($trx->id_eresep !== null) {
                 return;
