@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\View\View;
+use Illuminate\Validation\ValidationException;
 
 class ProfileController extends Controller
 {
@@ -48,7 +49,11 @@ class ProfileController extends Controller
 
         $user = $request->user();
 
-        $user->dokter()->first()?->assertUnreferenced();
+        try {
+            $user->dokter()->first()?->assertUnreferenced();
+        } catch (ValidationException $exception) {
+            throw $exception->errorBag('userDeletion');
+        }
 
         Auth::logout();
 

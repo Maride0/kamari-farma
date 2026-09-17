@@ -175,6 +175,7 @@ class PosCartService
                         $eresep->id_pasien = $trx->id_pasien;
                         $eresep->save();
                     }
+                    $trx->save();
                     return $eresep->refresh();
                 }
             }

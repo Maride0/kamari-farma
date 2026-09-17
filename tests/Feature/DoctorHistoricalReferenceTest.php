@@ -66,8 +66,21 @@ class DoctorHistoricalReferenceTest extends TestCase
     {
         $doctor = $this->doctor();
         $this->reference($doctor, 'rme');
-        $this->actingAs($doctor->user)->delete(route('profile.destroy'), ['password' => 'password'])
-            ->assertSessionHasErrors('dokter');
+        $this->actingAs($doctor->user)->from(route('profile.edit'))
+            ->delete(route('profile.destroy'), ['password' => 'password'])
+            ->assertRedirect(route('profile.edit'))
+            ->assertSessionHasErrorsIn('userDeletion', 'dokter');
+        $response = $this->get(route('profile.edit'))->assertOk();
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($dom);
+        $forms = $xpath->query('//form[@action="'.route('profile.destroy').'" and .//input[@value="delete"]]');
+        $this->assertCount(1, $forms);
+        $this->assertStringContainsString('Dokter memiliki riwayat klinis atau transaksi dan tidak dapat dihapus', $forms->item(0)->textContent);
+        $modal = $xpath->query('ancestor::div[@x-show="show" and @x-data]', $forms->item(0))->item(0);
+        $this->assertNotNull($modal);
+        $this->assertStringContainsString('show: true', $modal->getAttribute('x-data'));
+        $this->assertSame('display: block;', $modal->getAttribute('style'));
         $this->assertAuthenticatedAs($doctor->user);
         $this->assertDatabaseHas('dokters', ['id_dokter' => $doctor->id_dokter]);
     }

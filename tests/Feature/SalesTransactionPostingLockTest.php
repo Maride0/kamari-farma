@@ -114,6 +114,22 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame($journalSnapshot, JurnalEntry::where('ref_type', 'revenue')->where('ref_id', $first->id_transaksi)->orderBy('id')->get()->toArray());
     }
 
+    public function test_medicine_only_transaction_can_finalize_without_patient_doctor_or_rme(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['trx']->update(['id_pasien' => null, 'id_dokter' => null, 'id_rme' => null]);
+
+        $result = app(TransaksiPostingService::class)->finalize($fixture['trx']);
+
+        $this->assertSame('unpaid', $result->status_pembayaran);
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
+        $this->assertTrue(app(PosCartService::class)->isLocked($result));
+        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $result->id_transaksi]);
+        $this->assertNull($result->id_pasien);
+        $this->assertNull($result->id_dokter);
+        $this->assertNull($result->id_rme);
+    }
+
     public function test_posting_failure_rolls_back_stock_totals_status_and_journals(): void
     {
         $fixture = $this->fixture(accounts: false);

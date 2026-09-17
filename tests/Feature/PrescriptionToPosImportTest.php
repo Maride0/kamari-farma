@@ -353,12 +353,68 @@ class PrescriptionToPosImportTest extends TestCase
         $this->assertDatabaseCount('detail_transaksis', 0);
     }
 
+    public function test_existing_internal_prescription_helper_persists_inherited_identity(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->transaction($fixture, $fixture['eresep']->id_eresep);
+        $transaction->update(['id_pasien' => null, 'id_dokter' => null, 'id_rme' => null]);
+
+        $prescription = app(PosCartService::class)->ensureEresepDraft($transaction);
+
+        $this->assertSame($fixture['eresep']->id_eresep, $prescription->id_eresep);
+        $this->assertSame($fixture['rme']->only(['id_pasien', 'id_dokter', 'id_rme']),
+            $transaction->refresh()->only(['id_pasien', 'id_dokter', 'id_rme']));
+        $this->assertSame('final', $prescription->status_eresep);
+        $this->assertDatabaseCount('e_reseps', 1);
+    }
+
+    public function test_existing_prescription_helper_rejects_conflicting_identity_atomically(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->transaction($fixture, $fixture['eresep']->id_eresep);
+        $transaction->update(['id_pasien' => null, 'id_rme' => null, 'id_dokter' => $this->doctor()->id_dokter]);
+        $before = $transaction->refresh()->getAttributes();
+        try {
+            app(PosCartService::class)->ensureEresepDraft($transaction);
+            $this->fail('Conflicting doctor must be rejected.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('Dokter transaksi berbeda', $exception->getMessage());
+        }
+        $this->assertSame($before, $transaction->refresh()->getAttributes());
+        $this->assertDatabaseCount('detail_transaksis', 0);
+    }
+
+    public function test_failed_item_addition_rolls_back_existing_prescription_identity_inheritance(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $transaction = $this->transaction($fixture, $fixture['eresep']->id_eresep);
+        $transaction->update(['id_pasien' => null, 'id_dokter' => null, 'id_rme' => null]);
+        $before = $transaction->refresh()->getAttributes();
+        try {
+            app(PosCartService::class)->addEresepItem($transaction, $fixture['item']->id_item);
+            $this->fail('Final prescriptions cannot be edited.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('e-Resep sudah final', $exception->getMessage());
+        }
+        $this->assertSame($before, $transaction->refresh()->getAttributes());
+        $this->assertDatabaseCount('detail_transaksis', 0);
+    }
+
     public function test_consistent_rme_transfer_and_finalization_succeeds(): void
     {
         $fixture = $this->fixtureWithPrescription([2]);
         $transaction = $this->selectRme($fixture);
+        foreach (['111' => 'Kas / Bank', '411' => 'Penjualan Obat',
+            '412' => 'Pendapatan Jasa Dokter', '213' => 'PPN Keluaran',
+            '212' => 'Utang Jasa Dokter', '511' => 'Beban Komisi Dokter',
+            '414' => 'Potongan Penjualan'] as $code => $name) {
+            Coa::create(['kode_akun' => $code, 'nama_akun' => $name]);
+        }
         $result = app(TransaksiPostingService::class)->finalize($transaction);
-        $this->assertNotNull($result->finalized_at);
+        $this->assertSame('unpaid', $result->status_pembayaran);
+        $this->assertTrue(app(PosCartService::class)->isLocked($result));
+        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $result->id_transaksi]);
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
         $this->assertSame($fixture['doctor']->id_dokter, $result->id_dokter);
         $this->assertSame($fixture['rme']->id_rme, $result->id_rme);
         $this->assertSame($fixture['eresep']->id_eresep, $result->id_eresep);
@@ -406,7 +462,7 @@ class PrescriptionToPosImportTest extends TestCase
             ->postJson(route('kasir.transaksi.finalize', $transaction->id_transaksi))
             ->assertStatus(422)->assertJsonPath('message',
                 'Transaksi konsultasi harus memiliki pasien dan dokter yang merawat serta RME yang sesuai.');
-        $this->assertNull($transaction->refresh()->finalized_at);
+        $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $transaction->id_transaksi]);
     }
 
     public function test_existing_internal_prescription_blocks_a_different_rme_before_cart_sync(): void
@@ -482,6 +538,9 @@ class PrescriptionToPosImportTest extends TestCase
             'external_doctor_name' => $fixture['doctor']->user->name])->save();
         app(PosCartService::class)->attachEresep($transaction, $fixture['eresep']->id_eresep,
             $fixture['prescriptionItems']->pluck('id')->all());
+        $this->assertNull($transaction->refresh()->id_dokter);
+        $this->assertNull($transaction->id_rme);
+        app(PosCartService::class)->ensureEresepDraft($transaction);
         $this->assertNull($transaction->refresh()->id_dokter);
         $this->assertNull($transaction->id_rme);
     }
