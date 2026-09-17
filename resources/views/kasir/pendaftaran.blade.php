@@ -20,6 +20,8 @@
                 </div>
             @endif
 
+            @include('kasir.doctor-schedules')
+
             <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <form method="POST" action="{{ route('kasir.pendaftaran.store') }}" class="grid gap-4 lg:grid-cols-2">
                     @csrf
@@ -52,13 +54,13 @@
                     <div>
                         <label class="text-sm font-semibold text-slate-700">Dokter</label>
                         <select
-                            name="id_dokter"
+                            name="id_dokter" required @disabled($onDuty->isEmpty())
                             class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
                         >
                             <option value="">Pilih dokter</option>
-                            @foreach ($dokters as $dokter)
-                                <option value="{{ $dokter->id_dokter }}" @selected(old('id_dokter') === $dokter->id_dokter)>
-                                    dr. {{ $dokter->user?->name ?? $dokter->id_dokter }} — {{ $dokter->jadwal_praktek ? $dokter->jadwal_praktek : '(Jadwal belum diisi)' }}
+                            @foreach ($onDuty as $row)
+                                <option value="{{ $row['doctor']->id_dokter }}" @selected(old('id_dokter') === $row['doctor']->id_dokter)>
+                                    dr. {{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }} — {{ $row['current']['label'] }}
                                 </option>
                             @endforeach
                         </select>
@@ -68,16 +70,9 @@
                     </div>
 
                     <div>
-                        <label class="text-sm font-semibold text-slate-700">Tanggal Kunjungan</label>
-                        <input
-                            type="date"
-                            name="tgl_kunjungan"
-                            value="{{ old('tgl_kunjungan', $today) }}"
-                            class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
-                        />
-                        @error('tgl_kunjungan')
-                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
-                        @enderror
+                        <label class="text-sm font-semibold text-slate-700">Waktu Pendaftaran</label>
+                        <p class="mt-2 text-sm text-slate-700">Dicatat otomatis saat disimpan ({{ config('app.timezone') }}).</p>
+                        <p class="text-xs text-slate-500">Tanggal saat ini: {{ $at->format('d-m-Y') }}</p>
                     </div>
 
                     <div class="lg:col-span-2">
@@ -96,7 +91,7 @@
                         <button
                             type="submit"
                             class="inline-flex items-center rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"
-                            @if ($pasiens->isEmpty()) disabled @endif
+                            @disabled($pasiens->isEmpty() || $onDuty->isEmpty())
                         >
                             Simpan Pendaftaran
                         </button>
@@ -136,7 +131,7 @@
                                     <td class="px-4 py-3 text-sm text-slate-700">
                                         {{ $draft->dokter?->user?->name ?? $draft->id_dokter }}
                                     </td>
-                                    <td class="px-4 py-3 text-sm text-slate-700">{{ optional($draft->tgl_kunjungan)->format('d-m-Y') }}</td>
+                                    <td class="px-4 py-3 text-sm text-slate-700">{{ $draft->registered_at?->format('d-m-Y H:i:s') ?? $draft->tgl_kunjungan?->format('d-m-Y').' (jam tidak tercatat)' }}</td>
                                     <td class="px-4 py-3 text-sm text-slate-700">{{ $draft->status_rme }}</td>
                                     <td class="px-4 py-3 text-right">
                                         <form

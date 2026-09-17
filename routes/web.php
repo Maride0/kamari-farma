@@ -74,6 +74,10 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         // Master data
         Route::resource('users', AdminUserController::class)->names('users');
         Route::resource('dokter', AdminDokterController::class)->names('dokter');
+        Route::get('/dokter/{dokter}/schedules', [\App\Http\Controllers\Admin\DoctorScheduleController::class, 'index'])->name('dokter.schedules.index');
+        Route::post('/dokter/{dokter}/schedules', [\App\Http\Controllers\Admin\DoctorScheduleController::class, 'store'])->name('dokter.schedules.store');
+        Route::put('/dokter/{dokter}/schedules/{schedule}', [\App\Http\Controllers\Admin\DoctorScheduleController::class, 'update'])->name('dokter.schedules.update');
+        Route::delete('/dokter/{dokter}/schedules/{schedule}', [\App\Http\Controllers\Admin\DoctorScheduleController::class, 'destroy'])->name('dokter.schedules.destroy');
         Route::resource('coa', AdminCoaController::class)->names('coa');
         Route::resource('satuan', AdminSatuanController::class)->names('satuan');
         Route::get('/settings', [AdminSettingController::class, 'index'])->name('settings.index');

@@ -45,6 +45,18 @@ class Dokter extends Model
                 'dokter' => 'Dokter memiliki riwayat klinis atau transaksi dan tidak dapat dihapus atau diganti akunnya. Nonaktifkan akun pengguna dokter melalui menu Pengguna.',
             ]);
         }
+
+        if ($this->practiceSchedules()->exists()) {
+            throw ValidationException::withMessages([
+                'dokter' => 'Dokter masih memiliki jadwal praktik. Hapus jadwal terlebih dahulu atau nonaktifkan akun dokter.',
+            ]);
+        }
+    }
+
+    public function practiceSchedules(): HasMany
+    {
+        return $this->hasMany(DoctorPracticeSchedule::class, 'id_dokter', 'id_dokter')
+            ->orderBy('weekday')->orderBy('start_time');
     }
 
     public function user(): BelongsTo

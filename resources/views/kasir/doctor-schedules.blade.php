@@ -1,0 +1,49 @@
+<section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="today-schedules">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h3 id="today-schedules" class="font-semibold text-slate-800">Jadwal Dokter Hari Ini</h3>
+            <p class="text-xs text-slate-500">{{ $at->format('d-m-Y H:i') }} · {{ config('app.timezone') }}. Status diperiksa ulang saat pendaftaran disimpan.</p>
+        </div>
+        <button type="button" x-data="" x-on:click="$dispatch('open-modal', 'weekly-doctor-schedules')" class="text-sm font-semibold text-teal-700">Lihat Jadwal Lengkap</button>
+    </div>
+    <div class="mt-4 overflow-x-auto">
+        <table class="min-w-full text-left text-sm">
+            <thead><tr><th class="p-2">Dokter</th><th class="p-2">Interval Praktik</th><th class="p-2">Status</th></tr></thead>
+            <tbody>
+                @foreach ($scheduleRows as $row)
+                    @forelse ($row['intervals'] as $interval)
+                        <tr class="border-t border-slate-100">
+                            <td class="p-2">{{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}</td>
+                            <td class="p-2">{{ $interval['label'] }}</td>
+                            <td class="p-2">{{ $interval['status'] }}</td>
+                        </tr>
+                    @empty
+                        <tr class="border-t border-slate-100"><td class="p-2">{{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}</td><td class="p-2">—</td><td class="p-2">Tidak Praktik</td></tr>
+                    @endforelse
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+    @if ($onDuty->isEmpty())
+        <p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800" role="status">Tidak ada dokter yang sedang praktik. Pendaftaran belum dapat disimpan.</p>
+    @endif
+</section>
+<x-modal name="weekly-doctor-schedules" focusable>
+    <div class="max-h-[80vh] overflow-y-auto p-6">
+        <h3 class="text-lg font-semibold">Jadwal Lengkap Dokter</h3>
+        <p class="text-sm text-slate-500">{{ config('app.timezone') }} · Jadwal hanya dapat dikelola oleh admin.</p>
+        @forelse ($dokters as $doctor)
+            <section class="mt-4 border-t border-slate-200 pt-3">
+                <h4 class="font-semibold">{{ $doctor->user?->name ?? $doctor->id_dokter }}{{ $schedules->isActive($doctor) ? '' : ' (Tidak aktif)' }}</h4>
+                @foreach (\App\Services\DoctorScheduleService::DAYS as $day => $label)
+                    <p class="mt-1 text-sm"><span class="font-medium">{{ $label }}:</span>
+                        {{ $doctor->practiceSchedules->where('weekday', $day)->map(fn ($schedule) => $schedules->intervalLabel($schedule))->implode(', ') ?: 'Tidak Praktik' }}
+                    </p>
+                @endforeach
+            </section>
+        @empty
+            <p class="mt-3 text-sm">Belum ada dokter.</p>
+        @endforelse
+        <button type="button" x-on:click="$dispatch('close')" class="mt-4 rounded-lg border border-slate-200 px-4 py-2 text-sm">Tutup</button>
+    </div>
+</x-modal>

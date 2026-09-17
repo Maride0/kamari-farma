@@ -9,6 +9,8 @@ use App\Models\Pasien;
 use App\Models\Rme;
 use App\Services\EResepService;
 use App\Services\RmeService;
+use App\Services\VisitRegistrationService;
+use Illuminate\Validation\Rule;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -91,7 +93,7 @@ class EresepCreatePageController extends Controller
             ->with('success', 'e-Resep internal siap digunakan.');
     }
 
-    public function storeFromPasien(Request $request): RedirectResponse
+    public function storeFromPasien(Request $request, VisitRegistrationService $registration): RedirectResponse
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
@@ -100,6 +102,7 @@ class EresepCreatePageController extends Controller
 
         $payload = $request->validate([
             'pasien_id' => ['required', 'string'],
+            'id_dokter' => ['sometimes', 'required', Rule::in([$dokter->id_dokter])],
         ]);
 
         $pasien = Pasien::whereKey($payload['pasien_id'])->first();
@@ -111,16 +114,11 @@ class EresepCreatePageController extends Controller
             return back()->withErrors(['eresep' => 'Kolom source belum tersedia. Jalankan migrasi e-Resep terbaru.']);
         }
 
-        $rme = new Rme([
-            'id_rme' => $this->generateId('RME'),
-            'id_pasien' => $pasien->id_pasien,
-            'id_dokter' => $dokter->id_dokter,
-            'tgl_kunjungan' => now()->toDateString(),
-            'status_rme' => Rme::STATUS_CLAIMED,
-        ]);
-        $rme->save();
+        $eresep = DB::transaction(function () use ($request, $pasien, $dokter, $registration) {
+            $rme = $registration->register($request->user(), $pasien->id_pasien, $dokter->id_dokter);
 
-        $eresep = $this->createOrGetInternalDraft($rme);
+            return $this->createOrGetInternalDraft($rme);
+        });
 
         return redirect()
             ->route('dokter.ui.eresep.show', $eresep)

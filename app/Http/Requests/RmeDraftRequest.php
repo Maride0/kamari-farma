@@ -15,8 +15,9 @@ class RmeDraftRequest extends FormRequest
     {
         return [
             'id_dokter' => ['prohibited'],
-            'tanggal_kunjungan' => ['nullable', 'date'],
-            'tgl_kunjungan' => ['nullable', 'date'],
+            'tanggal_kunjungan' => ['prohibited'],
+            'tgl_kunjungan' => ['prohibited'],
+            'registered_at' => ['prohibited'],
             'keluhan' => ['nullable', 'string'],
             'pemeriksaan' => ['nullable', 'string'],
             'diagnosis' => ['nullable', 'string'],

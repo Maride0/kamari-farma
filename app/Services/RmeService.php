@@ -39,7 +39,6 @@ class RmeService
             $this->ensureEditable($rme, $dokter);
 
             $updates = [
-                'tgl_kunjungan' => $payload['tgl_kunjungan'] ?? $rme->tgl_kunjungan,
                 'keluhan' => $payload['keluhan'] ?? $rme->keluhan,
                 'pemeriksaan' => $payload['pemeriksaan'] ?? $rme->pemeriksaan,
                 'assessment' => $payload['assessment'] ?? $payload['catatan_tambahan'] ?? $rme->assessment,

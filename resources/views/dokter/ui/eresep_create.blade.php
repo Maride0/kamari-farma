@@ -113,7 +113,7 @@
                                         <td class="px-4 py-3 text-sm text-slate-700">{{ $rme->id_rme }}</td>
                                         <td class="px-4 py-3 text-sm text-slate-700">
                                             {{ $rme->tgl_kunjungan?->format('d M Y') ?? '-' }}
-                                            <div class="text-xs text-slate-500">{{ $rme->created_at?->format('H:i') ?? '' }}</div>
+                                            <div class="text-xs text-slate-500">{{ $rme->registered_at?->format('H:i') ?? '' }}</div>
                                         </td>
                                         <td class="px-4 py-3 text-sm">
                                             <span class="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">

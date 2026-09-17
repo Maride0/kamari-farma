@@ -18,6 +18,10 @@ class RmeWorkflowTest extends TestCase
         $cashier = $this->user('kasir');
         $doctor = $this->doctor('A');
         $patient = $this->patient('A');
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-09-14 09:00:00', config('app.timezone')));
+        app(\App\Services\DoctorScheduleService::class)->save($doctor, [
+            'weekday' => 1, 'start_time' => '08:00', 'end_time' => '12:00',
+        ]);
 
         $this->actingAs($cashier)->post(route('kasir.pendaftaran.store'), [
             'id_pasien' => $patient->id_pasien,
@@ -37,6 +41,10 @@ class RmeWorkflowTest extends TestCase
     {
         $doctor = $this->doctor('A');
         $patient = $this->patient('A');
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-09-14 09:00:00', config('app.timezone')));
+        app(\App\Services\DoctorScheduleService::class)->save($doctor, [
+            'weekday' => 1, 'start_time' => '08:00', 'end_time' => '12:00',
+        ]);
 
         $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.store-from-pasien'), [
             'pasien_id' => $patient->id_pasien,

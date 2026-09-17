@@ -9,9 +9,9 @@
         $editable = $status === 'claimed' && $owned;
         $dokterName = $rme->dokter?->user?->name ?? $dokter?->user?->name ?? '-';
         $dokterSip = $rme->dokter?->nomor_izin_praktik ?? $dokter?->nomor_izin_praktik ?? '-';
-        $tglKunjungan = $rme->tgl_kunjungan?->format('d/m/Y') ?? $rme->created_at?->format('d/m/Y') ?? '-';
+        $tglKunjungan = $rme->registered_at?->format('d/m/Y') ?? $rme->tgl_kunjungan?->format('d/m/Y') ?? '-';
         $timezone = config('app.timezone');
-        $waktuKunjungan = $rme->created_at?->timezone($timezone)->format('H:i') ?? '-';
+        $waktuKunjungan = $rme->registered_at ? $rme->registered_at->format('H:i:s').' '.config('app.timezone') : 'Jam pendaftaran tidak tercatat';
         $updatedAt = $rme->updated_at?->timezone($timezone)->format('d M Y H:i') ?? '-';
         $selectedIcd10Label = $rme->icd10Code
             ? $rme->icd10Code->code.' - '.$rme->icd10Code->name
@@ -50,14 +50,7 @@
                     </div>
                     <div>
                         <p class="text-xs text-slate-500">Tanggal</p>
-                        <input
-                            type="date"
-                            name="tgl_kunjungan"
-                            form="rme-draft-form"
-                            class="{{ $inputClass }} {{ $mutedClass }}"
-                            value="{{ old('tgl_kunjungan', $rme->tgl_kunjungan?->format('Y-m-d')) }}"
-                            @if (! $editable) readonly @endif
-                        >
+                        <p class="mt-1 font-semibold text-slate-900">{{ $tglKunjungan }}</p>
                     </div>
                     <div>
                         <p class="text-xs text-slate-500">Waktu</p>

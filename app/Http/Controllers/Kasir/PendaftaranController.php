@@ -9,22 +9,24 @@ use App\Models\Rme;
 use App\Services\RmeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use App\Services\DoctorScheduleService;
+use App\Services\VisitRegistrationService;
 use Illuminate\View\View;
 use RuntimeException;
 
 class PendaftaranController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, DoctorScheduleService $schedules): View
     {
-        $today = now()->toDateString();
+        $at = $schedules->now();
+        $today = $at->toDateString();
 
         $pasiens = Pasien::query()
             ->orderBy('nama_pasien')
             ->get();
 
         $dokters = Dokter::query()
-            ->with(['user:id,name'])
+            ->with(['user', 'practiceSchedules'])
             ->select('id_dokter', 'user_id', 'jadwal_praktek')
             ->orderBy('id_dokter')
             ->get();
@@ -36,28 +38,24 @@ class PendaftaranController extends Controller
             ->orderByDesc('created_at')
             ->get();
 
-        return view('kasir.pendaftaran', compact('pasiens', 'dokters', 'drafts', 'today'));
+        $scheduleRows = $dokters->map(fn ($doctor) => [
+            'doctor' => $doctor, 'intervals' => $schedules->today($doctor, $at),
+            'current' => $schedules->currentInterval($doctor, $at),
+        ]);
+        $onDuty = $scheduleRows->filter(fn ($row) => $row['current'] !== null);
+
+        return view('kasir.pendaftaran', compact('pasiens', 'dokters', 'drafts', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, VisitRegistrationService $registration): RedirectResponse
     {
         $payload = $request->validate([
             'id_pasien' => ['required', 'string', 'exists:pasiens,id_pasien'],
             'id_dokter' => ['required', 'string', 'exists:dokters,id_dokter'],
-            'tgl_kunjungan' => ['required', 'date'],
             'keluhan' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $idRme = $this->generateId();
-
-        Rme::create([
-            'id_rme' => $idRme,
-            'id_pasien' => $payload['id_pasien'],
-            'id_dokter' => $payload['id_dokter'],
-            'tgl_kunjungan' => $payload['tgl_kunjungan'],
-            'keluhan' => $payload['keluhan'],
-            'status_rme' => 'draft',
-        ]);
+        $registration->register($request->user(), $payload['id_pasien'], $payload['id_dokter'], $payload['keluhan'] ?? null);
 
         return redirect()
             ->route('kasir.pendaftaran.index')
@@ -75,14 +73,5 @@ class PendaftaranController extends Controller
         return redirect()
             ->route('kasir.pendaftaran.index')
             ->with('success', 'Kunjungan berhasil dibatalkan.');
-    }
-
-    private function generateId(): string
-    {
-        do {
-            $candidate = 'RME' . now()->format('YmdHis') . Str::upper(Str::random(4));
-        } while (Rme::whereKey($candidate)->exists());
-
-        return $candidate;
     }
 }

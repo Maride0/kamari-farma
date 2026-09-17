@@ -61,7 +61,7 @@
                     <div>
                         <p class="text-sm font-semibold text-slate-900">{{ $rme->id_rme }}</p>
                         <p class="mt-1 text-xs text-slate-500">
-                            Kunjungan: {{ $rme->tgl_kunjungan?->format('d M Y') ?? '-' }}
+                            Kunjungan: {{ $rme->registered_at?->format('d M Y H:i') ?? $rme->tgl_kunjungan?->format('d M Y') ?? '-' }}
                         </p>
                     </div>
                     <div class="flex items-center gap-3">

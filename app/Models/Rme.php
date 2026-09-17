@@ -50,6 +50,9 @@ class Rme extends Model
     protected static function booted(): void
     {
         static::updating(function (Rme $rme) {
+            if ($rme->isDirty('registered_at') || ($rme->getOriginal('registered_at') !== null && $rme->isDirty('tgl_kunjungan'))) {
+                throw ValidationException::withMessages(['registered_at' => 'Waktu pendaftaran tidak dapat diubah.']);
+            }
             if ($rme->getOriginal('id_dokter') !== null && $rme->isDirty('id_dokter')) {
                 throw ValidationException::withMessages([
                     'id_dokter' => 'Dokter kunjungan tidak dapat diganti. Batalkan kunjungan draft dan daftarkan ulang dengan dokter yang benar.',
@@ -62,6 +65,7 @@ class Rme extends Model
     {
         return [
             'tgl_kunjungan' => 'date',
+            'registered_at' => \App\Casts\ApplicationDateTime::class,
             'skala_nyeri' => 'integer',
             'lingkar_kepala' => 'decimal:2',
             'lingkar_perut' => 'decimal:2',

@@ -99,7 +99,7 @@
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">{{ $phone }}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">
-                            {{ $rme->created_at?->timezone(config('app.timezone'))->format('H:i') ?? '-' }}
+                            {{ $rme->registered_at?->format('H:i') ?? '-' }}
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap">
                             @if ($isFinal)

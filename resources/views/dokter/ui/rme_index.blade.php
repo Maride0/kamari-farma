@@ -65,7 +65,7 @@
                             <div class="font-medium text-slate-900">
                                 {{ $rme->tgl_kunjungan?->format('d M Y') ?? '-' }}
                             </div>
-                            <div class="text-xs text-slate-500">{{ $rme->created_at?->format('H:i') ?? '-' }}</div>
+                            <div class="text-xs text-slate-500">{{ $rme->registered_at?->format('H:i') ?? '-' }}</div>
                         </td>
                         <td class="px-6 py-4">
                             <div class="text-sm font-semibold text-slate-900">{{ $displayName }}</div>
