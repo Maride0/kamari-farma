@@ -21,9 +21,9 @@ class ApplicationDateTime implements CastsAttributes
             return null;
         }
         $date = $value instanceof DateTimeInterface
-            ? CarbonImmutable::instance($value)->setTimezone(config('app.timezone'))
+            ? CarbonImmutable::instance($value)
             : CarbonImmutable::parse($value, config('app.timezone'));
 
-        return $date->format('Y-m-d H:i:s');
+        return $date->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s');
     }
 }
