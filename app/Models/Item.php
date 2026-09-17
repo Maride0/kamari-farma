@@ -43,4 +43,12 @@ class Item extends Model
     {
         return $this->hasMany(ItemUnit::class, 'id_item', 'id_item');
     }
+
+    public function prescriptionUnitCode(): ?string
+    {
+        $this->loadMissing('itemUnits.satuan');
+        $unit = $this->itemUnits->firstWhere('is_default', true) ?: $this->itemUnits->first();
+
+        return $unit?->satuan?->kode ?: $this->satuan;
+    }
 }

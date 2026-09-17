@@ -26,7 +26,14 @@ class ItemSearchController extends Controller
             ->where('nama_item', 'like', '%'.$query.'%')
             ->orderBy('nama_item')
             ->limit(10)
-            ->get(['id_item', 'nama_item', 'satuan']);
+            ->with('itemUnits.satuan')
+            ->get(['id_item', 'nama_item', 'satuan'])
+            ->map(fn (Item $item) => [
+                'id_item' => $item->id_item,
+                'nama_item' => $item->nama_item,
+                'satuan' => $item->prescriptionUnitCode(),
+            ])
+            ->values();
 
         return response()->json($items);
     }

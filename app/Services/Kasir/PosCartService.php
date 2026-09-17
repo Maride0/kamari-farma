@@ -267,6 +267,7 @@ class PosCartService
                 'id_eresep' => $eresep->id_eresep,
                 'id_item' => $item->id_item,
                 'nama_item_snapshot' => $item->nama_item,
+                'satuan_snapshot' => $item->prescriptionUnitCode(),
                 'qty' => $qty,
                 'catatan_item' => 'kasir_pos',
             ]);

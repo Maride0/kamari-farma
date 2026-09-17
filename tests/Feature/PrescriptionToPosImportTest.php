@@ -113,6 +113,41 @@ class PrescriptionToPosImportTest extends TestCase
         $this->assertPrescriptionUnchanged($fixture['prescriptionItems']->sole(), $originalPrescription);
     }
 
+    public function test_doctor_prescription_stores_default_unit_snapshot(): void
+    {
+        $fixture = $this->fixtureWithPrescription([2]);
+        $this->addSalesUnits($fixture['item']);
+        $line = $fixture['prescriptionItems']->sole();
+        $fixture['eresep']->forceFill(['status_eresep' => 'draft'])->save();
+
+        app(\App\Services\EResepService::class)->updateDraft(
+            $fixture['eresep'],
+            $fixture['doctor'],
+            [],
+            [[
+                'id' => $line->id,
+                'id_item' => $fixture['item']->id_item,
+                'qty' => 2,
+                'dosis' => '1x sehari',
+                'aturan_pakai' => 'Sesudah makan',
+                'catatan_item' => null,
+            ]]
+        );
+
+        $this->assertSame('tablet', $line->refresh()->satuan_snapshot);
+    }
+
+    public function test_legacy_prescription_without_unit_snapshot_uses_safe_item_fallback(): void
+    {
+        $fixture = $this->fixtureWithPrescription([1]);
+        $this->addSalesUnits($fixture['item']);
+
+        $this->actingAs($fixture['doctor']->user)
+            ->get(route('dokter.ui.eresep.show', $fixture['eresep']))
+            ->assertOk()
+            ->assertSee('TABLET');
+    }
+
     public function test_removed_prescription_detail_is_not_recreated_on_reselection(): void
     {
         $fixture = $this->fixtureWithPrescription([4]);

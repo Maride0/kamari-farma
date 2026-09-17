@@ -157,6 +157,7 @@ class ExternalEresepController extends Controller
                 'id_eresep' => $eresep->id_eresep,
                 'id_item' => $itemId,
                 'nama_item_snapshot' => $item->nama_item,
+                'satuan_snapshot' => $item->prescriptionUnitCode(),
                 'qty' => (int) $payload['qty'],
                 'dosis' => $payload['dosis'] ?? null,
                 'aturan_pakai' => $payload['aturan_pakai'] ?? null,

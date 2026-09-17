@@ -96,7 +96,7 @@ class EResepController extends Controller
                 return [
                     'id_item' => $item->id_item,
                     'nama_item' => $item->nama_item_snapshot ?? $item->item?->nama_item,
-                    'satuan' => $item->item?->satuan,
+                    'satuan' => $item->satuan_snapshot ?: $item->item?->prescriptionUnitCode(),
                     'qty' => $item->qty,
                     'dosis' => $item->dosis,
                     'aturan_pakai' => $item->aturan_pakai,

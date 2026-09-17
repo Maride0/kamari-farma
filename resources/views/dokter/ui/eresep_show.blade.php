@@ -148,7 +148,7 @@
                                     </td>
                                     <td class="px-6 py-4">
                                         <span class="text-xs font-semibold uppercase text-slate-600" data-satuan-display>
-                                            {{ strtoupper($item->item?->satuan ?? '-') }}
+                                            {{ strtoupper($item->satuan_snapshot ?: ($item->item?->prescriptionUnitCode() ?? '-')) }}
                                         </span>
                                     </td>
                                     <td class="px-6 py-4">
@@ -296,7 +296,7 @@
                                         <div class="font-semibold text-slate-900">{{ $item->nama_item_snapshot ?? $item->item?->nama_item ?? '-' }}</div>
                                         <div class="mt-1 text-xs text-slate-500">ID: {{ $item->id_item }}</div>
                                     </td>
-                                    <td class="px-6 py-4 text-slate-700">{{ strtoupper($item->item?->satuan ?? '-') }}</td>
+                                    <td class="px-6 py-4 text-slate-700">{{ strtoupper($item->satuan_snapshot ?: ($item->item?->prescriptionUnitCode() ?? '-')) }}</td>
                                     <td class="px-6 py-4 text-slate-700">{{ $item->qty }}</td>
                                     <td class="px-6 py-4 text-slate-700">{{ $item->dosis ?? '-' }}</td>
                                     <td class="px-6 py-4 text-slate-700">{{ $item->aturan_pakai ?? '-' }}</td>

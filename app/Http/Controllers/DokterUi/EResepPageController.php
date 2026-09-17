@@ -20,7 +20,7 @@ class EResepPageController extends Controller
             abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
-        $eresep->load('rme.pasien', 'items.item');
+        $eresep->load('rme.pasien', 'items.item.itemUnits.satuan');
 
         if ($eresep->rme?->id_dokter && $eresep->rme->id_dokter !== $dokter->id_dokter) {
             abort(403, 'e-Resep bukan milik dokter ini.');

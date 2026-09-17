@@ -11,6 +11,7 @@ class EResepItem extends Model
         'id_eresep',
         'id_item',
         'nama_item_snapshot',
+        'satuan_snapshot',
         'qty',
         'dosis',
         'aturan_pakai',

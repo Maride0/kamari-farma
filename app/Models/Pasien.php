@@ -23,6 +23,7 @@ class Pasien extends Model
         'jenis_kelamin',
         'alamat',
         'no_telp',
+        'alergi',
     ];
 
     protected function casts(): array

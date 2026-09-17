@@ -117,6 +117,10 @@
                 @method('PUT')
 
                 <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <div class="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+                        <p class="text-xs font-semibold uppercase tracking-widest text-amber-700">Riwayat Alergi</p>
+                        <p class="mt-1 whitespace-pre-line text-sm text-slate-800">{{ $rme->pasien?->alergi ?: 'Tidak ada informasi alergi.' }}</p>
+                    </div>
                     <p class="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-500">Subjective</p>
                     <label class="mb-2 block text-sm font-semibold text-slate-900">Keluhan utama</label>
                     <textarea

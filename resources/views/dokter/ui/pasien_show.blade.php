@@ -49,6 +49,10 @@
                 <p class="mt-1 font-medium text-slate-900">{{ $pasien->alamat ?? '-' }}</p>
             </div>
         </div>
+        <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+            <p class="text-xs font-semibold uppercase tracking-wide text-amber-700">Riwayat Alergi</p>
+            <p class="mt-1 whitespace-pre-line text-sm text-slate-800">{{ $pasien->alergi ?: 'Tidak ada informasi alergi.' }}</p>
+        </div>
     </div>
 
     <div class="rounded-xl border border-slate-200 bg-white shadow-sm">

@@ -71,6 +71,83 @@ class RmeWorkflowTest extends TestCase
         $this->assertSame(Rme::STATUS_DRAFT, $rme->refresh()->status_rme);
     }
 
+    public function test_doctor_rme_shows_patient_allergy_information(): void
+    {
+        $doctor = $this->doctor('ALLERGY');
+        $patient = $this->patient('ALLERGY');
+        $patient->update(['alergi' => 'Penisilin']);
+        $rme = $this->rme($doctor, Rme::STATUS_CLAIMED, 'RME-ALLERGY', ['id_pasien' => $patient->id_pasien]);
+
+        $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->assertSee('Riwayat Alergi')
+            ->assertSee('Penisilin');
+
+        $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.pasien.show', $patient))
+            ->assertOk()
+            ->assertSee('Riwayat Alergi')
+            ->assertSee('Penisilin');
+    }
+
+    public function test_patient_allergy_is_editable_without_replacing_rme_data(): void
+    {
+        $cashier = $this->user('kasir');
+        $patient = $this->patient('ALLERGY-EDIT');
+        $rme = $this->rme(null, Rme::STATUS_FINAL, 'RME-ALLERGY-EDIT', ['id_pasien' => $patient->id_pasien]);
+
+        $this->actingAs($cashier)
+            ->put(route('kasir.pasien.update', $patient), [
+                'nama_pasien' => $patient->nama_pasien,
+                'tgl_lahir' => '1990-01-01',
+                'jenis_kelamin' => 'L',
+                'no_telp' => '081234567890',
+                'alergi' => 'Aspirin',
+            ])
+            ->assertRedirect(route('kasir.pasien.index'));
+
+        $this->assertSame('Aspirin', $patient->refresh()->alergi);
+        $this->assertSame($patient->id_pasien, $rme->refresh()->id_pasien);
+    }
+
+    public function test_patient_update_without_allergy_keeps_existing_value(): void
+    {
+        $cashier = $this->user('kasir');
+        $patient = $this->patient('ALLERGY-KEEP');
+        $patient->update(['alergi' => 'Lateks']);
+
+        $this->actingAs($cashier)
+            ->put(route('kasir.pasien.update', $patient), [
+                'nama_pasien' => $patient->nama_pasien,
+                'tgl_lahir' => '1990-01-01',
+                'jenis_kelamin' => 'L',
+                'no_telp' => '081234567891',
+            ])
+            ->assertRedirect(route('kasir.pasien.index'));
+
+        $this->assertSame('Lateks', $patient->refresh()->alergi);
+    }
+
+    public function test_patient_update_with_empty_allergy_can_clear_existing_value(): void
+    {
+        $cashier = $this->user('kasir');
+        $patient = $this->patient('ALLERGY-CLEAR');
+        $patient->update(['alergi' => 'Kacang']);
+
+        $this->actingAs($cashier)
+            ->put(route('kasir.pasien.update', $patient), [
+                'nama_pasien' => $patient->nama_pasien,
+                'tgl_lahir' => '1990-01-01',
+                'jenis_kelamin' => 'L',
+                'no_telp' => '081234567892',
+                'alergi' => '',
+            ])
+            ->assertRedirect(route('kasir.pasien.index'));
+
+        $this->assertNull($patient->refresh()->alergi);
+    }
+
     public function test_active_rmes_are_restricted_to_the_assigned_or_owning_doctor(): void
     {
         $owner = $this->doctor('A');
