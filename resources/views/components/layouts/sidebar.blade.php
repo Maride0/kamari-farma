@@ -41,6 +41,7 @@
                         ['label' => 'Dokter', 'route' => 'admin.dokter.index', 'active' => 'admin.dokter.*'],
                     ],
                 ],
+                ['label' => 'Jadwal Praktik', 'route' => 'admin.schedules.index', 'active' => 'admin.schedules.*', 'icon' => 'clipboard'],
                 [
                     'label' => 'Items',
                     'icon' => 'box',

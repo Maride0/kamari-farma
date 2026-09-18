@@ -115,8 +115,8 @@ class DoctorScheduleRegistrationTest extends TestCase
         $other = $this->doctor();
         $schedule = $this->schedule($doctor, 1, '22:00', '08:00');
         $this->actingAs($this->user('admin'))->get(route('admin.dokter.schedules.index', $doctor))
-            ->assertOk()->assertSee('selesai hari berikutnya')->assertSee('referensi saja');
-        $this->get(route('admin.dokter.edit', $doctor))->assertOk()->assertSee('Kelola Jadwal Praktik Terstruktur');
+            ->assertOk()->assertSee('Jadwal berulang setiap minggu.')->assertSee('22:00–08:00');
+        $this->get(route('admin.dokter.edit', $doctor))->assertOk()->assertSee('Kelola Jadwal Praktik')->assertDontSee('Catatan Jadwal Lama');
         $this->put(route('admin.dokter.schedules.update', [$other, $schedule->id]), [
             'weekday' => 2, 'start_time' => '09:00', 'end_time' => '12:00',
         ])->assertNotFound();
@@ -126,6 +126,91 @@ class DoctorScheduleRegistrationTest extends TestCase
         $this->assertSame(2, $schedule->refresh()->weekday);
         $this->delete(route('admin.dokter.schedules.destroy', [$doctor, $schedule->id]))->assertSessionHasNoErrors();
         $this->assertDatabaseCount('doctor_practice_schedules', 0);
+    }
+
+    public function test_admin_schedule_overview_is_separate_from_doctor_master_data(): void
+    {
+        $doctor = $this->doctor();
+        $this->schedule($doctor, 1, '08:00', '12:00');
+
+        $this->actingAs($this->user('admin'))
+            ->get(route('admin.schedules.index'))
+            ->assertOk()
+            ->assertSee('Jadwal Praktik')
+            ->assertSee('08:00–12:00')
+            ->assertSee('Kelola')
+            ->assertDontSee('Setiap hari 24 jam (teks lama)');
+
+        $this->get(route('admin.dokter.index'))
+            ->assertOk()
+            ->assertSee('ID Dokter')
+            ->assertDontSee('Setiap hari 24 jam (teks lama)');
+    }
+
+    public function test_standalone_schedule_form_creates_multiple_intervals_for_one_doctor(): void
+    {
+        $doctor = $this->doctor();
+
+        $this->actingAs($this->user('admin'))
+            ->get(route('admin.schedules.create'))
+            ->assertOk()
+            ->assertSee('Tambah Jadwal')
+            ->assertSee('Senin')
+            ->assertSee('Minggu');
+
+        $this->post(route('admin.schedules.store'), [
+            'id_dokter' => $doctor->id_dokter,
+            'schedules' => [
+                1 => [
+                    ['start_time' => '08:00', 'end_time' => '12:00'],
+                    ['start_time' => '16:00', 'end_time' => '20:00'],
+                ],
+            ],
+        ])->assertRedirect(route('admin.schedules.index'));
+
+        $this->assertDatabaseCount('doctor_practice_schedules', 2);
+        $this->assertDatabaseHas('doctor_practice_schedules', ['id_dokter' => $doctor->id_dokter, 'weekday' => 1, 'start_time' => '16:00']);
+    }
+
+    public function test_standalone_schedule_form_displays_existing_intervals_without_submitting_them(): void
+    {
+        $doctor = $this->doctor();
+        $this->schedule($doctor, 1, '10:00', '15:00');
+
+        $response = $this->actingAs($this->user('admin'))
+            ->get(route('admin.schedules.create', ['dokter' => $doctor->id_dokter]))
+            ->assertOk()
+            ->assertSee('Jadwal saat ini')
+            ->assertSee('10:00–15:00')
+            ->assertSee('Belum ada jadwal')
+            ->assertSee('Kelola Jadwal');
+
+        $xpath = $this->xpath($response->getContent());
+        $this->assertCount(0, $xpath->query('//input[@value="10:00"]'));
+    }
+
+    public function test_standalone_schedule_form_adds_without_replacing_existing_and_rejects_overlap(): void
+    {
+        $doctor = $this->doctor();
+        $this->schedule($doctor, 1, '10:00', '15:00');
+
+        $this->actingAs($this->user('admin'))
+            ->post(route('admin.schedules.store'), [
+                'id_dokter' => $doctor->id_dokter,
+                'schedules' => [1 => [['start_time' => '16:00', 'end_time' => '18:00']]],
+            ])
+            ->assertRedirect(route('admin.schedules.index'));
+
+        $this->assertDatabaseCount('doctor_practice_schedules', 2);
+        $this->assertDatabaseHas('doctor_practice_schedules', [
+            'id_dokter' => $doctor->id_dokter, 'weekday' => 1, 'start_time' => '10:00', 'end_time' => '15:00',
+        ]);
+
+        $this->post(route('admin.schedules.store'), [
+            'id_dokter' => $doctor->id_dokter,
+            'schedules' => [1 => [['start_time' => '14:00', 'end_time' => '16:00']]],
+        ])->assertSessionHasErrors('schedule');
+        $this->assertDatabaseCount('doctor_practice_schedules', 2);
     }
 
     public function test_editing_an_interval_revalidates_overlaps_and_preserves_the_original_on_failure(): void
@@ -150,17 +235,22 @@ class DoctorScheduleRegistrationTest extends TestCase
         $this->schedule($later, 1, '14:00', '16:00');
         $ended = $this->doctor();
         $this->schedule($ended, 1, '06:00', '08:00');
+        $overnight = $this->doctor();
+        $this->schedule($overnight, 7, '22:00', '02:00');
         $legacy = $this->doctor();
         $response = $this->actingAs($this->user('kasir'))->get(route('kasir.pendaftaran.index'))
             ->assertOk()->assertSee('Jadwal Dokter Hari Ini')->assertSee('Lihat Jadwal Lengkap')
             ->assertSee('Jadwal Lengkap Dokter')->assertSee('Senin')->assertSee('Minggu')
             ->assertSee('Sedang Praktik')->assertSee('Belum Praktik')->assertSee('Selesai')->assertSee('Tidak Praktik')
+            ->assertSee('08:00–12:00')->assertSee('22:00–02:00 (+1 hari)')
             ->assertSee('Kunjungan hari ini')->assertDontSee('Simpan Interval');
         $xpath = $this->xpath($response->getContent());
         $options = $xpath->query('//select[@name="id_dokter"]/option[@value!=""]');
         $this->assertCount(1, $options);
         $this->assertSame($onDuty->id_dokter, $options->item(0)->getAttribute('value'));
-        $this->assertStringContainsString('08:00', $options->item(0)->textContent);
+        $this->assertStringNotContainsString('—', $options->item(0)->textContent);
+        $this->assertStringContainsString('Jam praktik hari ini:', $response->getContent());
+        $this->assertStringContainsString('08:00–12:00', $response->getContent());
         $this->assertCount(0, $xpath->query('//input[@name="tgl_kunjungan" or @name="registered_at"]'));
         $schedule = $onDuty->practiceSchedules()->first();
         $this->get(route('admin.dokter.schedules.index', $onDuty))->assertForbidden();
@@ -251,6 +341,39 @@ class DoctorScheduleRegistrationTest extends TestCase
         $this->assertDatabaseCount('rmes', 3);
         $this->assertSame(3, Rme::distinct()->count('id_rme'));
         $this->assertSame(2, Rme::where('id_pasien', $patient->id_pasien)->count());
+    }
+
+    public function test_cashier_draft_queue_is_ordered_by_registration_time_then_rme_id(): void
+    {
+        $doctor = $this->doctor();
+        $this->schedule($doctor);
+        $cashier = $this->user('kasir');
+
+        $this->travelTo(CarbonImmutable::parse('2026-09-14 09:01:00', 'Asia/Jakarta'));
+        $this->actingAs($cashier);
+        $this->register($doctor)->assertSessionHasNoErrors();
+        $earlier = Rme::latest('registered_at')->firstOrFail();
+
+        $this->travelTo(CarbonImmutable::parse('2026-09-14 09:02:00', 'Asia/Jakarta'));
+        $this->register($doctor)->assertSessionHasNoErrors();
+        $later = Rme::latest('registered_at')->firstOrFail();
+
+        $response = $this->get(route('kasir.pendaftaran.index'))->assertOk();
+        $content = $response->getContent();
+        $this->assertLessThan(strpos($content, $later->id_rme), strpos($content, $earlier->id_rme));
+
+        $sameTime = CarbonImmutable::parse('2026-09-14 09:03:00', 'Asia/Jakarta');
+        $this->travelTo($sameTime);
+        $existingIds = Rme::pluck('id_rme')->all();
+        $this->register($doctor)->assertSessionHasNoErrors();
+        $sameFirst = Rme::whereNotIn('id_rme', $existingIds)->firstOrFail();
+        $existingIds[] = $sameFirst->id_rme;
+        $this->register($doctor)->assertSessionHasNoErrors();
+        $sameSecond = Rme::whereNotIn('id_rme', $existingIds)->firstOrFail();
+        $expectedFirst = min($sameFirst->id_rme, $sameSecond->id_rme);
+        $expectedSecond = max($sameFirst->id_rme, $sameSecond->id_rme);
+        $content = $this->get(route('kasir.pendaftaran.index'))->getContent();
+        $this->assertLessThan(strpos($content, $expectedSecond), strpos($content, $expectedFirst));
     }
 
     public function test_doctor_created_visit_requires_own_on_duty_identity_and_uses_actual_time(): void

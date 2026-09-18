@@ -35,7 +35,8 @@ class PendaftaranController extends Controller
             ->with(['pasien', 'dokter.user'])
             ->where('status_rme', 'draft')
             ->whereDate('tgl_kunjungan', $today)
-            ->orderByDesc('created_at')
+            ->orderBy('registered_at')
+            ->orderBy('id_rme')
             ->get();
 
         $scheduleRows = $dokters->map(fn ($doctor) => [

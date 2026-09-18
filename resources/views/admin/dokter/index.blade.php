@@ -51,7 +51,6 @@
                             <th class="px-4 py-3">Spesialisasi</th>
                             <th class="px-4 py-3">STR</th>
                             <th class="px-4 py-3">SIP</th>
-                            <th class="px-4 py-3">Jadwal</th>
                             <th class="px-4 py-3 text-right">Aksi</th>
                         </tr>
                     </thead>
@@ -66,7 +65,6 @@
                                 <td class="px-4 py-3 capitalize">{{ str_replace('_', ' ', $dokter->spesialisasi) }}</td>
                                 <td class="px-4 py-3">{{ $dokter->nomor_str ?? '-' }}</td>
                                 <td class="px-4 py-3">{{ $dokter->nomor_izin_praktik ?? '-' }}</td>
-                                <td class="px-4 py-3">{{ $dokter->jadwal_praktek ?? '-' }}</td>
                                 <td class="px-4 py-3">
                                     <div class="flex items-center justify-end gap-2">
                                         <a
@@ -90,7 +88,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="px-4 py-6 text-center text-sm text-slate-500">Belum ada dokter.</td>
+                                <td colspan="6" class="px-4 py-6 text-center text-sm text-slate-500">Belum ada dokter.</td>
                             </tr>
                         @endforelse
                     </tbody>

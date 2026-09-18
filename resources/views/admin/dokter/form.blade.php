@@ -17,9 +17,9 @@
     <div class="bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
         <div class="mx-auto max-w-3xl">
             @if ($dokter->exists)
-                <a href="{{ route('admin.dokter.schedules.index', $dokter) }}" class="mb-4 inline-flex rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white">Kelola Jadwal Praktik Terstruktur</a>
+                <a href="{{ route('admin.dokter.schedules.index', $dokter) }}" class="mb-4 inline-flex rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white">Kelola Jadwal Praktik</a>
             @else
-                <p class="mb-4 text-sm text-slate-600">Simpan dokter, lalu buka Edit Dokter untuk mengelola jadwal praktik terstruktur.</p>
+                <p class="mb-4 text-sm text-slate-600">Simpan dokter, lalu buka Edit Dokter untuk mengelola jadwal praktik.</p>
             @endif
             <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <form method="POST" action="{{ $dokter->exists ? route('admin.dokter.update', $dokter) : route('admin.dokter.store') }}" class="space-y-4">
@@ -57,16 +57,6 @@
                                     <option value="{{ $value }}" @selected(old('spesialisasi', $dokter->spesialisasi) === $value)>{{ $label }}</option>
                                 @endforeach
                             </select>
-                        </div>
-                        <div>
-                            <label class="text-sm font-semibold text-slate-700">Catatan Jadwal Lama (referensi)</label>
-                            <input
-                                type="text"
-                                name="jadwal_praktek"
-                                value="{{ old('jadwal_praktek', $dokter->jadwal_praktek) }}"
-                                placeholder="Senin-Jumat, 08.00-12.00"
-                                class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
-                            />
                         </div>
                     </div>
 

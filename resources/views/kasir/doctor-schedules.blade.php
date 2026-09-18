@@ -8,13 +8,19 @@
     </div>
     <div class="mt-4 overflow-x-auto">
         <table class="min-w-full text-left text-sm">
-            <thead><tr><th class="p-2">Dokter</th><th class="p-2">Interval Praktik</th><th class="p-2">Status</th></tr></thead>
+            <thead><tr><th class="p-2">Dokter</th><th class="p-2">Jam Praktik</th><th class="p-2">Status</th></tr></thead>
             <tbody>
                 @foreach ($scheduleRows as $row)
                     @forelse ($row['intervals'] as $interval)
+                        @php
+                            $intervalLabel = $interval['start']->format('H:i').'–'.$interval['end']->format('H:i');
+                            if (! $interval['start']->isSameDay($interval['end'])) {
+                                $intervalLabel .= ' (+1 hari)';
+                            }
+                        @endphp
                         <tr class="border-t border-slate-100">
                             <td class="p-2">{{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}</td>
-                            <td class="p-2">{{ $interval['label'] }}</td>
+                            <td class="p-2">{{ $intervalLabel }}</td>
                             <td class="p-2">{{ $interval['status'] }}</td>
                         </tr>
                     @empty

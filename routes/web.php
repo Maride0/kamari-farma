@@ -74,6 +74,9 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         // Master data
         Route::resource('users', AdminUserController::class)->names('users');
         Route::resource('dokter', AdminDokterController::class)->names('dokter');
+        Route::get('/schedules', [\App\Http\Controllers\Admin\DoctorScheduleController::class, 'overview'])->name('schedules.index');
+        Route::get('/schedules/create', [\App\Http\Controllers\Admin\DoctorScheduleController::class, 'create'])->name('schedules.create');
+        Route::post('/schedules', [\App\Http\Controllers\Admin\DoctorScheduleController::class, 'storeBatch'])->name('schedules.store');
         Route::get('/dokter/{dokter}/schedules', [\App\Http\Controllers\Admin\DoctorScheduleController::class, 'index'])->name('dokter.schedules.index');
         Route::post('/dokter/{dokter}/schedules', [\App\Http\Controllers\Admin\DoctorScheduleController::class, 'store'])->name('dokter.schedules.store');
         Route::put('/dokter/{dokter}/schedules/{schedule}', [\App\Http\Controllers\Admin\DoctorScheduleController::class, 'update'])->name('dokter.schedules.update');

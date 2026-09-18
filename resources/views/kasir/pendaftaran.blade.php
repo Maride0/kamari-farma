@@ -53,17 +53,29 @@
 
                     <div>
                         <label class="text-sm font-semibold text-slate-700">Dokter</label>
+                        @php
+                            $doctorTodayHours = $onDuty->mapWithKeys(function ($row) {
+                                return [$row['doctor']->id_dokter => collect($row['intervals'])->map(function ($interval) {
+                                    $label = $interval['start']->format('H:i').'–'.$interval['end']->format('H:i');
+                                    return $interval['start']->isSameDay($interval['end']) ? $label : $label.' (+1 hari)';
+                                })->values()->all()];
+                            })->all();
+                        @endphp
                         <select
+                            id="registration-doctor"
                             name="id_dokter" required @disabled($onDuty->isEmpty())
                             class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
                         >
                             <option value="">Pilih dokter</option>
                             @foreach ($onDuty as $row)
                                 <option value="{{ $row['doctor']->id_dokter }}" @selected(old('id_dokter') === $row['doctor']->id_dokter)>
-                                    dr. {{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }} — {{ $row['current']['label'] }}
+                                    {{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}
                                 </option>
                             @endforeach
                         </select>
+                        <p id="registration-doctor-hours" class="mt-2 text-xs text-slate-500" @if ($onDuty->isEmpty()) hidden @endif>
+                            Jam praktik hari ini: <span data-doctor-hours></span>
+                        </p>
                         @error('id_dokter')
                             <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
                         @enderror
@@ -98,6 +110,23 @@
                     </div>
                 </form>
             </div>
+
+            <script>
+                (() => {
+                    const select = document.getElementById('registration-doctor');
+                    const helper = document.getElementById('registration-doctor-hours');
+                    const hours = helper?.querySelector('[data-doctor-hours]');
+                    const doctorHours = @json($doctorTodayHours);
+                    if (!select || !helper || !hours) return;
+                    const render = () => {
+                        const labels = doctorHours[select.value] || [];
+                        hours.textContent = labels.join(', ');
+                        helper.hidden = labels.length === 0;
+                    };
+                    select.addEventListener('change', render);
+                    render();
+                })();
+            </script>
 
             <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div class="flex items-center justify-between">
