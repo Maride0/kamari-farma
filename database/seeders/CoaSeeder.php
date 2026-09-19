@@ -19,6 +19,18 @@ class CoaSeeder extends Seeder
                 'header_akun' => 'Aset Lancar',
             ],
             [
+                'kode_akun' => '112',
+                'nama_akun' => 'Bank',
+                'tipe' => 'aset',
+                'header_akun' => 'Aset Lancar',
+            ],
+            [
+                'kode_akun' => '113',
+                'nama_akun' => 'Dana QRIS dalam Settlement',
+                'tipe' => 'aset',
+                'header_akun' => 'Aset Lancar',
+            ],
+            [
                 'kode_akun' => '411',
                 'nama_akun' => 'Penjualan Obat',
                 'tipe' => 'pendapatan',
@@ -59,6 +71,12 @@ class CoaSeeder extends Seeder
             [
                 'kode_akun' => '511',
                 'nama_akun' => 'Beban Komisi Dokter',
+                'tipe' => 'beban',
+                'header_akun' => 'Beban',
+            ],
+            [
+                'kode_akun' => '521',
+                'nama_akun' => 'Beban MDR QRIS',
                 'tipe' => 'beban',
                 'header_akun' => 'Beban',
             ],

@@ -14,8 +14,6 @@ class PaymentJournalService
 {
     private const REF_PAYMENT = 'payment';
 
-    private const COA_KAS_BANK_NAME = 'Kas / Bank';
-
     private const COA_PENJUALAN_OBAT_NAME = 'Penjualan Obat';
 
     private const COA_FACILITY_SERVICE_NAME = 'Pendapatan Jasa Dokter';
@@ -246,7 +244,7 @@ class PaymentJournalService
             'ref_type' => $refType,
             'ref_id' => $refId,
             'keterangan' => 'Kas / Bank'.$discountSummary,
-            'kode_akun' => $this->resolveCoaByName(self::COA_KAS_BANK_NAME),
+            'kode_akun' => app(AccountingAccountResolver::class)->cash(),
             'posisi_dr_cr' => 'D',
             'nominal' => $amount,
             'assignment' => $assignment,

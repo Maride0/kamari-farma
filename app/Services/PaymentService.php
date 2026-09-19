@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Pembayaran;
+use App\Models\Setting;
 use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -327,7 +328,8 @@ class PaymentService
 
     private function computeMdr(int $grossAmount): int
     {
-        $rate = (float) config('midtrans.mdr_rate', 0.007);
+        // The database setting is the single authoritative MDR source.
+        $rate = (float) Setting::get('qris_mdr_percent', 0.007);
         if ($rate < 0) {
             $rate = 0;
         }

@@ -30,7 +30,7 @@
                         name="qris_mdr_percent"
                         min="0"
                         max="100"
-                        step="1"
+                        step="0.001"
                         value="{{ $qrisMdrPercent }}"
                         disabled
                         class="mt-2 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-400"

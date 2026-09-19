@@ -12,6 +12,7 @@ use App\Models\Pasien;
 use App\Models\Pembayaran;
 use App\Models\Rme;
 use App\Models\Satuan;
+use App\Models\Setting;
 use App\Models\TransaksiPenjualan;
 use App\Models\User;
 use App\Services\Kasir\PosCartService;
@@ -442,6 +443,20 @@ class SalesTransactionPostingLockTest extends TestCase
         );
     }
 
+    public function test_cash_payment_uses_configured_cash_account(): void
+    {
+        $fixture = $this->fixture();
+        Setting::set('coa_kas_code', '112');
+
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(2000, (int) $entries->where('kode_akun', '112')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(0, $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->count());
+        $this->assertSame(2000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+    }
+
     public function test_cash_consultation_payment_splits_only_the_consultation_item(): void
     {
         $fixture = $this->fixture();
@@ -772,6 +787,7 @@ class SalesTransactionPostingLockTest extends TestCase
     {
         $accounts = [
             '111' => 'Kas / Bank',
+            '112' => 'Bank',
             '411' => 'Penjualan Obat',
             '412' => 'Pendapatan Jasa Dokter',
             '413' => 'Pendapatan Jasa Laboratorium',

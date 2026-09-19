@@ -27,8 +27,20 @@
 
                     <div class="grid gap-4 md:grid-cols-2">
                         <div>
-                            <label class="text-sm font-semibold text-slate-700">Kas / Bank</label>
-                            <input type="text" name="coa_kas_bank_code" value="{{ old('coa_kas_bank_code', $coaKasBank) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
+                            <label class="text-sm font-semibold text-slate-700">Kas</label>
+                            <input type="text" name="coa_kas_code" value="{{ old('coa_kas_code', $coaKas) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
+                        </div>
+                        <div>
+                            <label class="text-sm font-semibold text-slate-700">Bank</label>
+                            <input type="text" name="coa_bank_code" value="{{ old('coa_bank_code', $coaBank) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
+                        </div>
+                        <div>
+                            <label class="text-sm font-semibold text-slate-700">Dana QRIS dalam Settlement</label>
+                            <input type="text" name="coa_qris_settlement_code" value="{{ old('coa_qris_settlement_code', $coaQrisSettlement) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
+                        </div>
+                        <div>
+                            <label class="text-sm font-semibold text-slate-700">Beban MDR QRIS</label>
+                            <input type="text" name="coa_mdr_qris_code" value="{{ old('coa_mdr_qris_code', $coaMdrQris) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
                         </div>
                         <div>
                             <label class="text-sm font-semibold text-slate-700">Penjualan Obat</label>
