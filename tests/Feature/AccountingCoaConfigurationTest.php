@@ -69,11 +69,4 @@ class AccountingCoaConfigurationTest extends TestCase
         $this->assertSame(1000, $method->invoke($service, 100000));
     }
 
-    public function test_qris_journal_remains_unimplemented_in_preparation_phase(): void
-    {
-        $this->assertSame([], app(\App\Services\PaymentJournalService::class)->postQrisSettlement(
-            new \App\Models\Pembayaran(['id_pembayaran' => 'PAY-PREP'])
-        )->all());
-        $this->assertDatabaseCount('jurnal_entries', 0);
-    }
 }

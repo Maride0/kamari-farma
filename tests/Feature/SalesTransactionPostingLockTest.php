@@ -17,6 +17,7 @@ use App\Models\TransaksiPenjualan;
 use App\Models\User;
 use App\Services\Kasir\PosCartService;
 use App\Services\MidtransHttpClient;
+use App\Services\MidtransWebhookService;
 use App\Services\PaymentService;
 use App\Services\TransaksiPostingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -631,6 +632,131 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertTrue(app(PosCartService::class)->isLocked($fixture['trx']));
     }
 
+    public function test_qris_pending_remains_unpaid_without_a_journal(): void
+    {
+        $fixture = $this->fixture();
+        $payment = $this->qrisPayment($fixture['trx'], 100000);
+
+        app(MidtransWebhookService::class)->handle([
+            'order_id' => $payment->order_id,
+            'transaction_status' => 'pending',
+            'gross_amount' => '100000.00',
+            'payment_type' => 'qris',
+        ]);
+
+        $this->assertSame('unpaid', $payment->refresh()->status_pembayaran);
+        $this->assertDatabaseCount('jurnal_entries', 0);
+    }
+
+    public function test_qris_medicine_settlement_posts_net_clearing_mdr_and_gross_revenue(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => 100000, 'subtotal' => 100000]);
+        $fixture['trx']->update(['subtotal' => 100000, 'total' => 100000]);
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = $this->qrisPayment($fixture['trx'], 100000);
+
+        app(PaymentService::class)->handleMidtransSettlement($payment, [
+            'gross_amount' => '100000.00',
+            'settlement_time' => '2027-02-03 14:25:30',
+            'transaction_id' => 'MID-QRIS-MEDICINE',
+        ]);
+
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+        $this->assertSame(99300, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(700, (int) $entries->where('kode_akun', '521')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(100000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(0, $entries->where('kode_akun', '112')->count());
+        $this->assertSame(0, $entries->where('kode_akun', '213')->count());
+        $this->assertSame((int) $entries->where('posisi_dr_cr', 'D')->sum('nominal'), (int) $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame('2027-02-03', $entries->first()->tgl_jurnal->toDateString());
+        $this->assertSame('2027-02-03 14:25:30', $entries->first()->created_at->toDateTimeString());
+        $this->assertSame('paid_by_customer', $payment->refresh()->status_pembayaran);
+    }
+
+    public function test_qris_consultation_settlement_uses_the_same_40_60_split_as_cash(): void
+    {
+        $fixture = $this->fixture();
+        $service = $this->serviceItem('JSA001', 100000);
+        $fixture['detail']->update([
+            'id_item' => $service->id_item,
+            'nama_item_snapshot' => $service->nama_item,
+            'satuan_snapshot' => 'layanan',
+            'harga_satuan' => 100000,
+            'subtotal' => 100000,
+            'kode_akun_pendapatan' => '412',
+        ]);
+        $fixture['trx']->update(['subtotal' => 100000, 'total' => 100000]);
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = $this->qrisPayment($fixture['trx'], 100000);
+
+        app(PaymentService::class)->handleMidtransSettlement($payment, ['gross_amount' => '100000']);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(40000, (int) $entries->where('kode_akun', '412')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(60000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(0, $entries->where('kode_akun', '511')->count());
+        $this->assertSame(99300, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(700, (int) $entries->where('kode_akun', '521')->where('posisi_dr_cr', 'D')->sum('nominal'));
+    }
+
+    public function test_qris_mixed_global_discount_allocates_before_consultation_split(): void
+    {
+        $fixture = $this->fixture();
+        $service = $this->serviceItem('JSA001', 100000);
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => 50000, 'subtotal' => 50000]);
+        DetailTransaksi::create([
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'id_item' => $service->id_item,
+            'nama_item_snapshot' => $service->nama_item,
+            'satuan_snapshot' => 'layanan',
+            'qty' => 1,
+            'harga_satuan' => 100000,
+            'subtotal' => 100000,
+            'kode_akun_pendapatan' => '412',
+            'source' => 'manual',
+        ]);
+        $fixture['trx']->update(['subtotal' => 150000, 'diskon' => 10, 'total' => 135000]);
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = $this->qrisPayment($fixture['trx'], 135000);
+
+        app(PaymentService::class)->handleMidtransSettlement($payment, ['gross_amount' => '135000']);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(135000, (int) $payment->refresh()->gross_amount);
+        $this->assertSame(945, (int) $payment->mdr_amount);
+        $this->assertSame(134055, (int) $payment->net_amount);
+        $this->assertSame(50000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(36000, (int) $entries->where('kode_akun', '412')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(54000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(5000, (int) $entries->where('kode_akun', '414')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(134055, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(945, (int) $entries->where('kode_akun', '521')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame((int) $entries->where('posisi_dr_cr', 'D')->sum('nominal'), (int) $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
+    }
+
+    public function test_repeated_midtrans_settlement_callback_does_not_duplicate_qris_journal(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => 100000, 'subtotal' => 100000]);
+        $fixture['trx']->update(['subtotal' => 100000, 'total' => 100000]);
+        $payment = $this->qrisPayment($fixture['trx'], 100000);
+        $payload = [
+            'order_id' => $payment->order_id,
+            'transaction_status' => 'settlement',
+            'gross_amount' => '100000.00',
+            'settlement_time' => '2027-02-03 14:25:30',
+            'transaction_id' => 'MID-QRIS-REPEAT',
+        ];
+
+        app(MidtransWebhookService::class)->handle($payload);
+        $firstCount = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->count();
+        app(MidtransWebhookService::class)->handle($payload);
+
+        $this->assertGreaterThan(0, $firstCount);
+        $this->assertSame($firstCount, JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->count());
+    }
+
     public function test_authoritative_total_excludes_ppn_and_is_persisted_at_finalization(): void
     {
         $fixture = $this->fixture();
@@ -788,12 +914,14 @@ class SalesTransactionPostingLockTest extends TestCase
         $accounts = [
             '111' => 'Kas / Bank',
             '112' => 'Bank',
+            '113' => 'Dana QRIS dalam Settlement',
             '411' => 'Penjualan Obat',
             '412' => 'Pendapatan Jasa Dokter',
             '413' => 'Pendapatan Jasa Laboratorium',
             '213' => 'PPN Keluaran',
             '212' => 'Utang Jasa Dokter',
             '511' => 'Beban Komisi Dokter',
+            '521' => 'Beban MDR QRIS',
             '414' => 'Potongan Penjualan',
         ];
         if (! $complete) {
@@ -863,6 +991,20 @@ class SalesTransactionPostingLockTest extends TestCase
         $payment->save();
 
         return $payment;
+    }
+
+    private function qrisPayment(TransaksiPenjualan $trx, int $gross): Pembayaran
+    {
+        return Pembayaran::create([
+            'id_pembayaran' => 'QRIS-'.$this->nextId(),
+            'id_transaksi' => $trx->id_transaksi,
+            'metode_pembayaran' => 'qris',
+            'status_pembayaran' => 'unpaid',
+            'gross_amount' => $gross,
+            'fee_mdr' => 0,
+            'net_amount' => 0,
+            'order_id' => 'ORDER-'.$this->nextId(),
+        ]);
     }
 
     private function snapshot(array $fixture): array

@@ -64,7 +64,13 @@ class PaymentJournalService
                 throw new RuntimeException('Nilai pembayaran tidak valid.');
             }
 
-            $entries = $this->cashPaymentEntries($pembayaran, $trx, $amount);
+            $entries = $this->paymentEntries($pembayaran, $trx, [
+                [
+                    'account' => app(AccountingAccountResolver::class)->cash(),
+                    'amount' => $amount,
+                    'label' => 'Kas / Bank',
+                ],
+            ]);
             $this->ensureBalanced($entries);
             JurnalEntry::insert($entries);
 
@@ -77,21 +83,74 @@ class PaymentJournalService
 
     public function postQrisSettlement(Pembayaran $pembayaran)
     {
-        return collect();
+        $refType = self::REF_PAYMENT;
+        $refId = $pembayaran->id_pembayaran;
+
+        if (JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->exists()) {
+            return JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->get();
+        }
+
+        return DB::transaction(function () use ($refType, $refId) {
+            $pembayaran = Pembayaran::with([
+                'transaksiPenjualan.detailTransaksis.item',
+                'transaksiPenjualan.detailTransaksis.akunPendapatan',
+            ])->whereKey($refId)->lockForUpdate()->firstOrFail();
+
+            if (JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->exists()) {
+                return JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->get();
+            }
+
+            if ($pembayaran->metode_pembayaran !== 'qris'
+                || ! in_array($pembayaran->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true)) {
+                throw new RuntimeException('Jurnal QRIS hanya dapat dibuat setelah pembayaran customer berhasil.');
+            }
+
+            $gross = $this->normalizeAmount($pembayaran->gross_amount);
+            $mdr = $this->normalizeAmount($pembayaran->mdr_amount ?? $pembayaran->fee_mdr);
+            $net = $this->normalizeAmount($pembayaran->net_amount);
+            if ($gross <= 0 || $mdr < 0 || $net < 0 || $net + $mdr !== $gross) {
+                throw new RuntimeException('Nilai gross, MDR, dan net QRIS tidak konsisten.');
+            }
+
+            $trx = $pembayaran->transaksiPenjualan;
+            if (! $trx) {
+                throw new RuntimeException('Transaksi penjualan tidak ditemukan untuk pembayaran QRIS.');
+            }
+
+            $entries = $this->paymentEntries($pembayaran, $trx, [
+                [
+                    'account' => app(AccountingAccountResolver::class)->qrisSettlement(),
+                    'amount' => $net,
+                    'label' => 'Dana QRIS dalam Settlement',
+                ],
+                [
+                    'account' => app(AccountingAccountResolver::class)->mdrExpense(),
+                    'amount' => $mdr,
+                    'label' => 'Beban MDR QRIS',
+                ],
+            ]);
+            $this->ensureBalanced($entries);
+            JurnalEntry::insert($entries);
+
+            return JurnalEntry::where('ref_type', $refType)
+                ->where('ref_id', $refId)
+                ->orderBy('id')
+                ->get();
+        });
     }
 
     /**
-     * Build the single balanced journal for a confirmed cash payment.
+     * Build the balanced journal for a confirmed customer payment.
      *
      * Revenue lines use the gross detail values while the transaction discount
      * is shown separately as contra-revenue. The consultation item is the only
      * item eligible for the 40/60 facility/doctor allocation.
      */
-    private function cashPaymentEntries(Pembayaran $pembayaran, TransaksiPenjualan $trx, int $amount): array
+    private function paymentEntries(Pembayaran $pembayaran, TransaksiPenjualan $trx, array $debits): array
     {
         $details = $trx->detailTransaksis;
         if ($details->isEmpty()) {
-            throw new RuntimeException('Tidak ada detail transaksi untuk pembayaran tunai.');
+            throw new RuntimeException('Tidak ada detail transaksi untuk pembayaran.');
         }
 
         $totals = app(TransactionTotalService::class)->calculate($trx);
@@ -238,17 +297,22 @@ class PaymentJournalService
             ]);
         }
 
-        $entries[] = $this->makeEntry([
-            'tgl_jurnal' => $postedAt,
-            'posted_at' => $postedAt,
-            'ref_type' => $refType,
-            'ref_id' => $refId,
-            'keterangan' => 'Kas / Bank'.$discountSummary,
-            'kode_akun' => app(AccountingAccountResolver::class)->cash(),
-            'posisi_dr_cr' => 'D',
-            'nominal' => $amount,
-            'assignment' => $assignment,
-        ]);
+        foreach ($debits as $debit) {
+            if ((int) $debit['amount'] <= 0) {
+                continue;
+            }
+            $entries[] = $this->makeEntry([
+                'tgl_jurnal' => $postedAt,
+                'posted_at' => $postedAt,
+                'ref_type' => $refType,
+                'ref_id' => $refId,
+                'keterangan' => $debit['label'].$discountSummary,
+                'kode_akun' => $debit['account'],
+                'posisi_dr_cr' => 'D',
+                'nominal' => (int) $debit['amount'],
+                'assignment' => $assignment,
+            ]);
+        }
 
         return $entries;
     }
