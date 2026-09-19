@@ -42,7 +42,7 @@ class LaporanPenjualanController extends Controller
 
         $transactions = $this->buildReportQuery($filters)->get();
 
-        // Screen fields (jumlah_bruto/ppn/jumlah_neto/metode/jenis_transaksi)
+        // Screen fields (jumlah_bruto/diskon/jumlah_neto/metode/jenis_transaksi)
         $this->applyReportFields($transactions);
 
         // PDF fields reuse the POS-equivalent Subtotal and Total values.
@@ -139,7 +139,7 @@ class LaporanPenjualanController extends Controller
      * Populate fields used by the SCREEN and also reused by PDF:
      * - jenis_transaksi
      * - metode (latest pembayaran)
-     * - jumlah_bruto, ppn, jumlah_neto (from PaymentService totals)
+     * - jumlah_bruto, diskon, jumlah_neto (from PaymentService totals)
      */
     protected function applyReportFields(Collection $transactions): void
     {
@@ -170,13 +170,13 @@ class LaporanPenjualanController extends Controller
             $trx->jenis_transaksi = $this->resolveJenisTransaksi($trx);
 
             // Calculate totals using your PaymentService (per your audit evidence)
-            // totals = ['subtotal' => ..., 'ppn' => ..., 'total' => ...]
+            // totals = ['subtotal' => ..., 'diskon' => ..., 'total' => ...]
             $totals = $paymentService->calculateTotals($trx);
 
             $trx->jumlah_bruto = (int) ($totals['subtotal'] ?? 0); // Subtotal before discount and PPN
             $trx->diskon_laporan = (int) ($totals['diskon'] ?? 0);
-            $trx->ppn = (int) ($totals['ppn'] ?? 0);
-            $trx->jumlah_neto = (int) ($totals['total'] ?? 0);     // gross receipt (includes PPN)
+            $trx->ppn = 0;
+            $trx->jumlah_neto = (int) ($totals['total'] ?? 0);
 
             return $trx;
         });

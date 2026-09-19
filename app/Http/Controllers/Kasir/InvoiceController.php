@@ -27,7 +27,6 @@ class InvoiceController extends Controller
             'latestPayment' => $latestPayment,
             'subtotal' => $totals['subtotal'],
             'diskon' => $totals['diskon'],
-            'ppn' => $totals['ppn'],
             'total' => $totals['total'],
         ]);
     }

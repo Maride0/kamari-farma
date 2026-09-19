@@ -71,10 +71,6 @@
                                 {{ number_format($discountPercent, 2, ',', '.') }}% (Rp {{ number_format($discountAmount, 0, ',', '.') }})
                             </span>
                         </div>
-                        <div class="flex items-center justify-between">
-                            <span>PPN</span>
-                            <span class="font-semibold text-slate-800">Rp {{ number_format($ppn ?? 0, 0, ',', '.') }}</span>
-                        </div>
                         <div class="flex items-center justify-between text-base font-semibold text-slate-900">
                             <span>Total Tagihan</span>
                             <span>Rp {{ number_format($totalTagihan, 0, ',', '.') }}</span>

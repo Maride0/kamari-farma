@@ -73,7 +73,6 @@
                     <th style="width: 16%;">Metode Pembayaran</th>
                     <th class="text-right" style="width: 10%;">Subtotal</th>
                     <th class="text-right" style="width: 10%;">Diskon</th>
-                    <th class="text-right" style="width: 10%;">PPN</th>
                     <th class="text-right" style="width: 12%;">Total</th>
                 </tr>
             </thead>
@@ -86,12 +85,11 @@
                         <td class="text-center">{{ strtoupper((string) $trx->metode) }}</td>
                         <td class="text-right">{{ number_format($trx->pdf_subtotal ?? 0, 0, ',', '.') }}</td>
                         <td class="text-right">{{ number_format($trx->diskon_laporan ?? 0, 0, ',', '.') }}</td>
-                        <td class="text-right">{{ number_format($trx->ppn, 0, ',', '.') }}</td>
                         <td class="text-right">{{ number_format($trx->pdf_total ?? 0, 0, ',', '.') }}</td>
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8" class="text-center">Tidak ada data penjualan pada periode ini.</td>
+                        <td colspan="7" class="text-center">Tidak ada data penjualan pada periode ini.</td>
                     </tr>
                 @endforelse
             </tbody>
@@ -100,15 +98,13 @@
                     <td colspan="4">{{ $dailyLabel }}</td>
                     <td class="text-right">{{ number_format($dailyTotals['subtotal'] ?? 0, 0, ',', '.') }}</td>
                     <td class="text-right">{{ number_format($dailyTotals['diskon'] ?? 0, 0, ',', '.') }}</td>
-                    <td class="text-right">{{ number_format($dailyTotals['ppn'] ?? 0, 0, ',', '.') }}</td>
-                    <td class="text-right">{{ number_format($dailyTotals['total'] ?? 0, 0, ',', '.') }}</td>
+                        <td class="text-right">{{ number_format($dailyTotals['total'] ?? 0, 0, ',', '.') }}</td>
                 </tr>
                 <tr class="summary-row">
                     <td colspan="4">{{ $monthLabel }}</td>
                     <td class="text-right">{{ number_format($monthTotals['subtotal'] ?? 0, 0, ',', '.') }}</td>
                     <td class="text-right">{{ number_format($monthTotals['diskon'] ?? 0, 0, ',', '.') }}</td>
-                    <td class="text-right">{{ number_format($monthTotals['ppn'] ?? 0, 0, ',', '.') }}</td>
-                    <td class="text-right">{{ number_format($monthTotals['total'] ?? 0, 0, ',', '.') }}</td>
+                        <td class="text-right">{{ number_format($monthTotals['total'] ?? 0, 0, ',', '.') }}</td>
                 </tr>
             </tfoot>
         </table>

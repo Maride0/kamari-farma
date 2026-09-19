@@ -111,7 +111,6 @@ class KasirRiwayatController extends Controller
         $discountAmount = (int) round($subtotal * ($discountPercent / 100));
 
         $totals = app(PaymentService::class)->calculateTotals($trx);
-        $ppn = (int) ($totals['ppn'] ?? 0);
         $computedTotal = (int) ($totals['total'] ?? max($subtotal - $discountAmount, 0));
         $totalTagihan = $trx->total !== null ? (int) $trx->total : $computedTotal;
 
@@ -121,7 +120,6 @@ class KasirRiwayatController extends Controller
             'subtotal' => $subtotal,
             'discountPercent' => $discountPercent,
             'discountAmount' => $discountAmount,
-            'ppn' => $ppn,
             'totalTagihan' => $totalTagihan,
             'settledStatuses' => $settledStatuses,
             'inProgressStatuses' => $inProgressStatuses,

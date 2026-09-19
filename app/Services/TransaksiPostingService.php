@@ -19,11 +19,22 @@ class TransaksiPostingService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if ($trx->finalized_at !== null) {
+                return $trx->refresh();
+            }
+
             app(TransactionIdentityService::class)->assertFinalizable($trx);
 
+            // Preserve the existing read-only behavior for transactions that
+            // were already posted before Phase A. This does not create a
+            // journal; it only marks the old lifecycle as finalized without
+            // repeating any irreversible work.
             if (JurnalEntry::where('ref_type', 'revenue')
                 ->where('ref_id', $trx->id_transaksi)
                 ->exists()) {
+                $trx->finalized_at = now();
+                $trx->save();
+
                 return $trx->refresh();
             }
 
@@ -67,30 +78,16 @@ class TransaksiPostingService
                 }
             }
 
-            $totalNet = 0;
-            $totalPpn = 0;
-
-            foreach ($trx->detailTransaksis as $detail) {
-                $net = data_get($detail, 'subtotal_net');
-                if ($net === null) {
-                    $net = $detail->subtotal;
-                }
-
-                $ppn = data_get($detail, 'ppn_amount', 0);
-
-                $totalNet += (int) $net;
-                $totalPpn += (int) $ppn;
-            }
-
-            $totalTagihan = $totalNet + $totalPpn;
+            $totals = app(TransactionTotalService::class)->calculate($trx);
+            $totalTagihan = $totals['total'];
             $updates = [];
             $table = 'transaksi_penjualans';
 
             if (Schema::hasColumn($table, 'subtotal')) {
-                $updates['subtotal'] = $totalNet;
+                $updates['subtotal'] = $totals['subtotal'];
             }
             if (Schema::hasColumn($table, 'total_ppn')) {
-                $updates['total_ppn'] = $totalPpn;
+                $updates['total_ppn'] = 0;
             }
             if (Schema::hasColumn($table, 'total')) {
                 $updates['total'] = $totalTagihan;
@@ -108,9 +105,8 @@ class TransaksiPostingService
             $updates['status_pembayaran'] = 'unpaid';
 
             $trx->fill($updates);
+            $trx->finalized_at = now();
             $trx->save();
-
-            app(GenerateJurnalService::class)->postRevenue($trx);
 
             return $trx->refresh();
         });

@@ -91,7 +91,7 @@ class SalesTransactionPostingLockTest extends TestCase
         ];
     }
 
-    public function test_finalize_posts_revenue_leaves_unpaid_and_reduces_stock_once(): void
+    public function test_finalize_is_idempotent_without_journal_and_reduces_stock_once(): void
     {
         $fixture = $this->fixture();
         $service = app(TransaksiPostingService::class);
@@ -99,19 +99,21 @@ class SalesTransactionPostingLockTest extends TestCase
         $first = $service->finalize($fixture['trx']);
         $snapshot = $first->only(['subtotal', 'diskon', 'total', 'status_pembayaran']);
         $detailSnapshot = $fixture['detail']->refresh()->toArray();
-        $journalSnapshot = JurnalEntry::where('ref_type', 'revenue')->where('ref_id', $first->id_transaksi)->orderBy('id')->get()->toArray();
+        $journalSnapshot = JurnalEntry::where('ref_id', $first->id_transaksi)->orderBy('id')->get()->toArray();
 
         $this->assertSame('unpaid', $first->status_pembayaran);
+        $this->assertNotNull($first->finalized_at);
         $this->assertSame(98, $fixture['item']->refresh()->stok);
-        $this->assertNotEmpty($journalSnapshot);
-        $this->assertTrue(app(PosCartService::class)->isLocked($first));
+        $this->assertSame([], $journalSnapshot);
+        $this->assertFalse(app(PosCartService::class)->isLocked($first));
 
         $second = $service->finalize($fixture['trx']);
 
-        $this->assertSame(98, $fixture['item']->refresh()->stok);
         $this->assertSame($snapshot, $second->only(array_keys($snapshot)));
+        $this->assertSame($first->finalized_at->toISOString(), $second->finalized_at->toISOString());
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
         $this->assertSame($detailSnapshot, $fixture['detail']->refresh()->toArray());
-        $this->assertSame($journalSnapshot, JurnalEntry::where('ref_type', 'revenue')->where('ref_id', $first->id_transaksi)->orderBy('id')->get()->toArray());
+        $this->assertSame($journalSnapshot, JurnalEntry::where('ref_id', $first->id_transaksi)->orderBy('id')->get()->toArray());
     }
 
     public function test_medicine_only_transaction_can_finalize_without_patient_doctor_or_rme(): void
@@ -122,27 +124,25 @@ class SalesTransactionPostingLockTest extends TestCase
         $result = app(TransaksiPostingService::class)->finalize($fixture['trx']);
 
         $this->assertSame('unpaid', $result->status_pembayaran);
+        $this->assertNotNull($result->finalized_at);
         $this->assertSame(98, $fixture['item']->refresh()->stok);
-        $this->assertTrue(app(PosCartService::class)->isLocked($result));
-        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $result->id_transaksi]);
+        $this->assertFalse(app(PosCartService::class)->isLocked($result));
+        $this->assertDatabaseMissing('jurnal_entries', ['ref_id' => $result->id_transaksi]);
         $this->assertNull($result->id_pasien);
         $this->assertNull($result->id_dokter);
         $this->assertNull($result->id_rme);
     }
 
-    public function test_posting_failure_rolls_back_stock_totals_status_and_journals(): void
+    public function test_finalization_does_not_require_revenue_coas(): void
     {
         $fixture = $this->fixture(accounts: false);
         $before = $fixture['trx']->only(['subtotal', 'diskon', 'total', 'status_pembayaran']);
 
-        try {
-            app(TransaksiPostingService::class)->finalize($fixture['trx']);
-            $this->fail('Posting without the complete revenue COA set must fail.');
-        } catch (\Throwable $exception) {
-            $this->assertNotSame('', $exception->getMessage());
-        }
+        $result = app(TransaksiPostingService::class)->finalize($fixture['trx']);
 
-        $this->assertSame(100, $fixture['item']->refresh()->stok);
+        $this->assertSame('unpaid', $result->status_pembayaran);
+        $this->assertNotNull($result->finalized_at);
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
         $this->assertSame($before, $fixture['trx']->refresh()->only(array_keys($before)));
         $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi]);
     }
@@ -408,19 +408,21 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertTrue(app(PosCartService::class)->isLocked($fixture['trx']->refresh()));
     }
 
-    public function test_cash_payment_auto_finalizes_before_marking_paid(): void
+    public function test_cash_payment_auto_finalizes_without_inheriting_a_finalization_journal(): void
     {
         $fixture = $this->fixture();
+        $first = app(TransaksiPostingService::class)->finalize($fixture['trx']);
 
         $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
 
-        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi]);
+        $this->assertDatabaseMissing('jurnal_entries', ['ref_id' => $fixture['trx']->id_transaksi]);
         $this->assertSame('paid', $fixture['trx']->refresh()->status_pembayaran);
+        $this->assertSame($first->finalized_at->toISOString(), $fixture['trx']->refresh()->finalized_at->toISOString());
         $this->assertSame('paid_by_customer', $payment->status_pembayaran);
         $this->assertSame(98, $fixture['item']->refresh()->stok);
     }
 
-    public function test_qris_creation_with_fake_client_auto_finalizes_before_attempt(): void
+    public function test_qris_creation_with_fake_client_does_not_inherit_a_finalization_journal(): void
     {
         $fixture = $this->fixture();
         $fake = Mockery::mock(MidtransHttpClient::class);
@@ -432,10 +434,74 @@ class SalesTransactionPostingLockTest extends TestCase
 
         $payment = app(PaymentService::class)->payQris($fixture['trx']->id_transaksi);
 
-        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi]);
+        $this->assertDatabaseMissing('jurnal_entries', ['ref_id' => $fixture['trx']->id_transaksi]);
         $this->assertSame('unpaid', $fixture['trx']->refresh()->status_pembayaran);
         $this->assertSame('fake-token', $payment->snap_token);
+        $this->assertSame(2000, (int) $payment->gross_amount);
         $this->assertTrue(app(PosCartService::class)->isLocked($fixture['trx']));
+    }
+
+    public function test_authoritative_total_excludes_ppn_and_is_persisted_at_finalization(): void
+    {
+        $fixture = $this->fixture();
+
+        $totals = app(PaymentService::class)->calculateTotals($fixture['trx']->refresh());
+
+        $this->assertSame(2000, $totals['subtotal']);
+        $this->assertSame(0, $totals['diskon']);
+        $this->assertSame(0, $totals['ppn']);
+        $this->assertSame(2000, $totals['total']);
+
+        $finalized = app(TransaksiPostingService::class)->finalize($fixture['trx']);
+
+        $this->assertSame(2000, $finalized->total);
+        $this->assertSame(2000, app(PaymentService::class)->calculateTotals($finalized)['total']);
+    }
+
+    public function test_historical_revenue_marker_is_lazily_marked_without_reprocessing_stock(): void
+    {
+        $fixture = $this->fixture();
+        $journal = $this->journal('revenue', $fixture['trx']->id_transaksi);
+
+        $result = app(TransaksiPostingService::class)->finalize($fixture['trx']);
+
+        $this->assertNotNull($result->finalized_at);
+        $this->assertSame(100, $fixture['item']->refresh()->stok);
+        $this->assertDatabaseCount('jurnal_entries', 1);
+        $this->assertSame($journal->id, JurnalEntry::where('ref_id', $result->id_transaksi)->value('id'));
+    }
+
+    public function test_failed_finalization_rolls_back_stock_and_finalized_marker(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['item']->update(['stok' => 1]);
+
+        $this->expectException(RuntimeException::class);
+
+        try {
+            app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        } finally {
+            $this->assertNull($fixture['trx']->refresh()->finalized_at);
+            $this->assertSame(1, $fixture['item']->refresh()->stok);
+            $this->assertDatabaseMissing('jurnal_entries', ['ref_id' => $fixture['trx']->id_transaksi]);
+        }
+    }
+
+    public function test_invoice_uses_the_authoritative_non_ppn_total(): void
+    {
+        $fixture = $this->fixture();
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+
+        $this->assertSame(2000, (int) $payment->gross_amount);
+        $this->assertSame(2000, (int) $fixture['trx']->refresh()->total);
+
+        $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.transaksi.invoice', $fixture['trx']->id_transaksi))
+            ->assertOk()
+            ->assertSee('Total Tagihan')
+            ->assertSee('2.000')
+            ->assertDontSee('PPN');
     }
 
     #[DataProvider('unauthorizedActors')]
@@ -477,7 +543,7 @@ class SalesTransactionPostingLockTest extends TestCase
             ->post(route('kasir.transaksi.finalize', $fixture['trx']->id_transaksi))
             ->assertOk();
 
-        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi]);
+        $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi]);
         $this->assertSame(99, $fixture['item']->refresh()->stok);
     }
 

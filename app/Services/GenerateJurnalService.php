@@ -19,7 +19,6 @@ class GenerateJurnalService
 
     private const COA_KAS_BANK_NAME = 'Kas / Bank';
     private const COA_PENJUALAN_OBAT_NAME = 'Penjualan Obat';
-    private const COA_PPN_KELUARAN_NAME = 'PPN Keluaran';
     private const COA_POTONGAN_PENJUALAN_NAMES = [
         'Potongan Penjualan',
         'Diskon Penjualan',
@@ -49,7 +48,6 @@ class GenerateJurnalService
 
             $kasBankCode = $this->resolveCoaByName(self::COA_KAS_BANK_NAME);
             $penjualanObatCode = $this->resolveCoaByName(self::COA_PENJUALAN_OBAT_NAME);
-            $ppnCode = $this->resolveCoaByName(self::COA_PPN_KELUARAN_NAME);
             $potonganPenjualanCode = $this->resolveCoaByNames(self::COA_POTONGAN_PENJUALAN_NAMES);
             $pendapatanJasaApotekCode = $this->resolveCoaByNames(self::COA_PENDAPATAN_JASA_APOTEK_NAMES);
             $utangJasaDokterCode = $this->resolveCoaByName(self::COA_UTANG_JASA_DOKTER_NAME);
@@ -104,19 +102,6 @@ class GenerateJurnalService
                     'kode_akun' => $bebanKomisiDokterCode,
                     'posisi_dr_cr' => 'D',
                     'nominal' => $totals['dpp_jasa_dokter'],
-                    'assignment' => $trx->no_transaksi,
-                ]);
-            }
-
-            if ($totals['ppn'] > 0) {
-                $entries[] = $this->makeEntry([
-                    'tgl_jurnal' => $trx->tgl_transaksi,
-                    'ref_type' => $refType,
-                    'ref_id' => $refId,
-                    'keterangan' => 'PPN Keluaran',
-                    'kode_akun' => $ppnCode,
-                    'posisi_dr_cr' => 'K',
-                    'nominal' => $totals['ppn'],
                     'assignment' => $trx->no_transaksi,
                 ]);
             }
@@ -336,8 +321,6 @@ class GenerateJurnalService
             $dppJasaApotek = max($dppJasa - $doctorShare, 0);
         }
 
-        $ppn = (int) round($dppObat * 0.11);
-
         return [
             'subtotal' => $subtotal,
             'subtotal_obat' => $subtotalObat,
@@ -348,8 +331,8 @@ class GenerateJurnalService
             'dpp_obat' => $dppObat,
             'dpp_jasa_apotek' => $dppJasaApotek,
             'dpp_jasa_dokter' => $dppJasaDokter,
-            'ppn' => $ppn,
-            'total' => $dpp + $ppn,
+            'ppn' => 0,
+            'total' => $dpp,
         ];
     }
 

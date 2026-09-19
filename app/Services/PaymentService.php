@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Pembayaran;
-use App\Models\JurnalEntry;
 use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -201,10 +200,8 @@ class PaymentService
         $pasien = $trx->pasien;
 
         $totals = $this->calculateTotals($trx);
-        $subtotal = $totals['subtotal'];
         $discountPercent = $totals['discount_percent'];
         $discountAmount = $totals['diskon'];
-        $ppn = $totals['ppn'];
 
         $items = $trx->detailTransaksis->map(function ($detail) {
             $name = $detail->nama_item_snapshot ?? $detail->id_item ?? 'Item';
@@ -232,15 +229,6 @@ class PaymentService
                 'name' => sprintf('Diskon (%.2f%%)', $discountPercent),
             ];
         }
-        if ($ppn > 0) {
-            $items[] = [
-                'id' => 'PPN',
-                'price' => $ppn,
-                'quantity' => 1,
-                'name' => 'PPN 11%',
-            ];
-        }
-
         $itemsTotal = collect($items)->sum(fn ($item) => (int) $item['price'] * (int) $item['quantity']);
         if ($itemsTotal !== $grossAmount && $items !== []) {
             $delta = $grossAmount - $itemsTotal;
@@ -259,7 +247,6 @@ class PaymentService
             'gross_amount' => $grossAmount,
             'items_total' => $itemsTotal,
             'diskon' => $discountAmount,
-            'ppn' => $ppn,
         ]);
 
         $customerDetails = [
@@ -293,64 +280,17 @@ class PaymentService
 
     public function calculateTotals(TransaksiPenjualan $trx): array
     {
-        $details = $trx->relationLoaded('detailTransaksis')
-            ? $trx->detailTransaksis
-            : $trx->detailTransaksis()->with('item')->get();
-
-        $subtotal = 0;
-        $subtotalObat = 0;
-        foreach ($details as $detail) {
-            $lineSubtotal = (int) $detail->qty * (int) $detail->harga_satuan;
-            $subtotal += $lineSubtotal;
-            if ($detail->item?->tipe_item === 'obat') {
-                $subtotalObat += $lineSubtotal;
-            }
-        }
-
-        $discountPercent = (float) ($trx->diskon ?? 0);
-        $discountAmount = (int) round($subtotal * ($discountPercent / 100));
-        $dpp = max($subtotal - $discountAmount, 0);
-        $dppObat = $subtotal > 0
-            ? (int) round(($subtotalObat / $subtotal) * $dpp)
-            : 0;
-        $ppn = (int) round($dppObat * 0.11);
-        $total = (int) ($dpp + $ppn);
-
-        if ($ppn > 0 && Schema::hasColumn('transaksi_penjualans', 'total') && $trx->total !== null) {
-            if ((int) $trx->total === $dpp) {
-                Log::warning('transaksi.total_missing_ppn', [
-                    'id_transaksi' => $trx->id_transaksi,
-                    'subtotal' => $subtotal,
-                    'diskon_percent' => $discountPercent,
-                    'dpp' => $dpp,
-                    'ppn' => $ppn,
-                    'total_db' => (int) $trx->total,
-                ]);
-            }
-        }
-
-        return [
-            'subtotal' => $subtotal,
-            'discount_percent' => $discountPercent,
-            'diskon' => $discountAmount,
-            'dpp' => $dpp,
-            'ppn' => $ppn,
-            'total' => $total,
-        ];
+        return app(TransactionTotalService::class)->calculate($trx);
     }
 
     private function ensureFinalized(TransaksiPenjualan $trx): void
     {
-        $hasRevenue = JurnalEntry::where('ref_type', 'revenue')
-            ->where('ref_id', $trx->id_transaksi)
-            ->exists();
-
-        if ($hasRevenue) {
+        if ($trx->finalized_at !== null) {
             return;
         }
 
-        // Revenue journals were missing because some POS flows created payments before finalize(),
-        // so postRevenue never ran; finalize-before-payment guarantees the revenue entries exist.
+        // Finalization is a lifecycle operation. Accounting posting is deferred to
+        // the confirmed-payment phase and is intentionally not performed here.
         app(TransaksiPostingService::class)->finalize($trx);
     }
 

@@ -337,10 +337,6 @@
                                 </span>
                             </form>
                         </div>
-                        <div class="mt-2 flex items-center justify-between text-sm text-slate-600">
-                            <span>PPN</span>
-                            <span class="font-semibold text-slate-800">Rp {{ number_format($summary['ppn'] ?? 0, 0, ',', '.') }}</span>
-                        </div>
                         <div class="mt-3 flex items-center justify-between text-base font-semibold text-slate-900">
                             <span>Total</span>
                             <span class="text-lg">Rp {{ number_format($summary['total'], 0, ',', '.') }}</span>

@@ -232,10 +232,6 @@
                     <span>Diskon</span>
                     <span>{{ $fmt($diskon) }}</span>
                 </div>
-                <div class="summary-row">
-                    <span>PPN</span>
-                    <span>{{ $fmt($ppn) }}</span>
-                </div>
                 <div class="summary-row total">
                     <span>Total Tagihan</span>
                     <span>{{ $fmt($total) }}</span>

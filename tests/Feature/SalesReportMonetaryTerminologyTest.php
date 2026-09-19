@@ -28,18 +28,18 @@ class SalesReportMonetaryTerminologyTest extends TestCase
 
         $this->assertSame(100000, $discounted->jumlah_bruto);
         $this->assertSame(10000, $discounted->diskon_laporan);
-        $this->assertSame(9900, $discounted->ppn);
-        $this->assertSame(99900, $discounted->jumlah_neto);
+        $this->assertSame(0, $discounted->ppn);
+        $this->assertSame(90000, $discounted->jumlah_neto);
         $this->assertSame(0, $regular->diskon_laporan);
         $this->assertSame([
             'subtotal' => 150000,
             'diskon' => 10000,
-            'ppn' => 15400,
-            'total' => 155400,
+            'ppn' => 0,
+            'total' => 140000,
         ], $summary);
         $this->assertSame(
             $summary['total'],
-            $summary['subtotal'] - $summary['diskon'] + $summary['ppn']
+            $summary['subtotal'] - $summary['diskon']
         );
 
         $response = $this->actingAs(User::factory()->create([
@@ -49,7 +49,8 @@ class SalesReportMonetaryTerminologyTest extends TestCase
         ]))->get(route('admin.laporan.penjualan'));
 
         $response->assertOk()
-            ->assertSeeInOrder(['Subtotal', 'Diskon', 'PPN', 'Total'])
+            ->assertSeeInOrder(['Subtotal', 'Diskon', 'Total'])
+            ->assertDontSee('PPN')
             ->assertDontSee('Jumlah Bruto')
             ->assertDontSee('Jumlah Neto')
             ->assertDontSee('Total Bersih');
@@ -68,7 +69,7 @@ class SalesReportMonetaryTerminologyTest extends TestCase
             $html = view($view, $viewData)->render();
             $this->assertStringContainsString('Subtotal', $html);
             $this->assertStringContainsString('Diskon', $html);
-            $this->assertStringContainsString('PPN', $html);
+            $this->assertStringNotContainsString('PPN', $html);
             $this->assertStringContainsString('Total', $html);
             $this->assertStringNotContainsString('Jumlah Bruto', $html);
             $this->assertStringNotContainsString('Jumlah Neto', $html);
@@ -79,7 +80,7 @@ class SalesReportMonetaryTerminologyTest extends TestCase
             $template = file_get_contents(resource_path("views/{$area}/laporan/penjualan.blade.php"));
             $this->assertStringContainsString('>Subtotal<', $template);
             $this->assertStringContainsString('>Diskon<', $template);
-            $this->assertStringContainsString('>PPN<', $template);
+            $this->assertStringNotContainsString('>PPN<', $template);
             $this->assertStringContainsString('>Total<', $template);
             $this->assertStringNotContainsString('Jumlah Bruto', $template);
             $this->assertStringNotContainsString('Jumlah Neto', $template);

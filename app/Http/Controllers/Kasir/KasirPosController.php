@@ -118,7 +118,6 @@ class KasirPosController extends Controller
                 'subtotal' => $totals['subtotal'],
                 'diskon' => $totals['diskon'],
                 'discount_percent' => $totals['discount_percent'],
-                'ppn' => $totals['ppn'],
                 'total' => $totals['total'],
             ];
 

@@ -39,6 +39,7 @@ class TransaksiPenjualan extends Model
             'subtotal' => 'integer',
             'diskon' => 'integer',
             'total' => 'integer',
+            'finalized_at' => 'datetime',
         ];
     }
 
