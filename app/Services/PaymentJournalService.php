@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Coa;
 use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
+use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -14,6 +15,20 @@ class PaymentJournalService
     private const REF_PAYMENT = 'payment';
 
     private const COA_KAS_BANK_NAME = 'Kas / Bank';
+
+    private const COA_PENJUALAN_OBAT_NAME = 'Penjualan Obat';
+
+    private const COA_FACILITY_SERVICE_NAME = 'Pendapatan Jasa Dokter';
+
+    private const COA_DOCTOR_LIABILITY_NAME = 'Utang Jasa Dokter';
+
+    private const COA_DISCOUNT_NAMES = [
+        'Potongan Penjualan',
+        'Diskon Penjualan',
+    ];
+
+    /** The seeded consultation service item used by the existing RME/POS flow. */
+    private const CONSULTATION_ITEM_ID = 'JSA001';
 
     public function postCustomerPayment(Pembayaran $pembayaran)
     {
@@ -25,6 +40,14 @@ class PaymentJournalService
         }
 
         return DB::transaction(function () use ($pembayaran, $refType, $refId) {
+            // Serialize all cash handlers for this payment. The payment reference
+            // is the existing application-level idempotency key; no schema change
+            // is needed for this bounded phase.
+            $pembayaran = Pembayaran::with([
+                'transaksiPenjualan.detailTransaksis.item',
+                'transaksiPenjualan.detailTransaksis.akunPendapatan',
+            ])->whereKey($refId)->lockForUpdate()->firstOrFail();
+
             if (JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->exists()) {
                 return JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->get();
             }
@@ -34,8 +57,8 @@ class PaymentJournalService
                 throw new RuntimeException('Transaksi penjualan tidak ditemukan untuk pembayaran.');
             }
 
-            if ($this->shouldSkipPaymentJournal($trx)) {
-                return collect();
+            if ($pembayaran->metode_pembayaran !== 'cash' || $pembayaran->status_pembayaran !== 'paid_by_customer') {
+                throw new RuntimeException('Jurnal pembayaran tunai hanya dapat dibuat setelah pembayaran berhasil dikonfirmasi.');
             }
 
             $amount = $this->normalizeAmount($pembayaran->gross_amount);
@@ -43,7 +66,14 @@ class PaymentJournalService
                 throw new RuntimeException('Nilai pembayaran tidak valid.');
             }
 
-            return collect();
+            $entries = $this->cashPaymentEntries($pembayaran, $trx, $amount);
+            $this->ensureBalanced($entries);
+            JurnalEntry::insert($entries);
+
+            return JurnalEntry::where('ref_type', $refType)
+                ->where('ref_id', $refId)
+                ->orderBy('id')
+                ->get();
         });
     }
 
@@ -52,15 +82,177 @@ class PaymentJournalService
         return collect();
     }
 
-    private function shouldSkipPaymentJournal($trx): bool
+    /**
+     * Build the single balanced journal for a confirmed cash payment.
+     *
+     * Revenue lines use the gross detail values while the transaction discount
+     * is shown separately as contra-revenue. The consultation item is the only
+     * item eligible for the 40/60 facility/doctor allocation.
+     */
+    private function cashPaymentEntries(Pembayaran $pembayaran, TransaksiPenjualan $trx, int $amount): array
     {
-        $kasBankCode = $this->resolveCoaByName(self::COA_KAS_BANK_NAME);
+        $details = $trx->detailTransaksis;
+        if ($details->isEmpty()) {
+            throw new RuntimeException('Tidak ada detail transaksi untuk pembayaran tunai.');
+        }
 
-        return JurnalEntry::where('ref_type', 'revenue')
-            ->where('ref_id', $trx->id_transaksi)
-            ->where('kode_akun', $kasBankCode)
-            ->where('posisi_dr_cr', 'D')
-            ->exists();
+        $totals = app(TransactionTotalService::class)->calculate($trx);
+        $postedAt = $pembayaran->tgl_pembayaran ?: now();
+        $refType = self::REF_PAYMENT;
+        $refId = $pembayaran->id_pembayaran;
+        $assignment = $trx->no_transaksi;
+        $entries = [];
+        $otherGross = [];
+
+        $medicineGross = 0;
+        $consultationGross = 0;
+        $totalGross = 0;
+
+        foreach ($details as $detail) {
+            $gross = (int) ($detail->subtotal ?? ((int) $detail->qty * (int) $detail->harga_satuan));
+            if ($gross <= 0) {
+                continue;
+            }
+
+            $totalGross += $gross;
+
+            if ($detail->item?->tipe_item === 'obat') {
+                $medicineGross += $gross;
+                continue;
+            }
+
+            // JSA001 is the existing seeded consultation identifier used by
+            // KasirPosController::resolveJasaItem(). Other service items do not
+            // inherit the doctor's 60% allocation.
+            if ((string) $detail->id_item === self::CONSULTATION_ITEM_ID) {
+                $consultationGross += $gross;
+                continue;
+            }
+
+            $account = $detail->kode_akun_pendapatan ?: $detail->item?->kode_akun_pendapatan;
+            if (! $account || ! Coa::whereKey($account)->exists()) {
+                throw new RuntimeException('Akun pendapatan detail transaksi tidak ditemukan.');
+            }
+            $otherGross[$account] = ($otherGross[$account] ?? 0) + $gross;
+        }
+
+        $discountTotal = min(max((int) $totals['diskon'], 0), $totalGross);
+        $discountMedicine = $totalGross > 0
+            ? intdiv($discountTotal * $medicineGross, $totalGross)
+            : 0;
+        $discountConsultation = $totalGross > 0
+            ? intdiv($discountTotal * $consultationGross, $totalGross)
+            : 0;
+        $discountOtherTotal = $totalGross > 0
+            ? intdiv($discountTotal * array_sum($otherGross), $totalGross)
+            : 0;
+        $discountRemainder = $discountTotal - $discountMedicine - $discountConsultation - $discountOtherTotal;
+        if ($discountRemainder > 0) {
+            if ($otherGross !== []) {
+                $discountOtherTotal += $discountRemainder;
+            } elseif ($consultationGross > 0) {
+                $discountConsultation += $discountRemainder;
+            } else {
+                $discountMedicine += $discountRemainder;
+            }
+        }
+
+        $discountAllocations = [];
+        if ($otherGross !== [] && $discountOtherTotal > 0) {
+            $allocated = 0;
+            $lastAccount = array_key_last($otherGross);
+            foreach ($otherGross as $account => $gross) {
+                $allocation = $account === $lastAccount
+                    ? $discountOtherTotal - $allocated
+                    : intdiv($discountOtherTotal * $gross, array_sum($otherGross));
+                $discountAllocations[$account] = max($allocation, 0);
+                $allocated += $discountAllocations[$account];
+            }
+        }
+
+        $credits = [];
+        if ($medicineGross > 0) {
+            // Keep the medicine portion gross when it has an explicit
+            // contra-revenue line. The net economic medicine amount is gross
+            // less the allocated contra-revenue amount.
+            $credits[$this->resolveCoaByName(self::COA_PENJUALAN_OBAT_NAME)] = $medicineGross;
+        }
+
+        if ($consultationGross > 0) {
+            $consultationNet = max($consultationGross - $discountConsultation, 0);
+            $facility = (int) round($consultationNet * 0.4);
+            $doctor = $consultationNet - $facility;
+            $facilityCode = $this->resolveCoaByName(self::COA_FACILITY_SERVICE_NAME);
+            $doctorCode = $this->resolveCoaByName(self::COA_DOCTOR_LIABILITY_NAME);
+            $credits[$facilityCode] = ($credits[$facilityCode] ?? 0) + $facility;
+            $credits[$doctorCode] = ($credits[$doctorCode] ?? 0) + $doctor;
+        }
+
+        foreach ($otherGross as $account => $gross) {
+            $credits[$account] = ($credits[$account] ?? 0) + max($gross - ($discountAllocations[$account] ?? 0), 0);
+        }
+
+        $discountSummary = $discountTotal > 0
+            ? sprintf(
+                ' (diskon global %.2f%% dialokasikan: obat %d, konsultasi %d, layanan lain %d)',
+                (float) $totals['discount_percent'],
+                $discountMedicine,
+                $discountConsultation,
+                $discountOtherTotal
+            )
+            : '';
+
+        foreach ($credits as $code => $nominal) {
+            if ($nominal <= 0) {
+                continue;
+            }
+            $entries[] = $this->makeEntry([
+                'tgl_jurnal' => $postedAt,
+                'posted_at' => $postedAt,
+                'ref_type' => $refType,
+                'ref_id' => $refId,
+                'keterangan' => 'Pendapatan pembayaran tunai'.$discountSummary,
+                'kode_akun' => $code,
+                'posisi_dr_cr' => 'K',
+                'nominal' => $nominal,
+                'assignment' => $assignment,
+            ]);
+        }
+
+        // Consultation discount is embedded in the net 40/60 split. Discount
+        // allocated to medicine/other components remains an explicit contra-
+        // revenue debit, keeping the journal balanced and traceable.
+        $contraRevenue = $discountMedicine + array_sum($discountAllocations);
+        if ($contraRevenue > 0) {
+            $contraLabel = $discountMedicine > 0 && $discountConsultation === 0 && $discountAllocations === []
+                ? 'Potongan Penjualan Obat'
+                : 'Potongan Penjualan';
+            $entries[] = $this->makeEntry([
+                'tgl_jurnal' => $postedAt,
+                'posted_at' => $postedAt,
+                'ref_type' => $refType,
+                'ref_id' => $refId,
+                'keterangan' => $contraLabel.$discountSummary,
+                'kode_akun' => $this->resolveCoaByNames(self::COA_DISCOUNT_NAMES),
+                'posisi_dr_cr' => 'D',
+                'nominal' => $contraRevenue,
+                'assignment' => $assignment,
+            ]);
+        }
+
+        $entries[] = $this->makeEntry([
+            'tgl_jurnal' => $postedAt,
+            'posted_at' => $postedAt,
+            'ref_type' => $refType,
+            'ref_id' => $refId,
+            'keterangan' => 'Kas / Bank'.$discountSummary,
+            'kode_akun' => $this->resolveCoaByName(self::COA_KAS_BANK_NAME),
+            'posisi_dr_cr' => 'D',
+            'nominal' => $amount,
+            'assignment' => $assignment,
+        ]);
+
+        return $entries;
     }
 
     private function ensureBalanced(array $entries): void
@@ -95,6 +287,18 @@ class PaymentJournalService
         return $found->kode_akun;
     }
 
+    private function resolveCoaByNames(array $names): string
+    {
+        foreach ($names as $name) {
+            $found = Coa::where('nama_akun', $name)->first();
+            if ($found) {
+                return $found->kode_akun;
+            }
+        }
+
+        throw new RuntimeException('Akun COA tidak ditemukan.');
+    }
+
     private function normalizeAmount($value): int
     {
         return (int) ($value ?? 0);
@@ -102,7 +306,7 @@ class PaymentJournalService
 
     private function makeEntry(array $data): array
     {
-        $now = now();
+        $now = isset($data['posted_at']) ? Carbon::parse($data['posted_at']) : now();
         $tglJurnal = $data['tgl_jurnal']
             ? Carbon::parse($data['tgl_jurnal'])->toDateString()
             : $now->toDateString();

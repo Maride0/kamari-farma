@@ -422,6 +422,181 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame(98, $fixture['item']->refresh()->stok);
     }
 
+    public function test_cash_payment_posts_balanced_medicine_journal_only_after_confirmation(): void
+    {
+        $fixture = $this->fixture();
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+
+        $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'payment']);
+
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(2000, (int) $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(2000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(0, $entries->where('kode_akun', '212')->count());
+        $this->assertSame(0, $entries->where('kode_akun', '213')->count());
+        $this->assertSame(
+            (int) $entries->where('posisi_dr_cr', 'D')->sum('nominal'),
+            (int) $entries->where('posisi_dr_cr', 'K')->sum('nominal')
+        );
+    }
+
+    public function test_cash_consultation_payment_splits_only_the_consultation_item(): void
+    {
+        $fixture = $this->fixture();
+        $service = $this->serviceItem('JSA001', 100000);
+        $fixture['detail']->update([
+            'id_item' => $service->id_item,
+            'nama_item_snapshot' => $service->nama_item,
+            'qty' => 1,
+            'harga_satuan' => 100000,
+            'subtotal' => 100000,
+            'kode_akun_pendapatan' => '412',
+        ]);
+        $fixture['trx']->update(['subtotal' => 100000, 'total' => 100000]);
+
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(100000, (int) $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(40000, (int) $entries->where('kode_akun', '412')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(60000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(0, $entries->where('kode_akun', '511')->count());
+    }
+
+    public function test_cash_unrelated_service_item_is_not_split_as_doctor_honor(): void
+    {
+        $fixture = $this->fixture();
+        $service = $this->serviceItem('JSA002', 35000, '413');
+        $fixture['detail']->update([
+            'id_item' => $service->id_item,
+            'nama_item_snapshot' => $service->nama_item,
+            'qty' => 1,
+            'harga_satuan' => 35000,
+            'subtotal' => 35000,
+            'kode_akun_pendapatan' => '413',
+        ]);
+        $fixture['trx']->update(['subtotal' => 35000, 'total' => 35000]);
+
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(35000, (int) $entries->where('kode_akun', '413')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(0, $entries->where('kode_akun', '212')->count());
+        $this->assertSame(0, $entries->where('kode_akun', '511')->count());
+    }
+
+    public function test_cash_mixed_payment_keeps_medicine_separate_from_consultation_split(): void
+    {
+        $fixture = $this->fixture();
+        $service = $this->serviceItem('JSA001', 100000);
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => 50000, 'subtotal' => 50000]);
+        DetailTransaksi::create([
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'id_item' => $service->id_item,
+            'nama_item_snapshot' => $service->nama_item,
+            'satuan_snapshot' => 'layanan',
+            'qty' => 1,
+            'harga_satuan' => 100000,
+            'subtotal' => 100000,
+            'kode_akun_pendapatan' => '412',
+            'source' => 'manual',
+        ]);
+        $fixture['trx']->update(['subtotal' => 150000, 'total' => 150000]);
+
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(50000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(40000, (int) $entries->where('kode_akun', '412')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(60000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(150000, (int) $entries->where('posisi_dr_cr', 'D')->sum('nominal'));
+    }
+
+    public function test_cash_mixed_global_discount_allocates_before_consultation_split(): void
+    {
+        $fixture = $this->fixture();
+        $service = $this->serviceItem('JSA001', 100000);
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => 50000, 'subtotal' => 50000]);
+        DetailTransaksi::create([
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'id_item' => $service->id_item,
+            'nama_item_snapshot' => $service->nama_item,
+            'satuan_snapshot' => 'layanan',
+            'qty' => 1,
+            'harga_satuan' => 100000,
+            'subtotal' => 100000,
+            'kode_akun_pendapatan' => '412',
+            'source' => 'manual',
+        ]);
+        $fixture['trx']->update(['subtotal' => 150000, 'diskon' => 10, 'total' => 135000]);
+
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(135000, (int) $payment->gross_amount);
+        $this->assertSame(135000, (int) $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(50000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(36000, (int) $entries->where('kode_akun', '412')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(54000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(5000, (int) $entries->where('kode_akun', '414')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertTrue($entries->contains(fn ($entry) => str_contains((string) $entry->keterangan, 'obat 5000')));
+        $this->assertTrue($entries->contains(fn ($entry) => str_contains((string) $entry->keterangan, 'konsultasi 10000')));
+        $this->assertSame(
+            (int) $entries->where('posisi_dr_cr', 'D')->sum('nominal'),
+            (int) $entries->where('posisi_dr_cr', 'K')->sum('nominal')
+        );
+    }
+
+    public function test_cash_discount_remains_visible_as_contra_revenue(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => 100000, 'subtotal' => 100000]);
+        $fixture['trx']->update(['subtotal' => 100000, 'diskon' => 10, 'total' => 90000]);
+
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(90000, (int) $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(10000, (int) $entries->where('kode_akun', '414')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(100000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+    }
+
+    public function test_repeated_cash_payment_returns_existing_payment_without_duplicate_journal(): void
+    {
+        $fixture = $this->fixture();
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+
+        $first = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $firstCount = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $first->id_pembayaran)->count();
+        $second = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+
+        $this->assertSame($first->id_pembayaran, $second->id_pembayaran);
+        $this->assertSame($firstCount, JurnalEntry::where('ref_type', 'payment')->where('ref_id', $first->id_pembayaran)->count());
+        $this->assertSame(1, Pembayaran::where('id_transaksi', $fixture['trx']->id_transaksi)->where('metode_pembayaran', 'cash')->count());
+    }
+
+    public function test_cash_journal_uses_successful_payment_timestamp(): void
+    {
+        $fixture = $this->fixture();
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+
+        $paymentTime = now()->setDate(2027, 2, 3)->setTime(14, 25, 30);
+        $this->travelTo($paymentTime);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $entry = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->firstOrFail();
+
+        $this->assertSame('2027-02-03', $entry->tgl_jurnal->toDateString());
+        $this->assertSame($paymentTime->toDateTimeString(), $entry->created_at->toDateTimeString());
+        $this->travelBack();
+    }
+
     public function test_qris_creation_with_fake_client_does_not_inherit_a_finalization_journal(): void
     {
         $fixture = $this->fixture();
@@ -599,6 +774,7 @@ class SalesTransactionPostingLockTest extends TestCase
             '111' => 'Kas / Bank',
             '411' => 'Penjualan Obat',
             '412' => 'Pendapatan Jasa Dokter',
+            '413' => 'Pendapatan Jasa Laboratorium',
             '213' => 'PPN Keluaran',
             '212' => 'Utang Jasa Dokter',
             '511' => 'Beban Komisi Dokter',
@@ -629,6 +805,20 @@ class SalesTransactionPostingLockTest extends TestCase
             'harga_default' => 1000,
             'stok' => 100,
             'kode_akun_pendapatan' => '411',
+            'is_active' => true,
+        ]);
+    }
+
+    private function serviceItem(string $id, int $price, string $account = '412'): Item
+    {
+        return Item::create([
+            'id_item' => $id,
+            'nama_item' => 'KONSULTASI DOKTER',
+            'tipe_item' => 'jasa',
+            'satuan' => 'layanan',
+            'harga_default' => $price,
+            'stok' => 0,
+            'kode_akun_pendapatan' => $account,
             'is_active' => true,
         ]);
     }

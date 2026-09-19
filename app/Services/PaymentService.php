@@ -17,13 +17,32 @@ class PaymentService
     public function payCash(string $id_transaksi): Pembayaran
     {
         return DB::transaction(function () use ($id_transaksi) {
-            $trx = TransaksiPenjualan::with('detailTransaksis')->findOrFail($id_transaksi);
+            $trx = TransaksiPenjualan::with('detailTransaksis')
+                ->whereKey($id_transaksi)
+                ->lockForUpdate()
+                ->firstOrFail();
 
             if ($trx->detailTransaksis->isEmpty()) {
                 throw new RuntimeException('Transaksi harus memiliki minimal 1 detail.');
             }
 
             $this->ensureFinalized($trx);
+
+            // A confirmed cash payment is the idempotency boundary for this
+            // operation. Repeated requests return the existing payment instead
+            // of creating another payment and journal event. Calling the
+            // journal service here also safely completes a legacy paid-cash row
+            // that predates Phase B without creating a duplicate.
+            $existingCashPayment = Pembayaran::where('id_transaksi', $trx->id_transaksi)
+                ->where('metode_pembayaran', 'cash')
+                ->where('status_pembayaran', 'paid_by_customer')
+                ->latest('tgl_pembayaran')
+                ->first();
+            if ($existingCashPayment) {
+                app(PaymentJournalService::class)->postCustomerPayment($existingCashPayment);
+
+                return $existingCashPayment->refresh();
+            }
 
             $totalTagihan = $this->resolveTotalTagihan($trx);
 
