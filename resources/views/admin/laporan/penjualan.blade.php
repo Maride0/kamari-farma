@@ -122,6 +122,7 @@
                                 <th class="px-4 py-3 text-right font-semibold">Subtotal</th>
                                 <th class="px-4 py-3 text-right font-semibold">Diskon</th>
                                 <th class="px-4 py-3 text-right font-semibold">Total</th>
+                                <th class="px-4 py-3 text-left font-semibold">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 text-slate-700">
@@ -134,10 +135,27 @@
                                     <td class="px-4 py-3 text-right">{{ number_format($trx->jumlah_bruto, 0, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-right">{{ number_format($trx->diskon_laporan, 0, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-right font-semibold">{{ number_format($trx->jumlah_neto, 0, ',', '.') }}</td>
+                                    <td class="px-4 py-3">
+                                        @if ($trx->qrisPayoutEligible && $trx->payoutPaymentId)
+                                            <form method="POST" action="{{ route('admin.pembayaran.settle-bank', $trx->payoutPaymentId) }}" onsubmit="return confirm('Tandai dana QRIS ini sudah masuk ke rekening bank?');">
+                                                @csrf
+                                                <button
+                                                    type="submit"
+                                                    class="inline-flex items-center rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                                                >
+                                                    Tandai Dana Masuk Bank
+                                                </button>
+                                            </form>
+                                        @elseif ($trx->qrisPayoutSettled)
+                                            <span class="text-xs font-semibold text-emerald-600">Sudah masuk bank</span>
+                                        @else
+                                            <span class="text-xs text-slate-400">-</span>
+                                        @endif
+                                    </td>
                                 </tr>
                             @empty
                                 <tr>
-                                        <td colspan="7" class="px-4 py-8 text-center text-slate-500">
+                                        <td colspan="8" class="px-4 py-8 text-center text-slate-500">
                                         Tidak ada data penjualan pada periode ini.
                                     </td>
                                 </tr>

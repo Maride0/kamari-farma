@@ -19,6 +19,7 @@ use App\Services\Kasir\PosCartService;
 use App\Services\MidtransHttpClient;
 use App\Services\MidtransWebhookService;
 use App\Services\PaymentService;
+use App\Services\SettlementService;
 use App\Services\TransaksiPostingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -757,6 +758,163 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame($firstCount, JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->count());
     }
 
+    public function test_qris_payout_moves_only_stored_net_amount_to_bank(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => 100000, 'subtotal' => 100000]);
+        $fixture['trx']->update(['subtotal' => 100000, 'total' => 100000]);
+        $payment = $this->qrisPayment($fixture['trx'], 100000);
+        app(PaymentService::class)->handleMidtransSettlement($payment, [
+            'gross_amount' => '100000',
+            'settlement_time' => '2027-02-03 14:25:30',
+        ]);
+
+        $this->travelTo(now()->setDate(2027, 2, 4)->setTime(9, 10, 11));
+        $result = app(SettlementService::class)->markSettled($payment->refresh());
+        $entries = JurnalEntry::where('ref_type', 'qris_payout')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame('settled_to_bank', $result->status_pembayaran);
+        $this->assertSame(99300, (int) $entries->where('kode_akun', '112')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(99300, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(0, $entries->whereIn('kode_akun', ['411', '412', '212', '521'])->count());
+        $this->assertSame('2027-02-04', $entries->first()->tgl_jurnal->toDateString());
+        $this->assertSame('2027-02-04 09:10:11', $entries->first()->created_at->toDateTimeString());
+        $this->travelBack();
+    }
+
+    public function test_qris_payout_after_discounted_mixed_payment_does_not_repeat_customer_allocation(): void
+    {
+        $fixture = $this->fixture();
+        $service = $this->serviceItem('JSA001', 100000);
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => 50000, 'subtotal' => 50000]);
+        DetailTransaksi::create([
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'id_item' => $service->id_item,
+            'nama_item_snapshot' => $service->nama_item,
+            'satuan_snapshot' => 'layanan',
+            'qty' => 1,
+            'harga_satuan' => 100000,
+            'subtotal' => 100000,
+            'kode_akun_pendapatan' => '412',
+            'source' => 'manual',
+        ]);
+        $fixture['trx']->update(['subtotal' => 150000, 'diskon' => 10, 'total' => 135000]);
+        $payment = $this->qrisPayment($fixture['trx'], 135000);
+        app(PaymentService::class)->handleMidtransSettlement($payment, ['gross_amount' => '135000']);
+        $customerEntries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        app(SettlementService::class)->markSettled($payment->refresh());
+        $payoutEntries = JurnalEntry::where('ref_type', 'qris_payout')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(134055, (int) $payment->refresh()->net_amount);
+        $this->assertSame(5000, (int) $customerEntries->where('kode_akun', '414')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(134055, (int) $payoutEntries->where('kode_akun', '112')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(134055, (int) $payoutEntries->where('kode_akun', '113')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(2, $payoutEntries->count());
+    }
+
+    public function test_repeated_qris_payout_is_idempotent(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => 100000, 'subtotal' => 100000]);
+        $fixture['trx']->update(['subtotal' => 100000, 'total' => 100000]);
+        $payment = $this->qrisPayment($fixture['trx'], 100000);
+        app(PaymentService::class)->handleMidtransSettlement($payment, ['gross_amount' => '100000']);
+
+        app(SettlementService::class)->markSettled($payment->refresh());
+        $firstCount = JurnalEntry::where('ref_type', 'qris_payout')->where('ref_id', $payment->id_pembayaran)->count();
+        app(SettlementService::class)->markSettled($payment->refresh());
+
+        $this->assertSame(2, $firstCount);
+        $this->assertSame($firstCount, JurnalEntry::where('ref_type', 'qris_payout')->where('ref_id', $payment->id_pembayaran)->count());
+    }
+
+    public function test_qris_payout_rejects_unpaid_and_cash_payments(): void
+    {
+        $fixture = $this->fixture();
+        $qris = $this->qrisPayment($fixture['trx'], 100000);
+        $this->expectException(RuntimeException::class);
+        app(SettlementService::class)->markSettled($qris);
+    }
+
+    public function test_qris_payout_rejects_a_cash_payment(): void
+    {
+        $fixture = $this->fixture();
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $cash = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+
+        $this->expectException(RuntimeException::class);
+        app(SettlementService::class)->markSettled($cash);
+    }
+
+    public function test_qris_payout_rejects_missing_net_without_status_or_journal_change(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => 100000, 'subtotal' => 100000]);
+        $fixture['trx']->update(['subtotal' => 100000, 'total' => 100000]);
+        $payment = $this->qrisPayment($fixture['trx'], 100000);
+        app(PaymentService::class)->handleMidtransSettlement($payment, ['gross_amount' => '100000']);
+        $payment->update(['net_amount' => 0]);
+
+        try {
+            app(SettlementService::class)->markSettled($payment->refresh());
+            $this->fail('Expected missing net amount to be rejected.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('net QRIS', $exception->getMessage());
+        }
+
+        $this->assertSame('paid_by_customer', $payment->refresh()->status_pembayaran);
+        $this->assertDatabaseCount('jurnal_entries', 3);
+        $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'qris_payout', 'ref_id' => $payment->id_pembayaran]);
+    }
+
+    public function test_qris_payout_route_is_admin_only_and_marks_payment_settled(): void
+    {
+        $fixture = $this->fixture();
+        $payment = $this->prepareQrisForPayout($fixture);
+        $route = route('admin.pembayaran.settle-bank', $payment->id_pembayaran);
+
+        $this->post($route)->assertRedirect(route('login'));
+        $this->actingAs($fixture['cashier']->user)->post($route)->assertForbidden();
+
+        $this->actingAs($this->user('admin'))
+            ->from(route('admin.laporan.penjualan'))
+            ->post($route)
+            ->assertRedirect(route('admin.laporan.penjualan'));
+
+        $this->assertSame('settled_to_bank', $payment->refresh()->status_pembayaran);
+        $this->assertSame(2, JurnalEntry::where('ref_type', 'qris_payout')->where('ref_id', $payment->id_pembayaran)->count());
+    }
+
+    public function test_admin_sales_report_shows_payout_action_only_for_eligible_qris(): void
+    {
+        $eligible = $this->fixture();
+        $eligiblePayment = $this->prepareQrisForPayout($eligible);
+
+        $cash = $this->fixture();
+        app(TransaksiPostingService::class)->finalize($cash['trx']);
+        app(PaymentService::class)->payCash($cash['trx']->id_transaksi);
+
+        $unpaid = $this->fixture();
+        $this->qrisPayment($unpaid['trx'], 2000);
+
+        $invalid = $this->fixture();
+        $invalidPayment = $this->prepareQrisForPayout($invalid);
+        $invalidPayment->update(['net_amount' => 0]);
+
+        $settled = $this->fixture();
+        $settledPayment = $this->prepareQrisForPayout($settled);
+        app(SettlementService::class)->markSettled($settledPayment->refresh());
+
+        $response = $this->actingAs($this->user('admin'))->get(route('admin.laporan.penjualan'));
+        $html = $response->assertOk()->getContent();
+
+        $this->assertSame(1, substr_count($html, 'Tandai Dana Masuk Bank'));
+        $this->assertStringContainsString(route('admin.pembayaran.settle-bank', $eligiblePayment->id_pembayaran), $html);
+        $this->assertStringContainsString('Sudah masuk bank', $html);
+        $this->assertStringNotContainsString(route('admin.pembayaran.settle-bank', $settledPayment->id_pembayaran), $html);
+    }
+
     public function test_authoritative_total_excludes_ppn_and_is_persisted_at_finalization(): void
     {
         $fixture = $this->fixture();
@@ -1005,6 +1163,17 @@ class SalesTransactionPostingLockTest extends TestCase
             'net_amount' => 0,
             'order_id' => 'ORDER-'.$this->nextId(),
         ]);
+    }
+
+    private function prepareQrisForPayout(array $fixture, int $gross = 100000): Pembayaran
+    {
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => $gross, 'subtotal' => $gross]);
+        $fixture['trx']->update(['subtotal' => $gross, 'total' => $gross]);
+        $payment = $this->qrisPayment($fixture['trx'], $gross);
+
+        app(PaymentService::class)->handleMidtransSettlement($payment, ['gross_amount' => (string) $gross]);
+
+        return $payment->refresh();
     }
 
     private function snapshot(array $fixture): array

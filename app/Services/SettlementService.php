@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Pembayaran;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 class SettlementService
@@ -16,6 +15,7 @@ class SettlementService
             $pembayaran = Pembayaran::whereKey($pembayaran->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
+            $payoutAt = now();
 
             // Idempotent: already settled
             if (($pembayaran->status_pembayaran ?? null) === 'settled_to_bank') {
@@ -27,34 +27,15 @@ class SettlementService
                 throw new RuntimeException('Pembayaran belum paid_by_customer, tidak bisa settlement ke bank.');
             }
 
-            // Ensure fee_mdr default
-            if (Schema::hasColumn('pembayarans', 'fee_mdr') && $pembayaran->fee_mdr === null) {
-                $pembayaran->fee_mdr = 0;
-            }
+            // The payout journal validates the stored net amount and creates
+            // only the Bank <-> QRIS clearing asset transfer. Status changes
+            // only after that operation succeeds in this transaction.
+            app(PaymentJournalService::class)->postQrisPayout($pembayaran, $payoutAt);
 
-            // Compute net_amount if column exists
-            if (Schema::hasColumn('pembayarans', 'net_amount')) {
-                $gross = (int) ($pembayaran->gross_amount ?? 0);
-                $fee = (int) ($pembayaran->fee_mdr ?? 0);
-                $pembayaran->net_amount = $gross - $fee;
-            }
-
-            // Mark settled
-            $this->setPembayaranField($pembayaran, 'status_pembayaran', 'settled_to_bank');
-
+            $pembayaran->status_pembayaran = 'settled_to_bank';
             $pembayaran->save();
-
-            // Post settlement journal (should also be idempotent by ref_type/ref_id)
-            app(GenerateJurnalService::class)->postSettlement($pembayaran);
 
             return $pembayaran->refresh();
         });
-    }
-
-    private function setPembayaranField(Pembayaran $pembayaran, string $field, $value): void
-    {
-        if (Schema::hasColumn('pembayarans', $field)) {
-            $pembayaran->{$field} = $value;
-        }
     }
 }

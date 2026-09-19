@@ -14,6 +14,8 @@ class PaymentJournalService
 {
     private const REF_PAYMENT = 'payment';
 
+    private const REF_QRIS_PAYOUT = 'qris_payout';
+
     private const COA_PENJUALAN_OBAT_NAME = 'Penjualan Obat';
 
     private const COA_FACILITY_SERVICE_NAME = 'Pendapatan Jasa Dokter';
@@ -129,6 +131,81 @@ class PaymentJournalService
                     'label' => 'Beban MDR QRIS',
                 ],
             ]);
+            $this->ensureBalanced($entries);
+            JurnalEntry::insert($entries);
+
+            return JurnalEntry::where('ref_type', $refType)
+                ->where('ref_id', $refId)
+                ->orderBy('id')
+                ->get();
+        });
+    }
+
+    /**
+     * Post the transfer of already-paid QRIS funds from clearing to bank.
+     *
+     * This event moves an asset only. It must never recreate customer revenue,
+     * MDR, discount, or doctor-liability lines.
+     */
+    public function postQrisPayout(Pembayaran $pembayaran, ?Carbon $payoutAt = null)
+    {
+        $refType = self::REF_QRIS_PAYOUT;
+        $refId = $pembayaran->id_pembayaran;
+        $payoutAt ??= now();
+
+        if (JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->exists()) {
+            return JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->get();
+        }
+
+        return DB::transaction(function () use ($refType, $refId, $payoutAt) {
+            $pembayaran = Pembayaran::whereKey($refId)->lockForUpdate()->firstOrFail();
+
+            if (JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->exists()) {
+                return JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->get();
+            }
+
+            if ($pembayaran->metode_pembayaran !== 'qris'
+                || ! in_array($pembayaran->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true)) {
+                throw new RuntimeException('Pencairan QRIS hanya dapat dilakukan setelah pembayaran customer berhasil.');
+            }
+
+            $net = $this->normalizeAmount($pembayaran->net_amount);
+            if ($net <= 0) {
+                throw new RuntimeException('Nilai net QRIS tidak valid untuk pencairan.');
+            }
+
+            $customerJournalExists = JurnalEntry::where('ref_type', self::REF_PAYMENT)
+                ->where('ref_id', $refId)
+                ->exists();
+            if (! $customerJournalExists) {
+                throw new RuntimeException('Jurnal pembayaran customer QRIS belum tersedia.');
+            }
+
+            $entries = [
+                $this->makeEntry([
+                    'tgl_jurnal' => $payoutAt,
+                    'posted_at' => $payoutAt,
+                    'ref_type' => $refType,
+                    'ref_id' => $refId,
+                    'keterangan' => 'Pencairan QRIS ke Bank',
+                    'kode_akun' => app(AccountingAccountResolver::class)->bank(),
+                    'posisi_dr_cr' => 'D',
+                    'nominal' => $net,
+                    'assignment' => $pembayaran->order_id ?: $refId,
+                ]),
+                $this->makeEntry([
+                    'tgl_jurnal' => $payoutAt,
+                    'posted_at' => $payoutAt,
+                    'ref_type' => $refType,
+                    'ref_id' => $refId,
+                    'keterangan' => 'Pencairan QRIS dari Settlement',
+                    'kode_akun' => app(AccountingAccountResolver::class)->qrisSettlement(),
+                    'posisi_dr_cr' => 'K',
+                    'nominal' => $net,
+                    'assignment' => $pembayaran->order_id ?: $refId,
+                ]),
+            ];
+
             $this->ensureBalanced($entries);
             JurnalEntry::insert($entries);
 

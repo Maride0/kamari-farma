@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\DokterController as AdminDokterController;
 use App\Http\Controllers\Admin\ItemController as AdminItemController;
 use App\Http\Controllers\Admin\LaporanAkuntansiController as AdminLaporanAkuntansiController;
 use App\Http\Controllers\Admin\LaporanPenjualanController as AdminLaporanPenjualanController;
+use App\Http\Controllers\Admin\PembayaranSettlementController;
 use App\Http\Controllers\Admin\SatuanController as AdminSatuanController;
 use App\Http\Controllers\Admin\SettingController as AdminSettingController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
@@ -70,6 +71,7 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         Route::get('/laporan/jasa-dokter/cetak', [AdminLaporanAkuntansiController::class, 'laporanJasaDokterCetak'])->name('laporan.jasa-dokter.cetak');
         Route::post('/laporan/jasa-dokter/{id_transaksi}/bayar', [AdminLaporanAkuntansiController::class, 'bayarJasaDokter'])->name('laporan.jasa-dokter.bayar');
         Route::post('/laporan/jasa-dokter/cairkan', [AdminLaporanAkuntansiController::class, 'cairkanFeeDokter'])->name('laporan.jasa-dokter.cairkan');
+        Route::post('/pembayaran/{id}/settle-bank', [PembayaranSettlementController::class, 'markSettled'])->name('pembayaran.settle-bank');
 
         // Master data
         Route::resource('users', AdminUserController::class)->names('users');
