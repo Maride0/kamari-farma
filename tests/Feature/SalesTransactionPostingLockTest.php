@@ -1351,6 +1351,9 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertStringContainsString('Tanggal Pembayaran', $html);
         $this->assertStringContainsString('Tunai', $html);
         $this->assertStringContainsString('Berhasil', $html);
+        $this->assertStringContainsString('>Detail</summary>', $html);
+        $this->assertStringNotContainsString('<details open', $html);
+        $this->assertStringContainsString('Tanggal Transaksi', $html);
         $this->assertStringNotContainsString('Detail Sistem', $html);
         $this->assertStringNotContainsString('ID Pembayaran', $html);
         $this->assertStringNotContainsString('Gateway ID', $html);
@@ -1388,6 +1391,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertStringContainsString('Bank', $html);
         $this->assertStringContainsString('Sudah Dibayar', $html);
         $this->assertStringContainsString($settlementRef, $html);
+        $this->assertGreaterThanOrEqual(3, substr_count($html, '>Detail</summary>'));
     }
 
     private function fixture(bool $accounts = true, bool $withRme = true): array

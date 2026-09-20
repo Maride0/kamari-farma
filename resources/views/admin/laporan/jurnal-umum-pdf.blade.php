@@ -231,16 +231,24 @@
                             &nbsp; <strong>Tanggal Transaksi:</strong> {{ !empty($reference['transaction_date']) ? \Carbon\Carbon::parse($reference['transaction_date'])->format('d-m-Y') : '-' }}
                             &nbsp; <strong>Tanggal Pembayaran:</strong> {{ !empty($reference['payment_date']) ? \Carbon\Carbon::parse($reference['payment_date'])->format('d-m-Y H:i') : '-' }}
                             &nbsp; <strong>Metode:</strong> {{ $reference['payment_method'] === 'cash' ? 'Tunai' : ($reference['payment_method'] === 'qris' ? 'QRIS' : '-') }}
+                            &nbsp; <strong>Status:</strong> {{ in_array($reference['payment_status'] ?? null, ['paid_by_customer', 'settled_to_bank'], true) ? 'Berhasil' : ($reference['payment_status'] ?? '-') }}
+                            @if (!empty($reference['invoice_no']) || !empty($reference['order_id']))
+                                &nbsp; <strong>Invoice / Order:</strong> {{ $reference['invoice_no'] ?? $reference['order_id'] }}
+                            @endif
                         @elseif (str_starts_with($groupKey, 'qris_payout|'))
                             &nbsp; <strong>Pasien:</strong> {{ $reference['patient_name'] ?? '-' }}
                             &nbsp; <strong>Dokter:</strong> {{ $reference['doctor_name'] ?? '-' }}
                             &nbsp; <strong>Pembayaran Pelanggan:</strong> {{ !empty($reference['payment_date']) ? \Carbon\Carbon::parse($reference['payment_date'])->format('d-m-Y H:i') : '-' }}
                             &nbsp; <strong>Dana Masuk Bank:</strong> {{ !empty($group['tanggal']) ? \Carbon\Carbon::parse($group['tanggal'])->format('d-m-Y') : '-' }}
+                            &nbsp; <strong>Sumber:</strong> Dana QRIS dalam Settlement → Bank
                         @elseif (str_starts_with($groupKey, 'doctor_fee_settlement|'))
                             &nbsp; <strong>Dokter:</strong> {{ $reference['doctor_name'] ?? '-' }}
                             &nbsp; <strong>Periode:</strong> {{ $reference['honor_period'] ?? '-' }}
                             &nbsp; <strong>Tanggal Pembayaran Honor:</strong> {{ !empty($group['tanggal']) ? \Carbon\Carbon::parse($group['tanggal'])->format('d-m-Y') : '-' }}
                             &nbsp; <strong>Sumber:</strong> {{ $reference['settlement_asset_code'] === '111' ? 'Kas' : ($reference['settlement_asset_code'] === '112' ? 'Bank' : ($reference['settlement_asset_name'] ?? '-')) }}
+                            &nbsp; <strong>Jumlah Dibayar:</strong> Rp {{ number_format((int) ($reference['settlement_amount'] ?? 0), 0, ',', '.') }}
+                            &nbsp; <strong>Status:</strong> Sudah Dibayar
+                            &nbsp; <strong>Referensi Settlement:</strong> {{ $group['ref_id'] ?? '-' }}
                         @endif
                     </td>
                 </tr>
