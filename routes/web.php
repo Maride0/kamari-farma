@@ -107,10 +107,11 @@ Route::middleware(['auth', 'verified', 'role:admin'])
  * KASIR
  * =========================
  */
-Route::middleware(['auth', 'verified', 'role:kasir'])
+Route::middleware(['auth', 'verified'])
     ->prefix('kasir')
     ->name('kasir.')
     ->group(function () {
+        Route::middleware('role:kasir')->group(function () {
 
         Route::get('/', [KasirDashboardController::class, 'index'])->name('dashboard');
 
@@ -119,30 +120,6 @@ Route::middleware(['auth', 'verified', 'role:kasir'])
         Route::get('/riwayat', [KasirRiwayatController::class, 'index'])->name('riwayat.index');
         Route::get('/riwayat/{id_transaksi}', [KasirRiwayatController::class, 'show'])->name('riwayat.show');
         Route::post('/riwayat/bulk-delete', [KasirRiwayatController::class, 'bulkDelete'])->name('riwayat.bulk-delete');
-        // Items
-        Route::get('/items', [ItemController::class, 'index'])->name('items.index');
-        Route::get('/items/create', [ItemController::class, 'create'])->name('items.create');
-        Route::post('/items', [ItemController::class, 'store'])->name('items.store');
-        Route::get('/items/{item}/edit', [ItemController::class, 'edit'])->name('items.edit');
-        Route::put('/items/{item}', [ItemController::class, 'update'])->name('items.update');
-        Route::post('/items/{item}/units', [ItemController::class, 'updateUnits'])->name('items.units.update');
-        Route::delete('/items/{item}/units/{unit}', [ItemController::class, 'destroyUnit'])->name('items.units.destroy');
-        Route::delete('/items/{item}', [ItemController::class, 'destroy'])->name('items.destroy');
-        Route::post('/items/{item}/toggle', [ItemController::class, 'toggle'])->name('items.toggle');
-        Route::post('/items/bulk-delete', [ItemController::class, 'bulkDelete'])->name('items.bulk-delete');
-        Route::post('/items/bulk-toggle', [ItemController::class, 'bulkToggle'])->name('items.bulk-toggle');
-
-        // Satuan
-        Route::resource('satuan', SatuanController::class)->names('satuan');
-
-        // COA
-        Route::get('/coa', [CoaController::class, 'index'])->name('coa.index');
-        Route::get('/coa/create', [CoaController::class, 'create'])->name('coa.create');
-        Route::post('/coa', [CoaController::class, 'store'])->name('coa.store');
-        Route::get('/coa/{coa}/edit', [CoaController::class, 'edit'])->name('coa.edit');
-        Route::put('/coa/{coa}', [CoaController::class, 'update'])->name('coa.update');
-        Route::delete('/coa/{coa}', [CoaController::class, 'destroy'])->name('coa.destroy');
-
         // Pendaftaran
         Route::get('/pendaftaran', [PendaftaranController::class, 'index'])->name('pendaftaran.index');
         Route::post('/pendaftaran', [PendaftaranController::class, 'store'])->name('pendaftaran.store');
@@ -195,6 +172,30 @@ Route::middleware(['auth', 'verified', 'role:kasir'])
         // Invoice
         Route::get('/transaksi/{id_transaksi}/invoice', [InvoiceController::class, 'show'])
             ->name('transaksi.invoice');
+        });
+
+        // Master-data management remains available only to admins for compatibility
+        // with the historical /kasir URLs; POS continues using its operational endpoints above.
+        Route::middleware('role:admin')->group(function () {
+            Route::get('/items', [ItemController::class, 'index'])->name('items.index');
+            Route::get('/items/create', [ItemController::class, 'create'])->name('items.create');
+            Route::post('/items', [ItemController::class, 'store'])->name('items.store');
+            Route::get('/items/{item}/edit', [ItemController::class, 'edit'])->name('items.edit');
+            Route::put('/items/{item}', [ItemController::class, 'update'])->name('items.update');
+            Route::post('/items/{item}/units', [ItemController::class, 'updateUnits'])->name('items.units.update');
+            Route::delete('/items/{item}/units/{unit}', [ItemController::class, 'destroyUnit'])->name('items.units.destroy');
+            Route::delete('/items/{item}', [ItemController::class, 'destroy'])->name('items.destroy');
+            Route::post('/items/{item}/toggle', [ItemController::class, 'toggle'])->name('items.toggle');
+            Route::post('/items/bulk-delete', [ItemController::class, 'bulkDelete'])->name('items.bulk-delete');
+            Route::post('/items/bulk-toggle', [ItemController::class, 'bulkToggle'])->name('items.bulk-toggle');
+            Route::resource('satuan', SatuanController::class)->names('satuan');
+            Route::get('/coa', [CoaController::class, 'index'])->name('coa.index');
+            Route::get('/coa/create', [CoaController::class, 'create'])->name('coa.create');
+            Route::post('/coa', [CoaController::class, 'store'])->name('coa.store');
+            Route::get('/coa/{coa}/edit', [CoaController::class, 'edit'])->name('coa.edit');
+            Route::put('/coa/{coa}', [CoaController::class, 'update'])->name('coa.update');
+            Route::delete('/coa/{coa}', [CoaController::class, 'destroy'])->name('coa.destroy');
+        });
     });
 
 /**

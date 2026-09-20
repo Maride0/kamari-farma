@@ -17,15 +17,14 @@
         'kasir' => [
             'Utama' => [
                 ['label' => 'Dashboard', 'route' => 'kasir.dashboard', 'active' => 'kasir.dashboard', 'icon' => 'home'],
+            ],
+            'Operasional' => [
+                ['label' => 'Pendaftaran', 'route' => 'kasir.pendaftaran.index', 'active' => 'kasir.pendaftaran.*', 'icon' => 'clipboard'],
                 ['label' => 'POS', 'route' => 'kasir.pos.index', 'active' => 'kasir.pos.*', 'icon' => 'cart'],
                 ['label' => 'Riwayat', 'route' => 'kasir.riwayat.index', 'active' => 'kasir.riwayat.*', 'icon' => 'history'],
             ],
-            'Master' => [
-                ['label' => 'Pendaftaran', 'route' => 'kasir.pendaftaran.index', 'active' => 'kasir.pendaftaran.*', 'icon' => 'clipboard'],
+            'Pasien' => [
                 ['label' => 'Pasien', 'route' => 'kasir.pasien.index', 'active' => 'kasir.pasien.*', 'icon' => 'user'],
-                ['label' => 'Items', 'route' => 'kasir.items.index', 'active' => 'kasir.items.*', 'icon' => 'box'],
-                ['label' => 'Satuan', 'route' => 'kasir.satuan.index', 'active' => 'kasir.satuan.*', 'icon' => 'box'],
-                ['label' => 'COA', 'route' => 'kasir.coa.index', 'active' => 'kasir.coa.*', 'icon' => 'book'],
             ],
         ],
         'admin' => [
@@ -41,7 +40,6 @@
                         ['label' => 'Dokter', 'route' => 'admin.dokter.index', 'active' => 'admin.dokter.*'],
                     ],
                 ],
-                ['label' => 'Jadwal Praktik', 'route' => 'admin.schedules.index', 'active' => 'admin.schedules.*', 'icon' => 'clipboard'],
                 [
                     'label' => 'Items',
                     'icon' => 'box',
@@ -51,6 +49,9 @@
                     ],
                 ],
                 ['label' => 'COA', 'route' => 'admin.coa.index', 'active' => 'admin.coa.*', 'icon' => 'book'],
+            ],
+            'Operasional' => [
+                ['label' => 'Jadwal Praktik', 'route' => 'admin.schedules.index', 'active' => 'admin.schedules.*', 'icon' => 'clipboard'],
             ],
             'Laporan' => [
                 ['label' => 'Jurnal Umum', 'route' => 'admin.laporan.jurnal-umum', 'active' => 'admin.laporan.jurnal-umum', 'icon' => 'ledger'],
