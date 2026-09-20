@@ -178,6 +178,7 @@ class LaporanAkuntansiController extends Controller
 
         $entries = collect();
         $runningBalances = [];
+        $ledgerReferences = [];
 
         if ($filters['kode_akun']) {
             $baseQuery = JurnalEntry::with('coa')->where('kode_akun', $filters['kode_akun']);
@@ -189,63 +190,18 @@ class LaporanAkuntansiController extends Controller
                 $baseQuery->where('tgl_jurnal', '<=', Carbon::parse($filters['to'])->toDateString());
             }
 
-            $trxIds = [];
-            $paymentIds = [];
-
-            if ($filters['q']) {
-                $keyword = $filters['q'];
-                $trxQuery = TransaksiPenjualan::query()
-                    ->where('no_transaksi', 'like', "%{$keyword}%")
-                    ->orWhere('id_transaksi', 'like', "%{$keyword}%");
-
-                if ($invoiceColumn = TransaksiPenjualan::invoiceColumn()) {
-                    $trxQuery->orWhere($invoiceColumn, 'like', "%{$keyword}%");
-                }
-
-                $trxIds = $trxQuery->pluck('id_transaksi')->all();
-
-                $paymentIds = Pembayaran::query()
-                    ->where('order_id', 'like', "%{$keyword}%")
-                    ->orWhere('gateway_transaction_id', 'like', "%{$keyword}%")
-                    ->pluck('id_pembayaran')
-                    ->all();
-
-                $baseQuery->where(function ($query) use ($keyword, $trxIds, $paymentIds) {
-                    $query->where('ref_id', 'like', "%{$keyword}%")
-                        ->orWhere('assignment', 'like', "%{$keyword}%")
-                        ->orWhere('keterangan', 'like', "%{$keyword}%");
-
-                    if ($trxIds !== []) {
-                        $query->orWhere(function ($sub) use ($trxIds) {
-                            $sub->where('ref_type', 'revenue')
-                                ->whereIn('ref_id', $trxIds);
-                        });
-                    }
-                    if ($paymentIds !== []) {
-                        $query->orWhere(function ($sub) use ($paymentIds) {
-                            $sub->where('ref_type', 'payment')
-                                ->whereIn('ref_id', $paymentIds);
-                        });
-                    }
-                });
-            }
+            $baseQuery = $this->applyLedgerSearch($baseQuery, $filters['q']);
 
             $baseQuery->orderBy('tgl_jurnal')
                 ->orderBy('id');
 
+            $filteredQuery = clone $baseQuery;
             $entries = $baseQuery->paginate(50)->withQueryString();
+            $ledgerReferences = $this->buildLedgerReferences($entries);
 
             if ($entries->count() > 0) {
                 $first = $entries->first();
-                $prior = JurnalEntry::where('kode_akun', $filters['kode_akun'])
-                    ->where(function ($query) use ($filters) {
-                        if ($filters['from']) {
-                            $query->where('tgl_jurnal', '>=', Carbon::parse($filters['from'])->toDateString());
-                        }
-                        if ($filters['to']) {
-                            $query->where('tgl_jurnal', '<=', Carbon::parse($filters['to'])->toDateString());
-                        }
-                    })
+                $prior = $filteredQuery
                     ->where(function ($query) use ($first) {
                         $query->where('tgl_jurnal', '<', $first->tgl_jurnal)
                             ->orWhere(function ($sub) use ($first) {
@@ -272,7 +228,122 @@ class LaporanAkuntansiController extends Controller
             'coas' => $coas,
             'selectedCoa' => $selectedCoa,
             'normalBalance' => $normalBalance,
+            'ledgerReferences' => $ledgerReferences,
         ]);
+    }
+
+    protected function applyLedgerSearch($query, ?string $keyword)
+    {
+        if (! $keyword) {
+            return $query;
+        }
+
+        $like = "%{$keyword}%";
+        $trxQuery = TransaksiPenjualan::query()->where(function ($nested) use ($like) {
+            $nested->where('no_transaksi', 'like', $like)
+                ->orWhere('id_transaksi', 'like', $like)
+                ->orWhereHas('pasien', fn ($patient) => $patient->where('nama_pasien', 'like', $like))
+                ->orWhereHas('dokter.user', fn ($user) => $user->where('name', 'like', $like));
+        });
+        if ($invoiceColumn = TransaksiPenjualan::invoiceColumn()) {
+            $trxQuery->orWhere($invoiceColumn, 'like', $like);
+        }
+        $trxIds = $trxQuery->pluck('id_transaksi')->all();
+
+        $doctorIds = Dokter::query()
+            ->where('id_dokter', 'like', $like)
+            ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like))
+            ->pluck('id_dokter')
+            ->all();
+        $settlementIds = $doctorIds === [] ? [] : JurnalEntry::query()
+            ->where('ref_type', 'doctor_fee_settlement')
+            ->where(function ($nested) use ($doctorIds) {
+                foreach ($doctorIds as $doctorId) {
+                    $nested->orWhere('assignment', 'like', '%doctor_id:'.$doctorId.'|%');
+                }
+            })
+            ->pluck('ref_id')
+            ->all();
+
+        $paymentQuery = Pembayaran::query()->where(function ($nested) use ($like, $trxIds) {
+            $nested->where('order_id', 'like', $like)
+                ->orWhere('gateway_transaction_id', 'like', $like);
+            if ($trxIds !== []) {
+                $nested->orWhereIn('id_transaksi', $trxIds);
+            }
+        });
+        $paymentIds = $paymentQuery->pluck('id_pembayaran')->all();
+
+        return $query->where(function ($nested) use ($like, $trxIds, $paymentIds, $settlementIds) {
+            $nested->where('ref_id', 'like', $like)
+                ->orWhere('assignment', 'like', $like)
+                ->orWhere('keterangan', 'like', $like);
+            if ($trxIds !== []) {
+                $nested->orWhere(function ($sub) use ($trxIds) {
+                    $sub->whereIn('ref_type', ['revenue', 'doctor_fee'])
+                        ->whereIn('ref_id', $trxIds);
+                });
+            }
+            if ($paymentIds !== []) {
+                $nested->orWhere(function ($sub) use ($paymentIds) {
+                    $sub->whereIn('ref_type', ['payment', 'qris_payout'])
+                        ->whereIn('ref_id', $paymentIds);
+                });
+            }
+            if ($settlementIds !== []) {
+                $nested->orWhere(function ($sub) use ($settlementIds) {
+                    $sub->where('ref_type', 'doctor_fee_settlement')
+                        ->whereIn('ref_id', $settlementIds);
+                });
+            }
+        });
+    }
+
+    protected function buildLedgerReferences($entries): array
+    {
+        $rows = method_exists($entries, 'items') ? collect($entries->items()) : collect($entries);
+        $pairs = $rows->map(fn ($entry) => [
+            'ref_type' => $entry->ref_type,
+            'ref_id' => $entry->ref_id,
+        ])->unique(fn ($pair) => $pair['ref_type'].'|'.$pair['ref_id'])->values()->all();
+        $references = $this->buildReferenceMap($pairs);
+        $result = [];
+
+        foreach ($rows as $entry) {
+            $key = $entry->ref_type.'|'.$entry->ref_id;
+            $reference = $references[$key] ?? [];
+            $label = match ($entry->ref_type) {
+                'payment' => $entry->kode_akun === '212'
+                    ? 'Utang Jasa Dokter'
+                    : ($entry->coa?->nama_akun ?? 'Penjualan'),
+                'qris_payout' => 'Pencairan QRIS ke Bank',
+                'doctor_fee_settlement' => 'Pembayaran Honor Dokter',
+                'revenue' => 'Penjualan (Legacy)',
+                'doctor_fee' => 'Pembayaran Honor Dokter (Legacy)',
+                default => $entry->keterangan ?: 'Penyesuaian',
+            };
+
+            if ($entry->ref_type === 'doctor_fee_settlement') {
+                $period = $reference['honor_period'] ?? null;
+                $doctor = $reference['doctor_name'] ?? null;
+                $doctorId = $reference['doctor_id'] ?? null;
+                $secondary = trim(($period ? Carbon::createFromFormat('Y-m', $period)->format('F Y').' · ' : '')
+                    .($doctor ?: 'Dokter')
+                    .($doctorId ? ' ('.$doctorId.')' : ''));
+            } else {
+                $secondary = $reference['trx_no'] ?? null;
+                if ($secondary && ! empty($reference['doctor_name'])) {
+                    $secondary .= ' · '.$reference['doctor_name'];
+                    if (! empty($reference['doctor_id'])) {
+                        $secondary .= ' ('.$reference['doctor_id'].')';
+                    }
+                }
+            }
+
+            $result[$entry->id] = ['label' => $label, 'reference' => $secondary ?: null];
+        }
+
+        return $result;
     }
 
     protected function buildFilters(Request $request): array

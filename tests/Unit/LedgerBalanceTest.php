@@ -136,4 +136,40 @@ class LedgerBalanceTest extends TestCase
         $this->assertSame('REV-51', $first->ref_id);
         $this->assertSame(5100, $data['runningBalances'][$first->id]);
     }
+
+    public function testCashierLedgerOpeningBalanceKeepsActiveSearchFilter(): void
+    {
+        Coa::create(['kode_akun' => '111', 'nama_akun' => 'Kas', 'tipe' => 'aset']);
+
+        foreach (range(1, 51) as $index) {
+            JurnalEntry::create([
+                'tgl_jurnal' => '2026-10-01',
+                'ref_type' => 'payment',
+                'ref_id' => 'MATCH-'.$index,
+                'kode_akun' => '111',
+                'posisi_dr_cr' => 'D',
+                'nominal' => 100,
+            ]);
+        }
+        JurnalEntry::create([
+            'tgl_jurnal' => '2026-09-30',
+            'ref_type' => 'payment',
+            'ref_id' => 'OTHER-ACCOUNTING-ROW',
+            'kode_akun' => '111',
+            'posisi_dr_cr' => 'D',
+            'nominal' => 900,
+        ]);
+
+        Paginator::currentPageResolver(fn () => 2);
+        $view = app(LaporanAkuntansiController::class)->bukuBesar(Request::create(
+            '/kasir/laporan/buku-besar',
+            'GET',
+            ['kode_akun' => '111', 'from' => '2026-10-01', 'to' => '2026-10-31', 'q' => 'MATCH', 'page' => 2]
+        ));
+        $data = $view->getData();
+        $first = $data['entries']->first();
+
+        $this->assertSame('MATCH-51', $first->ref_id);
+        $this->assertSame(5100, $data['runningBalances'][$first->id]);
+    }
 }

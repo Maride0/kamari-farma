@@ -62,6 +62,7 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
 
         $entries = collect();
         $runningBalances = [];
+        $ledgerReferences = [];
 
         if ($filters['kode_akun']) {
             $baseQuery = \App\Models\JurnalEntry::with('coa')->where('kode_akun', $filters['kode_akun']);
@@ -73,46 +74,7 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
                 $baseQuery->where('tgl_jurnal', '<=', \Carbon\Carbon::parse($filters['to'])->toDateString());
             }
 
-            $trxIds = [];
-            $paymentIds = [];
-
-            if ($filters['q']) {
-                $keyword = $filters['q'];
-                $trxQuery = \App\Models\TransaksiPenjualan::query()
-                    ->where('no_transaksi', 'like', "%{$keyword}%")
-                    ->orWhere('id_transaksi', 'like', "%{$keyword}%");
-
-                if ($invoiceColumn = \App\Models\TransaksiPenjualan::invoiceColumn()) {
-                    $trxQuery->orWhere($invoiceColumn, 'like', "%{$keyword}%");
-                }
-
-                $trxIds = $trxQuery->pluck('id_transaksi')->all();
-
-                $paymentIds = \App\Models\Pembayaran::query()
-                    ->where('order_id', 'like', "%{$keyword}%")
-                    ->orWhere('gateway_transaction_id', 'like', "%{$keyword}%")
-                    ->pluck('id_pembayaran')
-                    ->all();
-
-                $baseQuery->where(function ($query) use ($keyword, $trxIds, $paymentIds) {
-                    $query->where('ref_id', 'like', "%{$keyword}%")
-                        ->orWhere('assignment', 'like', "%{$keyword}%")
-                        ->orWhere('keterangan', 'like', "%{$keyword}%");
-
-                    if ($trxIds !== []) {
-                        $query->orWhere(function ($sub) use ($trxIds) {
-                            $sub->where('ref_type', 'revenue')
-                                ->whereIn('ref_id', $trxIds);
-                        });
-                    }
-                    if ($paymentIds !== []) {
-                        $query->orWhere(function ($sub) use ($paymentIds) {
-                            $sub->where('ref_type', 'payment')
-                                ->whereIn('ref_id', $paymentIds);
-                        });
-                    }
-                });
-            }
+            $baseQuery = $this->applyLedgerSearch($baseQuery, $filters['q']);
 
             $baseQuery->orderBy('tgl_jurnal')
                 ->orderBy('id');
@@ -121,6 +83,7 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
             // paginate() adds the current page offset/limit to its builder.
             $filteredQuery = clone $baseQuery;
             $entries = $baseQuery->paginate(50)->withQueryString();
+            $ledgerReferences = $this->buildLedgerReferences($entries);
 
             if ($entries->count() > 0) {
                 $first = $entries->first();
@@ -149,6 +112,7 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
             'runningBalances' => $runningBalances,
             'selectedCoa' => $selectedCoa,
             'normalBalance' => $normalBalance,
+            'ledgerReferences' => $ledgerReferences,
         ]);
     }
 

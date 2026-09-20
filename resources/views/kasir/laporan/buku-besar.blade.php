@@ -32,7 +32,7 @@
                             type="text"
                             name="q"
                             value="{{ $filters['q'] ?? '' }}"
-                            placeholder="Ref, order ID, invoice"
+                            placeholder="Transaksi, dokter, order/invoice"
                             class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
                         />
                     </div>
@@ -102,15 +102,17 @@
                             </thead>
                             <tbody class="divide-y divide-slate-100 bg-white">
                                 @forelse ($entries as $entry)
+                                    @php($ledgerReference = $ledgerReferences[$entry->id] ?? [])
                                     <tr>
                                         <td class="px-4 py-3 text-slate-700">{{ optional($entry->tgl_jurnal)->format('d-m-Y') }}</td>
-                                        <td class="px-4 py-3 text-slate-700">{{ $entry->keterangan ?? '-' }}</td>
+                                        <td class="px-4 py-3 text-slate-700">
+                                            <div>{{ $ledgerReference['label'] ?? ($entry->keterangan ?? '-') }}</div>
+                                            @if (! empty($ledgerReference['reference']))
+                                                <div class="text-xs text-slate-500">{{ $ledgerReference['reference'] }}</div>
+                                            @endif
+                                        </td>
                                         <td class="px-4 py-3 text-slate-700">
                                             <div class="font-semibold text-slate-800">{{ $accountLabel }}</div>
-                                            <div class="text-xs text-slate-500">{{ $entry->ref_type }} · {{ $entry->ref_id }}</div>
-                                            @if ($entry->assignment)
-                                                <div class="text-xs text-slate-500">{{ $entry->assignment }}</div>
-                                            @endif
                                         </td>
                                         <td class="px-4 py-3 text-right text-slate-700">
                                             {{ $entry->posisi_dr_cr === 'D' ? number_format($entry->nominal, 0, ',', '.') : '-' }}
