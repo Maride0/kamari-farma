@@ -18,6 +18,33 @@ class AccountingPhaseCUpgradeMigrationTest extends TestCase
         $migration->up();
     }
 
+    private function runConsultationRename(): void
+    {
+        $migration = require database_path('migrations/2026_09_20_000000_rename_consultation_revenue_coa.php');
+        $migration->up();
+    }
+
+    public function test_consultation_revenue_rename_updates_only_code_412(): void
+    {
+        DB::table('coas')->insertOrIgnore([
+            ['kode_akun' => '411', 'nama_akun' => 'Penjualan Obat', 'tipe' => 'pendapatan', 'created_at' => now(), 'updated_at' => now()],
+            ['kode_akun' => '412', 'nama_akun' => 'Pendapatan Jasa Dokter', 'tipe' => 'pendapatan', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        DB::table('coas')->where('kode_akun', '412')->update(['nama_akun' => 'Pendapatan Jasa Dokter']);
+        DB::table('coas')->where('kode_akun', '411')->update(['nama_akun' => 'Penjualan Obat']);
+
+        $this->runConsultationRename();
+
+        $this->assertDatabaseHas('coas', [
+            'kode_akun' => '412',
+            'nama_akun' => 'Pendapatan Jasa Konsultasi',
+        ]);
+        $this->assertDatabaseHas('coas', [
+            'kode_akun' => '411',
+            'nama_akun' => 'Penjualan Obat',
+        ]);
+    }
+
     public function test_upgrade_inserts_missing_phase_c_accounts_and_settings(): void
     {
         DB::table('coas')->whereIn('kode_akun', ['112', '113', '521'])->delete();

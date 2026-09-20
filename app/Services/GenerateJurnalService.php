@@ -24,7 +24,7 @@ class GenerateJurnalService
         'Diskon Penjualan',
     ];
     private const COA_PENDAPATAN_JASA_APOTEK_NAMES = [
-        'Pendapatan Jasa Dokter',
+        'Pendapatan Jasa Konsultasi',
     ];
     private const COA_UTANG_JASA_DOKTER_NAME = 'Utang Jasa Dokter';
     private const COA_BEBAN_KOMISI_DOKTER_NAME = 'Beban Komisi Dokter';
@@ -74,7 +74,7 @@ class GenerateJurnalService
                     'tgl_jurnal' => $trx->tgl_transaksi,
                     'ref_type' => $refType,
                     'ref_id' => $refId,
-                    'keterangan' => 'Pendapatan Jasa Dokter',
+                    'keterangan' => 'Pendapatan Jasa Konsultasi',
                     'kode_akun' => $pendapatanJasaApotekCode,
                     'posisi_dr_cr' => 'K',
                     'nominal' => $grossJasa,

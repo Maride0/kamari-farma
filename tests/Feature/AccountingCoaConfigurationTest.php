@@ -28,6 +28,7 @@ class AccountingCoaConfigurationTest extends TestCase
         ]);
         $this->assertDatabaseHas('coas', ['kode_akun' => '112', 'nama_akun' => 'Bank', 'tipe' => 'aset']);
         $this->assertDatabaseHas('coas', ['kode_akun' => '113', 'nama_akun' => 'Dana QRIS dalam Settlement', 'tipe' => 'aset']);
+        $this->assertDatabaseHas('coas', ['kode_akun' => '412', 'nama_akun' => 'Pendapatan Jasa Konsultasi', 'tipe' => 'pendapatan']);
         $this->assertDatabaseHas('coas', ['kode_akun' => '521', 'nama_akun' => 'Beban MDR QRIS', 'tipe' => 'beban']);
     }
 
@@ -41,6 +42,7 @@ class AccountingCoaConfigurationTest extends TestCase
         $this->assertSame('112', $resolver->bank());
         $this->assertSame('113', $resolver->qrisSettlement());
         $this->assertSame('521', $resolver->mdrExpense());
+        $this->assertSame('412', $resolver->consultationRevenue());
         $this->assertSame('0.007', Setting::get('qris_mdr_percent'));
 
         Setting::set('coa_kas_code', '112');

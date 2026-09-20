@@ -38,7 +38,7 @@ class CoaSeeder extends Seeder
             ],
             [
                 'kode_akun' => '412',
-                'nama_akun' => 'Pendapatan Jasa Dokter',
+                'nama_akun' => 'Pendapatan Jasa Konsultasi',
                 'tipe' => 'pendapatan',
                 'header_akun' => 'Pendapatan',
             ],

@@ -440,7 +440,7 @@ class PrescriptionToPosImportTest extends TestCase
         $fixture = $this->fixtureWithPrescription([2]);
         $transaction = $this->selectRme($fixture);
         foreach (['111' => 'Kas / Bank', '411' => 'Penjualan Obat',
-            '412' => 'Pendapatan Jasa Dokter', '213' => 'PPN Keluaran',
+            '412' => 'Pendapatan Jasa Konsultasi', '213' => 'PPN Keluaran',
             '212' => 'Utang Jasa Dokter', '511' => 'Beban Komisi Dokter',
             '414' => 'Potongan Penjualan'] as $code => $name) {
             Coa::create(['kode_akun' => $code, 'nama_akun' => $name]);

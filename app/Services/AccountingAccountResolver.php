@@ -28,6 +28,11 @@ class AccountingAccountResolver
         return $this->configured('coa_mdr_qris_code', null, '521');
     }
 
+    public function consultationRevenue(): string
+    {
+        return $this->configured('coa_pendapatan_jasa_dokter_code', null, '412');
+    }
+
     public function configured(string $key, ?string $legacyKey, string $default): string
     {
         $code = Setting::get($key);

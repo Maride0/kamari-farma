@@ -519,6 +519,8 @@ class SalesTransactionPostingLockTest extends TestCase
 
         $this->assertSame(2000, (int) $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
         $this->assertSame(2000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame('Kas', $entries->firstWhere('kode_akun', '111')->keterangan);
+        $this->assertSame('Penjualan Obat', $entries->firstWhere('kode_akun', '411')->keterangan);
         $this->assertSame(0, $entries->where('kode_akun', '212')->count());
         $this->assertSame(0, $entries->where('kode_akun', '213')->count());
         $this->assertSame(
@@ -562,6 +564,8 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame(100000, (int) $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
         $this->assertSame(40000, (int) $entries->where('kode_akun', '412')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertSame(60000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame('Pendapatan Jasa Konsultasi', $entries->firstWhere('kode_akun', '412')->keterangan);
+        $this->assertSame('Utang Jasa Dokter', $entries->firstWhere('kode_akun', '212')->keterangan);
         $this->assertSame(0, $entries->where('kode_akun', '511')->count());
     }
 
@@ -665,6 +669,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame(90000, (int) $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
         $this->assertSame(10000, (int) $entries->where('kode_akun', '414')->where('posisi_dr_cr', 'D')->sum('nominal'));
         $this->assertSame(100000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertStringStartsWith('Potongan Penjualan', (string) $entries->firstWhere('kode_akun', '414')->keterangan);
     }
 
     public function test_repeated_cash_payment_returns_existing_payment_without_duplicate_journal(): void
@@ -748,6 +753,9 @@ class SalesTransactionPostingLockTest extends TestCase
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
         $this->assertSame(99300, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'D')->sum('nominal'));
         $this->assertSame(700, (int) $entries->where('kode_akun', '521')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame('Dana QRIS dalam Settlement', $entries->firstWhere('kode_akun', '113')->keterangan);
+        $this->assertSame('Beban MDR QRIS', $entries->firstWhere('kode_akun', '521')->keterangan);
+        $this->assertSame('Penjualan Obat', $entries->firstWhere('kode_akun', '411')->keterangan);
         $this->assertSame(100000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertSame(0, $entries->where('kode_akun', '112')->count());
         $this->assertSame(0, $entries->where('kode_akun', '213')->count());
@@ -778,6 +786,8 @@ class SalesTransactionPostingLockTest extends TestCase
 
         $this->assertSame(40000, (int) $entries->where('kode_akun', '412')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertSame(60000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame('Pendapatan Jasa Konsultasi', $entries->firstWhere('kode_akun', '412')->keterangan);
+        $this->assertSame('Utang Jasa Dokter', $entries->firstWhere('kode_akun', '212')->keterangan);
         $this->assertSame(0, $entries->where('kode_akun', '511')->count());
         $this->assertSame(99300, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'D')->sum('nominal'));
         $this->assertSame(700, (int) $entries->where('kode_akun', '521')->where('posisi_dr_cr', 'D')->sum('nominal'));
@@ -1318,7 +1328,7 @@ class SalesTransactionPostingLockTest extends TestCase
             '112' => 'Bank',
             '113' => 'Dana QRIS dalam Settlement',
             '411' => 'Penjualan Obat',
-            '412' => 'Pendapatan Jasa Dokter',
+            '412' => 'Pendapatan Jasa Konsultasi',
             '413' => 'Pendapatan Jasa Laboratorium',
             '213' => 'PPN Keluaran',
             '212' => 'Utang Jasa Dokter',

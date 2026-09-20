@@ -37,7 +37,7 @@ class TransactionIdentityService
         $consultation = $details->contains(fn ($detail) =>
             $detail->item?->tipe_item === 'jasa'
             || $detail->kode_akun_pendapatan === $doctorRevenueCode
-            || $detail->akunPendapatan?->nama_akun === 'Pendapatan Jasa Dokter'
+            || $detail->akunPendapatan?->nama_akun === 'Pendapatan Jasa Konsultasi'
         );
         $this->assertConsistent($trx, $consultation);
 

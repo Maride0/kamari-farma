@@ -18,7 +18,7 @@ class RevenueDiscountJournalTest extends TestCase
     {
         Coa::create(['kode_akun' => '111', 'nama_akun' => 'Kas / Bank']);
         Coa::create(['kode_akun' => '411', 'nama_akun' => 'Penjualan Obat']);
-        Coa::create(['kode_akun' => '412', 'nama_akun' => 'Pendapatan Jasa Dokter']);
+        Coa::create(['kode_akun' => '412', 'nama_akun' => 'Pendapatan Jasa Konsultasi']);
         Coa::create(['kode_akun' => '213', 'nama_akun' => 'PPN Keluaran']);
         Coa::create(['kode_akun' => '212', 'nama_akun' => 'Utang Jasa Dokter']);
         Coa::create(['kode_akun' => '511', 'nama_akun' => 'Beban Komisi Dokter']);

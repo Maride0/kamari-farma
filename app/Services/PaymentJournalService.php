@@ -18,8 +18,6 @@ class PaymentJournalService
 
     private const COA_PENJUALAN_OBAT_NAME = 'Penjualan Obat';
 
-    private const COA_FACILITY_SERVICE_NAME = 'Pendapatan Jasa Dokter';
-
     private const COA_DOCTOR_LIABILITY_NAME = 'Utang Jasa Dokter';
 
     private const COA_DISCOUNT_NAMES = [
@@ -70,7 +68,7 @@ class PaymentJournalService
                 [
                     'account' => app(AccountingAccountResolver::class)->cash(),
                     'amount' => $amount,
-                    'label' => 'Kas / Bank',
+                    'label' => 'Kas',
                 ],
             ]);
             $this->ensureBalanced($entries);
@@ -316,7 +314,7 @@ class PaymentJournalService
             $consultationNet = max($consultationGross - $discountConsultation, 0);
             $facility = (int) round($consultationNet * 0.4);
             $doctor = $consultationNet - $facility;
-            $facilityCode = $this->resolveCoaByName(self::COA_FACILITY_SERVICE_NAME);
+            $facilityCode = app(AccountingAccountResolver::class)->consultationRevenue();
             $doctorCode = $this->resolveCoaByName(self::COA_DOCTOR_LIABILITY_NAME);
             $credits[$facilityCode] = ($credits[$facilityCode] ?? 0) + $facility;
             $credits[$doctorCode] = ($credits[$doctorCode] ?? 0) + $doctor;
@@ -345,7 +343,7 @@ class PaymentJournalService
                 'posted_at' => $postedAt,
                 'ref_type' => $refType,
                 'ref_id' => $refId,
-                'keterangan' => 'Pendapatan pembayaran tunai'.$discountSummary,
+                'keterangan' => $this->coaName($code, 'Pendapatan'),
                 'kode_akun' => $code,
                 'posisi_dr_cr' => 'K',
                 'nominal' => $nominal,
@@ -436,6 +434,11 @@ class PaymentJournalService
         }
 
         throw new RuntimeException('Akun COA tidak ditemukan.');
+    }
+
+    private function coaName(string $code, string $fallback): string
+    {
+        return (string) (Coa::whereKey($code)->value('nama_akun') ?: $fallback);
     }
 
     private function normalizeAmount($value): int
