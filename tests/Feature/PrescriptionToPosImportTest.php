@@ -158,7 +158,7 @@ class PrescriptionToPosImportTest extends TestCase
         $this->assertSame('tablet', $line->refresh()->satuan_snapshot);
     }
 
-    public function test_import_uses_prescription_unit_snapshot_without_converting_quantity_or_price(): void
+    public function test_import_uses_prescription_unit_snapshot_without_converting_quantity_and_adjusts_current_price_by_factor(): void
     {
         $fixture = $this->fixtureWithPrescription([10]);
         $this->addSalesUnits($fixture['item']);
@@ -170,7 +170,7 @@ class PrescriptionToPosImportTest extends TestCase
 
         $this->assertSame(10, $detail->qty);
         $this->assertSame('strip', $detail->satuan_snapshot);
-        $this->assertSame((int) $fixture['item']->harga_default, $detail->harga_satuan);
+        $this->assertSame(10000, $detail->harga_satuan);
         $this->assertSame('strip', $line->refresh()->satuan_snapshot);
     }
 

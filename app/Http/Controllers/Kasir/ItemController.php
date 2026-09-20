@@ -26,7 +26,7 @@ class ItemController extends Controller
         $tipeItem = $request->input('tipe_item');
         $isActive = $request->input('is_active');
 
-        $query = Item::query()->with('akunPendapatan');
+        $query = Item::query()->with(['akunPendapatan', 'itemUnits.satuan']);
 
         if ($search) {
             $query->where(function ($subQuery) use ($search) {
@@ -126,10 +126,10 @@ class ItemController extends Controller
                 ->withInput();
         }
 
-        if (! $unitRows->contains(fn ($row) => (int) $row['factor_to_base'] === 1)) {
+        if ($unitRows->where('factor_to_base', 1)->count() !== 1) {
             return redirect()
                 ->back()
-                ->with('error', 'Harus ada satuan dasar dengan faktor 1.')
+                ->with('error', 'Harus ada tepat satu satuan dasar dengan faktor 1.')
                 ->withInput();
         }
 

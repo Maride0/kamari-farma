@@ -321,7 +321,7 @@ class PosCartService
         }
         $item->loadMissing('itemUnits.satuan');
         if ($item->relationLoaded('itemUnits') && $item->itemUnits->isNotEmpty()) {
-            $defaultUnit = $item->itemUnits->firstWhere('is_default', true) ?: $item->itemUnits->first();
+            $defaultUnit = $item->sellingUnit() ?: $item->itemUnits->first();
             $selectedUnit = null;
             if ($unit) {
                 $normalized = $this->normalizeUnit($unit);
@@ -363,7 +363,7 @@ class PosCartService
         }
 
         $item->loadMissing('itemUnits.satuan');
-        $defaultUnit = $item->itemUnits->firstWhere('is_default', true) ?: $item->itemUnits->first();
+        $defaultUnit = $item->sellingUnit() ?: $item->itemUnits->first();
 
         return [
             'unit' => $this->normalizeUnit($defaultUnit?->satuan?->kode ?? ($item->satuan ?: 'item')),
@@ -390,6 +390,18 @@ class PosCartService
         $configured = $item->itemUnits->first(function ($unit) use ($snapshot) {
             return $this->normalizeUnit($unit->satuan?->kode ?? '') === $snapshot;
         });
+
+        if ($configured) {
+            $selling = $item->sellingUnit();
+            $sellingFactor = max(1, (int) ($selling?->factor_to_base ?? $default['factor_to_base']));
+            $unitFactor = max(1, (int) $configured->factor_to_base);
+
+            return [
+                'unit' => $snapshot,
+                'unit_price' => (int) round((int) $item->harga_default * $unitFactor / $sellingFactor),
+                'factor_to_base' => $unitFactor,
+            ];
+        }
 
         return [
             'unit' => $snapshot,

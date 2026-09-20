@@ -17,10 +17,16 @@ class ItemUnitSeeder extends Seeder
 
         Item::query()->chunk(200, function ($items) use ($satuanMap) {
             foreach ($items as $item) {
-                $baseCode = $this->resolveBaseUnit($item);
+                $baseCode = $this->resolveClinicalBaseUnit($item);
                 $baseSatuan = $satuanMap->get($baseCode);
                 if (! $baseSatuan) {
                     continue;
+                }
+
+                $package = $this->resolvePackageUnit($item);
+                $sellingCode = $this->normalizeUnit($item->satuan);
+                if ($sellingCode === '' || $sellingCode === $baseCode) {
+                    $sellingCode = $baseCode;
                 }
 
                 ItemUnit::updateOrCreate(
@@ -29,8 +35,8 @@ class ItemUnitSeeder extends Seeder
                         'satuan_id' => $baseSatuan->id,
                     ],
                     [
-                        'factor_to_base' => $this->resolveDefaultFactor($item, $baseCode),
-                        'is_default' => true,
+                        'factor_to_base' => 1,
+                        'is_default' => $sellingCode === $baseCode,
                     ]
                 );
 
@@ -38,7 +44,6 @@ class ItemUnitSeeder extends Seeder
                     ->where('satuan_id', '!=', $baseSatuan->id)
                     ->update(['is_default' => false]);
 
-                $package = $this->resolvePackageUnit($item);
                 if ($package && $baseCode !== $package['unit']) {
                     $packageSatuan = $satuanMap->get($package['unit']);
                     if ($packageSatuan) {
@@ -49,7 +54,7 @@ class ItemUnitSeeder extends Seeder
                             ],
                             [
                                 'factor_to_base' => $package['factor_to_base'],
-                                'is_default' => false,
+                                'is_default' => $sellingCode === $package['unit'],
                             ]
                         );
                     }
@@ -58,7 +63,7 @@ class ItemUnitSeeder extends Seeder
         });
     }
 
-    private function resolveBaseUnit(Item $item): string
+    private function resolveClinicalBaseUnit(Item $item): string
     {
         if ($item->tipe_item === 'jasa') {
             return 'unit';
@@ -66,7 +71,7 @@ class ItemUnitSeeder extends Seeder
 
         $unit = $this->normalizeUnit($item->satuan);
         $solidUnits = ['tablet', 'kaplet', 'kapsul'];
-        $allowedBase = array_merge($solidUnits, ['strip', 'blister', 'botol', 'tube', 'ml', 'unit']);
+        $allowedBase = array_merge($solidUnits, ['botol', 'tube', 'ml', 'unit']);
 
         if (in_array($unit, $allowedBase, true)) {
             return $unit;
@@ -80,15 +85,6 @@ class ItemUnitSeeder extends Seeder
         }
 
         return 'unit';
-    }
-
-    private function resolveDefaultFactor(Item $item, string $baseCode): int
-    {
-        $package = $this->resolvePackageUnit($item);
-
-        return $package && $package['unit'] === $baseCode
-            ? $package['factor_to_base']
-            : 1;
     }
 
     private function resolvePackageUnit(Item $item): ?array

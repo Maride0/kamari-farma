@@ -8,6 +8,7 @@ use App\Models\ItemUnit;
 use Database\Seeders\ItemSeeder;
 use Database\Seeders\ItemUnitSeeder;
 use Database\Seeders\SatuanSeeder;
+use App\Services\Kasir\PosCartService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -73,11 +74,35 @@ class ItemUnitSeederTest extends TestCase
         (new ItemUnitSeeder())->run();
         $factors = array_fill_keys(array_keys($approved), 10);
         $factors['OBT009'] = 15;
+        $baseUnits = array_fill_keys(array_keys($approved), 'tablet');
+        $baseUnits['OBT011'] = 'kapsul';
+        $baseUnits['OBT023'] = 'kaplet';
+        $baseUnits['OBT025'] = 'kaplet';
         foreach ($approved as $id => $unit) {
-            $defaultUnit = Item::findOrFail($id)->itemUnits()->where('is_default', true)->firstOrFail();
+            $seededItem = Item::findOrFail($id);
+            $baseUnit = $seededItem->itemUnits()->whereHas('satuan', fn ($q) => $q->where('kode', $baseUnits[$id]))->firstOrFail();
+            $defaultUnit = $seededItem->itemUnits()->where('is_default', true)->firstOrFail();
+            $this->assertSame(1, (int) $baseUnit->factor_to_base);
+            $this->assertFalse((bool) $baseUnit->is_default);
             $this->assertSame($unit, $defaultUnit->satuan->kode);
             $this->assertSame($factors[$id], (int) $defaultUnit->factor_to_base);
         }
+    }
+
+    public function test_package_default_items_keep_clinical_unit_for_prescriptions_and_price_is_converted(): void
+    {
+        (new ItemSeeder())->run();
+        (new ItemUnitSeeder())->run();
+
+        $amlodipine = Item::findOrFail('OBT020');
+        $ardium = Item::findOrFail('OBT009');
+        $this->assertSame('tablet', $amlodipine->prescriptionUnitCode());
+        $this->assertSame('tablet', $ardium->prescriptionUnitCode());
+
+        $unitInfo = app(PosCartService::class)->prescriptionUnitInfo($amlodipine, 'tablet');
+        $this->assertSame('tablet', $unitInfo['unit']);
+        $this->assertSame(567, $unitInfo['unit_price']);
+        $this->assertSame(1, $unitInfo['factor_to_base']);
     }
 
     public function test_strip_name_creates_a_strip_package_unit_with_its_factor(): void

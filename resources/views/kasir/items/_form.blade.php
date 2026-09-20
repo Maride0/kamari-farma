@@ -7,9 +7,10 @@
     $packagingUnits = ['strip', 'blister', 'box'];
     $containerUnits = ['botol', 'tube'];
     $isJasa = old('tipe_item', $item?->tipe_item) === 'jasa';
-    $defaultUnit = $item?->itemUnits?->firstWhere('is_default', true);
+    $defaultUnit = $item?->sellingUnit();
     $utamaSelected = old('satuan_utama', $defaultUnit?->satuan?->kode ?? $item?->satuan ?? 'unit');
-    $baseUnit = $item?->itemUnits?->firstWhere('factor_to_base', 1);
+    $baseUnit = $item?->baseUnit();
+    $stockUnitCode = $baseUnit?->satuan?->kode ?? ($item?->satuan ?? null);
     $otherRows = old('satuan_lainnya', []);
     $legacyUnits = ['strip', 'blister', 'box'];
     $smallUnits = ['tablet', 'kaplet', 'kapsul', 'ml', 'unit'];
@@ -121,7 +122,7 @@
             </div>
 
             <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
-                Untuk mempermudah, silahkan pilih satuan jual terkecil.
+                Satuan utama adalah satuan jual. Stok dicatat dalam satuan dasar.
             </div>
 
             <div class="mt-4 space-y-3" data-equivalence-rows>
@@ -168,7 +169,7 @@
     </div>
 
     <div>
-        <label class="text-sm font-semibold text-gray-700">Stok</label>
+        <label class="text-sm font-semibold text-gray-700">Stok{{ $stockUnitCode ? ' ('.strtoupper($stockUnitCode).')' : ' (satuan dasar)' }}</label>
         <input
             type="number"
             name="stok"

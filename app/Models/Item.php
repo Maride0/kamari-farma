@@ -44,10 +44,29 @@ class Item extends Model
         return $this->hasMany(ItemUnit::class, 'id_item', 'id_item');
     }
 
-    public function prescriptionUnitCode(): ?string
+    public function baseUnit(): ?ItemUnit
     {
         $this->loadMissing('itemUnits.satuan');
-        $unit = $this->itemUnits->firstWhere('is_default', true) ?: $this->itemUnits->first();
+
+        return $this->itemUnits
+            ->filter(fn (ItemUnit $unit) => (int) $unit->factor_to_base === 1)
+            ->sortBy('id')
+            ->first();
+    }
+
+    public function sellingUnit(): ?ItemUnit
+    {
+        $this->loadMissing('itemUnits.satuan');
+
+        return $this->itemUnits
+            ->filter(fn (ItemUnit $unit) => (bool) $unit->is_default)
+            ->sortBy('id')
+            ->first();
+    }
+
+    public function prescriptionUnitCode(): ?string
+    {
+        $unit = $this->baseUnit();
 
         return $unit?->satuan?->kode ?: $this->satuan;
     }
