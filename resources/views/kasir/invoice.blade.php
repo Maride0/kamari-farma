@@ -1,265 +1,152 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Invoice / Struk</title>
+    <title>Faktur Penjualan</title>
     <style>
-        :root {
-            --text: #111827;
-            --muted: #6b7280;
-            --border: #e5e7eb;
-            --bg: #ffffff;
-            --accent: #0f766e;
-        }
-        body {
-            font-family: "Helvetica Neue", Arial, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            margin: 0;
-            padding: 24px;
-        }
-        .container {
-            max-width: 900px;
-            margin: 0 auto;
-        }
-        .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            border-bottom: 2px solid var(--border);
-            padding-bottom: 12px;
-            margin-bottom: 16px;
-        }
-        .title {
-            font-size: 24px;
-            font-weight: 700;
-            letter-spacing: 0.5px;
-        }
-        .meta {
-            font-size: 13px;
-            color: var(--muted);
-            line-height: 1.6;
-            text-align: right;
-        }
-        .section {
-            margin-bottom: 18px;
-        }
-        .section h3 {
-            font-size: 14px;
-            margin: 0 0 8px;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: var(--accent);
-        }
-        .grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-            gap: 12px;
-        }
-        .card {
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 12px;
-            font-size: 13px;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 13px;
-        }
-        th, td {
-            border-bottom: 1px solid var(--border);
-            padding: 10px 8px;
-            text-align: left;
-        }
-        th {
-            background: #f9fafb;
-            font-weight: 600;
-        }
-        .text-right {
-            text-align: right;
-        }
-        .muted {
-            color: var(--muted);
-        }
-        .summary {
-            max-width: 360px;
-            margin-left: auto;
-        }
-        .summary-row {
-            display: flex;
-            justify-content: space-between;
-            padding: 6px 0;
-            font-size: 13px;
-        }
-        .summary-row.total {
-            font-weight: 700;
-            border-top: 1px solid var(--border);
-            margin-top: 6px;
-            padding-top: 10px;
-        }
-        .badge {
-            display: inline-block;
-            padding: 2px 8px;
-            border-radius: 999px;
-            font-size: 12px;
-            background: #eef2ff;
-            color: #3730a3;
-        }
-        .footer {
-            margin-top: 24px;
-            font-size: 12px;
-            color: var(--muted);
-            text-align: center;
-        }
-        .actions {
-            margin-bottom: 16px;
-        }
-        .actions button {
-            background: var(--accent);
-            color: #fff;
-            border: none;
-            border-radius: 6px;
-            padding: 8px 14px;
-            cursor: pointer;
-        }
-        @media print {
-            .actions {
-                display: none;
-            }
-            body {
-                padding: 0;
-            }
-        }
+        :root { --text:#172033; --muted:#64748b; --line:#e2e8f0; --soft:#f8fafc; --accent:#0f766e; }
+        * { box-sizing:border-box; }
+        body { margin:0; padding:24px; color:var(--text); background:#fff; font-family:"Helvetica Neue",Arial,sans-serif; font-size:13px; }
+        .document { max-width:900px; margin:0 auto; }
+        .actions { max-width:900px; margin:0 auto 16px; }
+        .actions button { border:0; border-radius:7px; padding:8px 14px; color:#fff; background:var(--accent); cursor:pointer; }
+        .header { display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,1fr); align-items:start; gap:32px; padding-bottom:18px; border-bottom:2px solid var(--text); }
+        .header-brand { min-width:0; }
+        .title { margin:0 0 10px; color:var(--text); font-size:25px; font-weight:750; letter-spacing:.02em; }
+        .pharmacy { font-size:15px; font-weight:700; }
+        .pharmacy-detail { margin-top:3px; color:var(--muted); line-height:1.45; }
+        .header-meta { width:auto; padding-top:0; }
+        .meta-row { display:grid; grid-template-columns:112px 1fr; gap:12px; padding:3px 0; line-height:1.5; }
+        .meta-label { color:var(--muted); }
+        .meta-value { font-weight:600; text-align:right; }
+        .status { color:#0f766e; }
+        .section { margin-top:20px; }
+        .recipient { padding:2px 0; line-height:1.55; }
+        .recipient-label { display:block; color:var(--muted); font-size:12px; font-weight:600; }
+        .recipient-name { font-size:14px; font-weight:650; }
+        .cashier-meta { margin-top:12px; color:var(--muted); font-size:12px; }
+        .service-detail { display:block; margin-top:3px; color:var(--muted); font-size:12px; line-height:1.4; }
+        .muted { color:var(--muted); }
+        table { width:100%; border-collapse:collapse; font-size:13px; }
+        th, td { padding:10px 9px; border:1px solid var(--line); text-align:left; vertical-align:top; }
+        th { color:var(--muted); background:var(--soft); font-size:12px; font-weight:700; }
+        th:first-child, td:first-child { width:42px; text-align:center; }
+        th:nth-child(3), td:nth-child(3) { width:58px; text-align:right; }
+        th:nth-child(4), td:nth-child(4) { width:82px; }
+        th:nth-child(5), td:nth-child(5), th:nth-child(6), td:nth-child(6) { width:120px; text-align:right; }
+        .transaction-table { border:1px solid var(--line); }
+        .transaction-table tfoot td { padding:9px; }
+        .terbilang-cell { min-height:112px; color:#475569; font-style:italic; line-height:1.55; text-align:left !important; vertical-align:top; }
+        .terbilang-label, .terbilang-value { display:block; text-align:left !important; }
+        .terbilang-label { margin-bottom:5px; color:var(--text); font-style:normal; }
+        .summary-label { width:120px; font-weight:600; text-align:left; }
+        .transaction-table tfoot td.summary-label { width:auto; padding:9px; text-align:left; }
+        .summary-amount { width:120px; text-align:right; white-space:nowrap; }
+        .summary-total td { border-top:2px solid var(--text); font-size:16px; font-weight:750; }
+        .payment-date { margin-top:8px; padding-right:12px; color:var(--muted); text-align:right; }
+        .closing { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px; margin-top:24px; color:var(--muted); text-align:center; }
+        .closing > div { min-height:76px; }
+        .closing-name { display:block; margin-top:60px; color:var(--text); font-weight:700; }
+        .closing-license { color:var(--muted); font-size:12px; }
+        .footer { margin-top:16px; padding-top:10px; border-top:1px solid var(--line); color:var(--muted); text-align:center; font-size:11px; line-height:1.6; }
+        @page { size:A4; margin:14mm; }
+        @media (max-width:700px) { body { padding:14px; } .header { display:block; } .header-meta { margin-top:18px; } .meta-value { text-align:left; } .terbilang-cell { min-height:0; } .summary-label, .summary-amount { width:auto; } .payment-date { padding-right:0; text-align:left; } }
+        @media print { body { padding:0; font-size:12px; } .actions { display:none !important; } .document { max-width:none; } .terbilang-cell, th { background:#fff; } .transaction-table { page-break-inside:avoid; } }
     </style>
 </head>
 <body>
-    @php
-        $pasien = $trx->pasien;
-        $dokter = $trx->dokter;
-        $kasir = $trx->kasir;
-        $fmt = fn ($value) => number_format((int) $value, 0, ',', '.');
-        $rawTrx = preg_replace('/[^A-Za-z0-9]/', '', (string) $trx->id_transaksi);
-        $invoiceFallback = 'INV-'.($trx->tgl_transaksi?->format('Ymd') ?? now()->format('Ymd')).'-'.substr($rawTrx, -6);
-        $displayInvoice = $trx->invoiceNumber() ?: $invoiceFallback;
-        $dokterSpesialisasi = trim((string) ($dokter?->spesialisasi ?? ''));
-        $showSpesialisasi = $dokterSpesialisasi !== '' && strtolower($dokterSpesialisasi) !== 'umum';
-    @endphp
-    <div class="container">
-        <div class="actions no-print">
-            <button onclick="window.print()">Print</button>
+@php
+    $pasien = $trx->pasien;
+    $dokter = $trx->dokter;
+    $kasir = $trx->kasir;
+    $fmt = fn ($value) => number_format((int) $value, 0, ',', '.');
+    $rawTrx = preg_replace('/[^A-Za-z0-9]/', '', (string) $trx->id_transaksi);
+    $invoiceFallback = 'INV-'.($trx->tgl_transaksi?->format('Ymd') ?? now()->format('Ymd')).'-'.substr($rawTrx, -6);
+    $displayInvoice = $trx->invoiceNumber() ?: $invoiceFallback;
+    $paymentStatus = $latestPayment?->status_pembayaran ?? $trx->status_pembayaran;
+    $statusLabel = match ($paymentStatus) {
+        'paid_by_customer', 'settled_to_bank', 'paid' => 'Lunas',
+        'pending' => 'Menunggu Pembayaran',
+        'unpaid', null, '' => 'Belum Lunas',
+        'failed', 'expired' => 'Pembayaran Gagal',
+        default => 'Belum Lunas',
+    };
+    $methodLabel = match ($latestPayment?->metode_pembayaran) {
+        'cash' => 'Tunai',
+        'qris' => 'QRIS',
+        default => $latestPayment?->metode_pembayaran ? ucfirst((string) $latestPayment->metode_pembayaran) : '-',
+    };
+    $patientReference = $pasien?->no_rm ?: $pasien?->id_pasien;
+@endphp
+<div class="actions no-print"><button type="button" onclick="window.print()">Cetak</button></div>
+<div class="document">
+    <header class="header">
+        <div class="header-brand">
+            <h1 class="title">FAKTUR PENJUALAN</h1>
+            <div class="pharmacy">{{ $apotekName }}</div>
+            @if ($apotekSia !== '')<div class="pharmacy-detail">SIA: {{ $apotekSia }}</div>@endif
+            @if ($apotekAddress !== '')<div class="pharmacy-detail">{{ $apotekAddress }}</div>@endif
+            @if ($apotekPhone !== '')<div class="pharmacy-detail">Telp.: {{ $apotekPhone }}</div>@endif
         </div>
+        <div class="header-meta">
+            <div class="meta-row"><span class="meta-label">No. Faktur</span><span class="meta-value">{{ $displayInvoice }}</span></div>
+            <div class="meta-row"><span class="meta-label">No. Transaksi</span><span class="meta-value">{{ $trx->no_transaksi ?: $trx->id_transaksi }}</span></div>
+            <div class="meta-row"><span class="meta-label">Tanggal</span><span class="meta-value">{{ optional($trx->tgl_transaksi)->format('d-m-Y') ?? '-' }}</span></div>
+            <div class="meta-row"><span class="meta-label">Metode</span><span class="meta-value">{{ $methodLabel }}</span></div>
+            <div class="meta-row"><span class="meta-label">Status</span><span class="meta-value status">{{ $statusLabel }}</span></div>
+            <div class="meta-row"><span class="meta-label">Kasir</span><span class="meta-value">{{ $kasir?->user?->name ?? '-' }}</span></div>
+        </div>
+    </header>
 
-        <div class="header">
-            <div>
-                <div class="title">INVOICE / STRUK</div>
-                <div class="muted">No. Invoice: {{ $displayInvoice }}</div>
-                <div class="muted">No. Transaksi: {{ $trx->id_transaksi }}</div>
-                <div class="muted">Tanggal: {{ optional($trx->tgl_transaksi)->format('d M Y') ?? '-' }}</div>
-            </div>
-            <div class="meta">
-                <div>Status Pembayaran</div>
-                <div class="badge">{{ $trx->status_pembayaran }}</div>
-            </div>
+    <section class="section">
+        <div class="recipient">
+            <span class="recipient-label">Kepada:</span>
+            <span class="recipient-name">{{ $pasien?->nama_pasien ?? '-' }}</span>
+            @if ($patientReference)<div class="muted">{{ $patientReference }}</div>@endif
         </div>
+    </section>
 
-        <div class="section">
-            <h3>Parties</h3>
-            <div class="grid">
-                <div class="card">
-                    <strong>Pasien</strong><br>
-                    {{ $pasien?->no_rm ?? $pasien?->id_pasien ?? '-' }}<br>
-                    <span class="muted">{{ $pasien?->jenis_kelamin ?? '-' }} · {{ $pasien?->tgl_lahir ? $pasien->tgl_lahir->format('d M Y') : '-' }}</span><br>
-                    <span class="muted">{{ $pasien?->no_telp ?? '-' }}</span><br>
-                    <span class="muted">{{ $pasien?->alamat ?? '-' }}</span>
-                </div>
-                <div class="card">
-                    <strong>Dokter</strong><br>
-                    {{ $dokter?->user?->name ?? $dokter?->id_dokter ?? '-' }}<br>
-                    @if ($showSpesialisasi)
-                        <span class="muted">{{ $dokterSpesialisasi }}</span>
-                    @endif
-                </div>
-                <div class="card">
-                    <strong>Kasir</strong><br>
-                    {{ $kasir?->user?->name ?? $kasir?->id_kasir ?? '-' }}<br>
-                    @if (! empty($kasir?->shift_jaga))
-                        <span class="muted">Shift: {{ $kasir->shift_jaga }}</span>
-                    @endif
-                </div>
-            </div>
-        </div>
+    <section class="section">
+        <table class="transaction-table">
+            <thead><tr><th>No.</th><th>Nama Item / Barang-Jasa</th><th>Qty</th><th>Satuan</th><th>Harga Satuan</th><th>Subtotal</th></tr></thead>
+            <tbody>
+            @forelse ($trx->detailTransaksis as $index => $detail)
+                @php
+                    $itemName = $detail->nama_item_snapshot ?? '-';
+                    if ((string) $detail->id_item === 'JSA001' && $dokter?->user?->name) {
+                        $itemName = 'Konsultasi dengan '.$dokter->user->name;
+                    }
+                @endphp
+                <tr><td>{{ $index + 1 }}</td><td>{{ $itemName }}@if ((string) $detail->id_item === 'JSA001' && $dokter?->nomor_izin_praktik)<span class="service-detail">SIP: {{ $dokter->nomor_izin_praktik }}</span>@endif</td><td>{{ $detail->qty }}</td><td>{{ $detail->satuan_snapshot ?? $detail->item?->satuan ?? '-' }}</td><td>{{ $fmt($detail->harga_satuan) }}</td><td>{{ $fmt($detail->subtotal) }}</td></tr>
+            @empty
+                <tr><td colspan="6" class="muted">Tidak ada item.</td></tr>
+            @endforelse
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="3" rowspan="3" class="terbilang-cell"><span class="terbilang-label">Terbilang:</span><span class="terbilang-value">{{ $terbilang }}</span></td>
+                    <td colspan="2" class="summary-label">Subtotal</td>
+                    <td class="summary-amount">{{ $fmt($subtotal) }}</td>
+                </tr>
+                <tr>
+                    <td colspan="2" class="summary-label">Diskon</td>
+                    <td class="summary-amount">{{ $fmt($diskon) }}</td>
+                </tr>
+                <tr class="summary-total">
+                    <td colspan="2" class="summary-label">Total</td>
+                    <td class="summary-amount">{{ $fmt($total) }}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </section>
+    <div class="payment-date"><strong>Tanggal Pembayaran:</strong> {{ $latestPayment?->tgl_pembayaran?->format('d-m-Y H:i') ?? '-' }}</div>
 
-        <div class="section">
-            <h3>Items</h3>
-            <table>
-                <thead>
-                    <tr>
-                        <th>Nama Item</th>
-                        <th class="text-right">Qty</th>
-                        <th>Satuan</th>
-                        <th class="text-right">Harga Satuan</th>
-                        <th class="text-right">Subtotal</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse ($trx->detailTransaksis as $detail)
-                        <tr>
-                            <td>{{ $detail->nama_item_snapshot ?? '-' }}</td>
-                            <td class="text-right">{{ $detail->qty }}</td>
-                            <td>{{ $detail->satuan_snapshot ?? $detail->item?->satuan ?? '-' }}</td>
-                            <td class="text-right">{{ $fmt($detail->harga_satuan) }}</td>
-                            <td class="text-right">{{ $fmt($detail->subtotal) }}</td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="5" class="muted">Tidak ada item.</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-
-        <div class="section">
-            <h3>Summary</h3>
-            <div class="summary">
-                <div class="summary-row">
-                    <span>Subtotal</span>
-                    <span>{{ $fmt($subtotal) }}</span>
-                </div>
-                <div class="summary-row">
-                    <span>Diskon</span>
-                    <span>{{ $fmt($diskon) }}</span>
-                </div>
-                <div class="summary-row total">
-                    <span>Total Tagihan</span>
-                    <span>{{ $fmt($total) }}</span>
-                </div>
-            </div>
-        </div>
-
-        <div class="section">
-            <h3>Payment</h3>
-            <div class="card">
-                @if ($latestPayment)
-                    <div>Metode: <strong>{{ $latestPayment->metode_pembayaran }}</strong></div>
-                    <div>Status: <strong>{{ $latestPayment->status_pembayaran }}</strong></div>
-                    <div>Gross: {{ $fmt($latestPayment->gross_amount ?? 0) }}</div>
-                    <div>Fee MDR: {{ $fmt($latestPayment->fee_mdr ?? 0) }}</div>
-                    <div>Net: {{ $fmt($latestPayment->net_amount ?? 0) }}</div>
-                    @if (! empty($latestPayment->order_id))
-                        <div>Order ID: {{ $latestPayment->order_id }}</div>
-                    @endif
-                @else
-                    <div class="muted">Belum ada pembayaran.</div>
-                @endif
-            </div>
-        </div>
-
-        <div class="footer">
-            Terima kasih atas kunjungan Anda. Printed at {{ now()->format('d M Y H:i') }}
-        </div>
+    <div class="closing">
+        <div>Penerima,</div>
+        <div>Hormat kami,<span class="closing-name">{{ $apotekerName !== '' ? $apotekerName : $apotekName }}</span>@if ($apotekerSipa !== '')<span class="closing-license">SIPA: {{ $apotekerSipa }}</span>@endif</div>
     </div>
+    <footer class="footer">Terima kasih atas kunjungan Anda.<br>Dokumen dicetak pada {{ now()->format('d-m-Y H:i') }}</footer>
+</div>
 </body>
 </html>

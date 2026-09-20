@@ -22,6 +22,7 @@ use App\Services\PaymentService;
 use App\Services\PaymentJournalService;
 use App\Services\SettlementService;
 use App\Services\TransaksiPostingService;
+use App\Services\IndonesianNumberToWords;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Mockery;
@@ -1113,9 +1114,101 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->actingAs($fixture['cashier']->user)
             ->get(route('kasir.transaksi.invoice', $fixture['trx']->id_transaksi))
             ->assertOk()
-            ->assertSee('Total Tagihan')
+            ->assertSee('FAKTUR PENJUALAN')
+            ->assertSee('No. Faktur')
+            ->assertSee($fixture['trx']->no_transaksi)
+            ->assertSee('Tunai')
+            ->assertSee('Lunas')
+            ->assertSee('Total')
+            ->assertSee('DUA RIBU RUPIAH')
             ->assertSee('2.000')
-            ->assertDontSee('PPN');
+            ->assertDontSee('PPN')
+            ->assertDontSee('Gross:')
+            ->assertDontSee('Fee MDR:')
+            ->assertDontSee('Net:');
+    }
+
+    public function test_invoice_uses_business_labels_for_qris_and_consultation(): void
+    {
+        $fixture = $this->fixture();
+        Setting::set('apotek_name', 'Apotek Uji');
+        Setting::set('apotek_sia', 'SIA-123');
+        Setting::set('apotek_address', 'Jl. Uji No. 1');
+        Setting::set('apotek_phone', '021-123');
+        Setting::set('apoteker_penanggung_jawab_name', 'apt. Uji');
+        Setting::set('apoteker_sipa', 'SIPA-123');
+        $fixture['doctor']->update(['nomor_izin_praktik' => 'SIP-DOKTER-123']);
+        $this->serviceItem('JSA001', 2000);
+        $fixture['detail']->update([
+            'id_item' => 'JSA001',
+            'nama_item_snapshot' => 'KONSULTASI DOKTER',
+        ]);
+        $fixture['trx']->update(['status_pembayaran' => 'paid']);
+        Pembayaran::create([
+            'id_pembayaran' => 'PAY-INVOICE-'.$this->nextId(),
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'tgl_pembayaran' => '2026-09-20 10:15:00',
+            'metode_pembayaran' => 'qris',
+            'status_pembayaran' => 'settled_to_bank',
+            'gross_amount' => 2000,
+            'fee_mdr' => 14,
+            'net_amount' => 1986,
+            'order_id' => 'ORD-INTERNAL-1',
+            'gateway_transaction_id' => 'GATEWAY-INTERNAL-1',
+        ]);
+
+        $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.transaksi.invoice', $fixture['trx']->id_transaksi))
+            ->assertOk()
+            ->assertSee('Apotek Uji')
+            ->assertSee('SIA: SIA-123')
+            ->assertSee('Jl. Uji No. 1')
+            ->assertSee('021-123')
+            ->assertSee('apt. Uji')
+            ->assertSee('SIPA: SIPA-123')
+            ->assertSee('Kepada:')
+            ->assertDontSee('IDENTITAS')
+            ->assertSee($fixture['patient']->nama_pasien)
+            ->assertSee($fixture['cashier']->user->name)
+            ->assertSee($fixture['doctor']->user->name)
+            ->assertSee('Konsultasi dengan '.$fixture['doctor']->user->name)
+            ->assertSee('SIP: SIP-DOKTER-123')
+            ->assertSee('QRIS')
+            ->assertSee('Lunas')
+            ->assertSee('20-09-2026 10:15')
+            ->assertDontSee('ORD-INTERNAL-1')
+            ->assertDontSee('GATEWAY-INTERNAL-1')
+            ->assertDontSee('STRA')
+            ->assertDontSee('Jam Operasional')
+            ->assertDontSee('Fee MDR')
+            ->assertDontSee('Gross:')
+            ->assertDontSee('Net:');
+    }
+
+    public function test_indonesian_invoice_amount_formatter_handles_zero(): void
+    {
+        $this->assertSame('NOL RUPIAH', IndonesianNumberToWords::rupiah(0));
+        $this->assertSame(
+            'TIGA RATUS TIGA PULUH ENAM RIBU ENAM PULUH RUPIAH',
+            IndonesianNumberToWords::rupiah(336060),
+        );
+    }
+
+    public function test_invoice_hides_doctor_sip_when_not_configured(): void
+    {
+        $fixture = $this->fixture();
+        $this->serviceItem('JSA001', 2000);
+        $fixture['detail']->update([
+            'id_item' => 'JSA001',
+            'nama_item_snapshot' => 'KONSULTASI DOKTER',
+        ]);
+
+        $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.transaksi.invoice', $fixture['trx']->id_transaksi))
+            ->assertOk()
+            ->assertSee('Kepada:')
+            ->assertSee('Konsultasi dengan '.$fixture['doctor']->user->name)
+            ->assertDontSee('SIP:');
     }
 
     #[DataProvider('unauthorizedActors')]

@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
+use App\Models\Setting;
 use App\Models\TransaksiPenjualan;
+use App\Services\IndonesianNumberToWords;
 use App\Services\PaymentService;
 
 class InvoiceController extends Controller
@@ -28,6 +30,13 @@ class InvoiceController extends Controller
             'subtotal' => $totals['subtotal'],
             'diskon' => $totals['diskon'],
             'total' => $totals['total'],
+            'terbilang' => IndonesianNumberToWords::rupiah((int) $totals['total']),
+            'apotekName' => (string) Setting::get('apotek_name', 'Apotek Kamari Farma'),
+            'apotekSia' => (string) Setting::get('apotek_sia', ''),
+            'apotekAddress' => (string) Setting::get('apotek_address', ''),
+            'apotekPhone' => (string) Setting::get('apotek_phone', ''),
+            'apotekerName' => (string) Setting::get('apoteker_penanggung_jawab_name', ''),
+            'apotekerSipa' => (string) Setting::get('apoteker_sipa', ''),
         ]);
     }
 }
