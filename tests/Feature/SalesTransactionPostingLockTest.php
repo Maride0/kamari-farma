@@ -1343,14 +1343,19 @@ class SalesTransactionPostingLockTest extends TestCase
             ->getContent();
 
         $this->assertStringContainsString('Penjualan', $html);
+        $this->assertMatchesRegularExpression('/Referensi Utama<\/div>\s*<div[^>]*>TRX-\d{6}<\/div>/', $html);
+        $this->assertStringNotContainsString('ORD-', $html);
         $this->assertStringContainsString($fixture['patient']->nama_pasien, $html);
         $this->assertStringContainsString($fixture['doctor']->user->name, $html);
         $this->assertStringContainsString($fixture['trx']->no_transaksi, $html);
         $this->assertStringContainsString('Tanggal Pembayaran', $html);
         $this->assertStringContainsString('Tunai', $html);
         $this->assertStringContainsString('Berhasil', $html);
-        $this->assertStringContainsString('ID Pembayaran', $html);
-        $this->assertStringContainsString($payment->id_pembayaran, $html);
+        $this->assertStringNotContainsString('Detail Sistem', $html);
+        $this->assertStringNotContainsString('ID Pembayaran', $html);
+        $this->assertStringNotContainsString('Gateway ID', $html);
+        $this->assertStringNotContainsString('ref_type / ref_id', $html);
+        $this->assertStringNotContainsString('Assignment:', $html);
 
         $this->actingAs($this->user('admin'))
             ->get(route('admin.laporan.jurnal-umum.cetak'))

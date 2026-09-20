@@ -608,12 +608,17 @@ class LaporanAkuntansiController extends Controller
         foreach ($groups as $group) {
             $key = "{$group->ref_type}|{$group->ref_id}";
             $reference = $references[$key] ?? [];
-            $displayRef = $this->resolveDisplayRef(
-                $reference['invoice_no'] ?? null,
-                $reference['order_id'] ?? null,
-                $reference['trx_no'] ?? null,
-                $group->ref_id
-            );
+            // Current payment and payout journals use the canonical sales
+            // transaction number as their business-facing reference.
+            $displayRef = in_array($group->ref_type, ['payment', 'qris_payout'], true)
+                && ! empty($reference['trx_no'])
+                ? $this->formatShortCode('TRX', $reference['trx_no'])
+                : $this->resolveDisplayRef(
+                    $reference['invoice_no'] ?? null,
+                    $reference['order_id'] ?? null,
+                    $reference['trx_no'] ?? null,
+                    $group->ref_id
+                );
 
             $displays[$key] = [
                 'display_ref' => $displayRef,

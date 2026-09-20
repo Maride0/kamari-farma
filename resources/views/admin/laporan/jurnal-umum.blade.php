@@ -96,7 +96,6 @@
                         $totals = $groupTotals[$key] ?? ['debit' => 0, 'credit' => 0, 'balanced' => true];
                         $display = $groupDisplays[$key] ?? [];
                         $mainRef = $display['display_ref'] ?? 'DOC-000000';
-                        $systemId = $display['system_id'] ?? "{$group->ref_type} · {$group->ref_id}";
                         $typeLabels = [
                             'revenue' => 'Penjualan (Legacy)',
                             'payment' => 'Penjualan',
@@ -128,6 +127,9 @@
                                             <div><span class="text-slate-500">Pasien:</span> {{ $reference['patient_name'] ?? '-' }}{{ !empty($reference['patient_id']) ? ' ('.$reference['patient_id'].')' : '' }}</div>
                                             <div><span class="text-slate-500">Dokter:</span> {{ $reference['doctor_name'] ?? '-' }}{{ !empty($reference['doctor_id']) ? ' ('.$reference['doctor_id'].')' : '' }}</div>
                                             <div><span class="text-slate-500">No. Transaksi:</span> {{ $reference['trx_no'] ?? '-' }}</div>
+                                            @if (!empty($reference['invoice_no']) || !empty($reference['order_id']))
+                                                <div><span class="text-slate-500">Invoice / Order:</span> {{ $reference['invoice_no'] ?? $reference['order_id'] }}</div>
+                                            @endif
                                             <div><span class="text-slate-500">Tanggal Transaksi:</span> {{ $reference['transaction_date'] ? \Carbon\Carbon::parse($reference['transaction_date'])->format('d-m-Y') : '-' }}</div>
                                             <div><span class="text-slate-500">Tanggal Pembayaran:</span> {{ $reference['payment_date'] ? \Carbon\Carbon::parse($reference['payment_date'])->format('d-m-Y H:i') : '-' }}</div>
                                             <div><span class="text-slate-500">Metode:</span> {{ $reference['payment_method'] === 'cash' ? 'Tunai' : ($reference['payment_method'] === 'qris' ? 'QRIS' : '-') }}</div>
@@ -148,21 +150,6 @@
                                             <div><span class="text-slate-500">Referensi Settlement:</span> {{ $group->ref_id }}</div>
                                         </div>
                                     @endif
-                                    <details class="mt-2 text-xs text-slate-600">
-                                        <summary class="cursor-pointer text-slate-500 hover:text-slate-700">Detail Sistem</summary>
-                                        <div class="mt-2 space-y-1">
-                                            <div>ID Sistem: {{ $systemId }}</div>
-                                            <div>ID Pembayaran: {{ $reference['payment_id'] ?? '-' }}</div>
-                                            <div>No Transaksi: {{ $reference['trx_no'] ?? '-' }}</div>
-                                            <div>Invoice: {{ $reference['invoice_no'] ?? '-' }}</div>
-                                            <div>Order ID: {{ $reference['order_id'] ?? '-' }}</div>
-                                            <div>Gateway ID: {{ $reference['gateway_transaction_id'] ?? '-' }}</div>
-                                            <div>ID RME: {{ $reference['rme_id'] ?? '-' }}</div>
-                                            <div>ID e-Resep: {{ $reference['eresep_id'] ?? '-' }}</div>
-                                            <div>ref_type / ref_id: {{ $group->ref_type }} / {{ $group->ref_id }}</div>
-                                            <div>Assignment: {{ $entries->first()?->assignment ?? '-' }}</div>
-                                        </div>
-                                    </details>
                                 </div>
                                 <div class="text-right">
                                     <div class="flex items-center justify-end gap-2">
