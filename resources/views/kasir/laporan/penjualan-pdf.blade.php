@@ -61,7 +61,7 @@
         <div class="header">
             <h1>LAPORAN PENJUALAN</h1>
             <div class="sub">Apotek Kamari Farma</div>
-            <div class="period">Periode: {{ $periodLabel }}</div>
+            <div class="period">Periode Pembayaran: {{ $periodLabel }}</div>
         </div>
 
         <table>
@@ -79,7 +79,7 @@
             <tbody>
                 @forelse ($transactions as $trx)
                     <tr>
-                        <td>{{ \Carbon\Carbon::parse($trx->tgl_transaksi)->format('d/m/Y') }}</td>
+                        <td>{{ \Carbon\Carbon::parse($trx->report_payment_at ?? $trx->tgl_transaksi)->format('d/m/Y') }}</td>
                         <td>{{ $trx->no_transaksi }}</td>
                         <td>{{ $trx->jenis_transaksi }}</td>
                         <td class="text-center">{{ strtoupper((string) $trx->metode) }}</td>

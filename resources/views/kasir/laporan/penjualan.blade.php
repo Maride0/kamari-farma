@@ -3,7 +3,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h2 class="text-xl font-semibold text-slate-800">Laporan Penjualan</h2>
-                <p class="text-xs text-slate-500">Ringkasan transaksi penjualan berdasarkan periode dan metode pembayaran.</p>
+                <p class="text-xs text-slate-500">Ringkasan penjualan berdasarkan pembayaran yang berhasil.</p>
             </div>
         </div>
     </x-slot>
@@ -127,7 +127,7 @@
                         <tbody class="divide-y divide-slate-100 text-slate-700">
                             @forelse ($transactions as $trx)
                                 <tr>
-                                    <td class="px-4 py-3">{{ \Carbon\Carbon::parse($trx->tgl_transaksi)->format('d/m/Y') }}</td>
+                                    <td class="px-4 py-3">{{ \Carbon\Carbon::parse($trx->report_payment_at ?? $trx->tgl_transaksi)->format('d/m/Y') }}</td>
                                     <td class="px-4 py-3 font-semibold">{{ $trx->no_transaksi }}</td>
                                     <td class="px-4 py-3">{{ $trx->jenis_transaksi }}</td>
                                     <td class="px-4 py-3 uppercase text-xs font-semibold">{{ $trx->metode }}</td>

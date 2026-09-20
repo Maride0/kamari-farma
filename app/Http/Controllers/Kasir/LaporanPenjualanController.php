@@ -97,29 +97,31 @@ class LaporanPenjualanController extends Controller
         $query = TransaksiPenjualan::query()
             ->with([
                 'detailTransaksis.item',
-                'pembayarans' => fn ($q) => $q->latest('created_at'),
+                'pembayarans' => function ($q) use ($filters) {
+                    $this->applySuccessfulPaymentScope($q, $filters['method'] ?? null);
+                    if (! empty($filters['from'])) {
+                        $q->whereDate('tgl_pembayaran', '>=', $filters['from']);
+                    }
+                    if (! empty($filters['to'])) {
+                        $q->whereDate('tgl_pembayaran', '<=', $filters['to']);
+                    }
+                    $q->orderByDesc('tgl_pembayaran')->orderByDesc('created_at');
+                },
             ]);
 
-        // Date filters
-        if (! empty($filters['from'])) {
-            $query->whereDate('tgl_transaksi', '>=', $filters['from']);
-        }
-        if (! empty($filters['to'])) {
-            $query->whereDate('tgl_transaksi', '<=', $filters['to']);
-        }
+        // A sale is reportable only through a successful customer payment.
+        // whereHas keeps one row per transaction even if historical payment
+        // attempts exist for the same transaction.
+        $query->whereHas('pembayarans', function ($q) use ($filters) {
+            $this->applySuccessfulPaymentScope($q, $filters['method'] ?? null);
 
-        // Method filter (expects existing values used by your app, e.g. "qris" / "cash")
-        if (! empty($filters['method'])) {
-            $method = (string) $filters['method'];
-            $query->whereHas('pembayarans', function ($q) use ($method) {
-                $q->where(function ($sub) use ($method) {
-                    $sub->where('metode_pembayaran', $method)
-                        ->orWhere('metode', $method)
-                        ->orWhere('payment_method', $method)
-                        ->orWhere('channel', $method);
-                });
-            });
-        }
+            if (! empty($filters['from'])) {
+                $q->whereDate('tgl_pembayaran', '>=', $filters['from']);
+            }
+            if (! empty($filters['to'])) {
+                $q->whereDate('tgl_pembayaran', '<=', $filters['to']);
+            }
+        });
 
         // Keyword filter (No transaksi / invoice / etc — keep minimal)
         if (! empty($filters['q'])) {
@@ -136,6 +138,27 @@ class LaporanPenjualanController extends Controller
     }
 
     /**
+     * The successful customer-payment definition shared by HTML and PDF.
+     */
+    protected function applySuccessfulPaymentScope($query, ?string $method = null): void
+    {
+        $query->whereNotNull('tgl_pembayaran')
+            ->where(function ($q) {
+                $q->where(function ($cash) {
+                    $cash->where('metode_pembayaran', 'cash')
+                        ->where('status_pembayaran', 'paid_by_customer');
+                })->orWhere(function ($qris) {
+                    $qris->where('metode_pembayaran', 'qris')
+                        ->whereIn('status_pembayaran', ['paid_by_customer', 'settled_to_bank']);
+                });
+            });
+
+        if ($method !== null && in_array($method, ['cash', 'qris'], true)) {
+            $query->where('metode_pembayaran', $method);
+        }
+    }
+
+    /**
      * Populate fields used by the SCREEN and also reused by PDF:
      * - jenis_transaksi
      * - metode (latest pembayaran)
@@ -149,11 +172,15 @@ class LaporanPenjualanController extends Controller
         $transactions->transform(function ($trx) use ($paymentService) {
             // Resolve metode pembayaran from latest pembayaran relation (if present)
             $latestPayment = $trx->pembayarans
+                ->filter(fn ($payment) => $this->isSuccessfulPayment($payment))
                 ->sortByDesc(function ($payment) {
                     return $payment->tgl_pembayaran ?? $payment->created_at ?? null;
                 })
                 ->first()
                 ?? $trx->pembayarans()
+                    ->where(function ($q) {
+                        $this->applySuccessfulPaymentScope($q);
+                    })
                     ->orderByDesc('tgl_pembayaran')
                     ->orderByDesc('created_at')
                     ->first();
@@ -165,6 +192,7 @@ class LaporanPenjualanController extends Controller
                     ?? data_get($latestPayment, 'channel')
                     ?? '-')
                 : '-';
+            $trx->report_payment_at = $latestPayment?->tgl_pembayaran;
 
             // Rule: single tipe_item=jasa => Jasa Dokter; single non-jasa => Obat; mixed => Campuran.
             $trx->jenis_transaksi = $this->resolveJenisTransaksi($trx);
@@ -237,7 +265,7 @@ class LaporanPenjualanController extends Controller
         }
 
         $max = $transactions
-            ->map(fn ($t) => $t->tgl_transaksi ? Carbon::parse($t->tgl_transaksi)->startOfDay() : null)
+            ->map(fn ($t) => $t->report_payment_at ? Carbon::parse($t->report_payment_at)->startOfDay() : null)
             ->filter()
             ->max();
 
@@ -257,10 +285,10 @@ class LaporanPenjualanController extends Controller
         }
 
         $rows = $transactions->filter(function ($trx) use ($anchor) {
-            if (! $trx->tgl_transaksi) {
+            if (! $trx->report_payment_at) {
                 return false;
             }
-            return Carbon::parse($trx->tgl_transaksi)->isSameDay($anchor);
+            return Carbon::parse($trx->report_payment_at)->isSameDay($anchor);
         });
 
         // If you want to avoid debate in sidang, use a date-based label instead:
@@ -291,10 +319,10 @@ class LaporanPenjualanController extends Controller
         }
 
         $rows = $transactions->filter(function ($trx) use ($anchor) {
-            if (! $trx->tgl_transaksi) {
+            if (! $trx->report_payment_at) {
                 return false;
             }
-            return Carbon::parse($trx->tgl_transaksi)->isSameMonth($anchor);
+            return Carbon::parse($trx->report_payment_at)->isSameMonth($anchor);
         });
 
         $label = 'Total Penjualan Bulan '.$anchor->translatedFormat('F Y');
@@ -328,5 +356,15 @@ class LaporanPenjualanController extends Controller
         }
 
         return 'Campuran';
+    }
+
+    protected function isSuccessfulPayment($payment): bool
+    {
+        return $payment
+            && $payment->tgl_pembayaran !== null
+            && (($payment->metode_pembayaran === 'cash'
+                    && $payment->status_pembayaran === 'paid_by_customer')
+                || ($payment->metode_pembayaran === 'qris'
+                    && in_array($payment->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true)));
     }
 }
