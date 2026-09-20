@@ -62,16 +62,7 @@
             <h1>LAPORAN GAJI DOKTER</h1>
             <div class="sub">Apotek Kamari Farma</div>
             <div class="period">
-                Periode:
-                @if (! empty($filters['from']) && ! empty($filters['to']))
-                    {{ \Carbon\Carbon::parse($filters['from'])->format('d/m/Y') }} - {{ \Carbon\Carbon::parse($filters['to'])->format('d/m/Y') }}
-                @elseif (! empty($filters['from']))
-                    {{ \Carbon\Carbon::parse($filters['from'])->format('d/m/Y') }} - Sekarang
-                @elseif (! empty($filters['to']))
-                    Sampai {{ \Carbon\Carbon::parse($filters['to'])->format('d/m/Y') }}
-                @else
-                    Semua Periode
-                @endif
+                Periode: {{ sprintf('%04d-%02d', $filters['year'], $filters['month']) }}
             </div>
         </div>
 
@@ -79,47 +70,37 @@
             <thead>
                 <tr>
                     <th style="width: 16%;">Nama Dokter</th>
-                    <th class="text-center" style="width: 8%;">Jumlah Pasien</th>
-                    <th class="text-right" style="width: 10%;">Tarif Konsultasi</th>
-                    <th class="text-right" style="width: 10%;">Total Penerimaan</th>
-                    <th class="text-center" style="width: 8%;">Persentase Dokter</th>
-                    <th class="text-right" style="width: 10%;">Fee Dokter</th>
-                    <th class="text-right" style="width: 10%;">Fee Apotek</th>
-                    <th class="text-right" style="width: 9%;">Terbayar</th>
-                    <th class="text-right" style="width: 9%;">Sisa Fee</th>
-                    <th class="text-center" style="width: 10%;">Status Pencairan</th>
+                    <th class="text-right" style="width: 22%;">Honor Timbul</th>
+                    <th class="text-right" style="width: 22%;">Honor Dibayar</th>
+                    <th class="text-right" style="width: 22%;">Sisa Utang Honor</th>
+                    <th class="text-center" style="width: 18%;">Status</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse ($transactions as $trx)
                     <tr>
                         <td>{{ $trx->dokter?->user?->name ?? '-' }}</td>
-                        <td class="text-center">{{ $trx->jumlah_transaksi }}</td>
-                        <td class="text-right">Rp {{ number_format($trx->tarif_konsultasi ?? 0, 0, ',', '.') }}</td>
-                        <td class="text-right">Rp {{ number_format($trx->total_jasa ?? 0, 0, ',', '.') }}</td>
-                        <td class="text-center">{{ number_format($trx->persentase_dokter ?? 0, 2, ',', '.') }}%</td>
-                        <td class="text-right">Rp {{ number_format($trx->bagian_dokter ?? 0, 0, ',', '.') }}</td>
-                        <td class="text-right">Rp {{ number_format($trx->bagian_apotek ?? 0, 0, ',', '.') }}</td>
-                        <td class="text-right">Rp {{ number_format($trx->total_terbayar ?? 0, 0, ',', '.') }}</td>
-                        <td class="text-right">Rp {{ number_format($trx->sisa_bayar ?? 0, 0, ',', '.') }}</td>
-                        <td class="text-center">{{ $trx->status_pembayaran_jasa ?? '-' }}</td>
+                        <td class="text-right">Rp {{ number_format($trx->honor_timbul ?? 0, 0, ',', '.') }}</td>
+                        <td class="text-right">Rp {{ number_format($trx->honor_dibayar ?? 0, 0, ',', '.') }}</td>
+                        <td class="text-right">Rp {{ number_format($trx->sisa_honor ?? 0, 0, ',', '.') }}</td>
+                        <td class="text-center">{{ $trx->status_honor ?? '-' }}</td>
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="10" class="text-center">Tidak ada transaksi fee dokter pada periode ini.</td>
+                        <td colspan="5" class="text-center">Tidak ada honor dokter yang timbul pada periode ini.</td>
                     </tr>
                 @endforelse
             </tbody>
             <tfoot>
                 <tr class="summary-row">
-                    <td colspan="6">{{ $dailyLabel }}</td>
+                    <td colspan="3">{{ $dailyLabel }}</td>
                     <td class="text-right">Rp {{ number_format($dailyTotal ?? 0, 0, ',', '.') }}</td>
-                    <td colspan="3"></td>
+                    <td></td>
                 </tr>
                 <tr class="summary-row">
-                    <td colspan="6">{{ $monthLabel }}</td>
+                    <td colspan="3">{{ $monthLabel }}</td>
                     <td class="text-right">Rp {{ number_format($monthTotal ?? 0, 0, ',', '.') }}</td>
-                    <td colspan="3"></td>
+                    <td></td>
                 </tr>
             </tfoot>
         </table>

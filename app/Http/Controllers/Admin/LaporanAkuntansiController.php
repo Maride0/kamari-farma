@@ -140,40 +140,31 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
     public function laporanJasaDokter(Request $request): View
     {
         $filters = $this->buildReportFilters($request);
-        $reportTransactions = $this->buildJasaDokterQuery($filters)->get();
-        [$utangMap, $grossMap] = $this->buildJasaDokterRevenueMaps($reportTransactions);
-        $rows = $this->buildJasaDokterReportRows($reportTransactions, $filters, $utangMap, $grossMap);
+        $rows = $this->buildCurrentDoctorHonorRows($filters);
         $transactions = $this->paginateJasaDokterRows($rows, $request);
-        [$dailyLabel, $dailyTotal] = $this->buildJasaDokterDailySummary($filters, $reportTransactions, $utangMap);
-        [$monthLabel, $monthTotal] = $this->buildJasaDokterMonthSummary($filters, $reportTransactions, $utangMap);
 
         return view('admin.laporan.jasa-dokter', [
             'transactions' => $transactions,
             'filters' => $filters,
-            'dailyLabel' => $dailyLabel,
-            'dailyTotal' => $dailyTotal,
-            'monthLabel' => $monthLabel,
-            'monthTotal' => $monthTotal,
+            'dailyLabel' => 'Honor Timbul Periode',
+            'dailyTotal' => (int) $rows->sum('honor_timbul'),
+            'monthLabel' => 'Sisa Utang Honor',
+            'monthTotal' => (int) $rows->sum('sisa_honor'),
         ]);
     }
 
     public function laporanJasaDokterCetak(Request $request)
     {
         $filters = $this->buildReportFilters($request);
-        $reportTransactions = $this->buildJasaDokterQuery($filters)->get();
-        [$utangMap, $grossMap] = $this->buildJasaDokterRevenueMaps($reportTransactions);
-        $rows = $this->buildJasaDokterReportRows($reportTransactions, $filters, $utangMap, $grossMap);
-
-        [$dailyLabel, $dailyTotal] = $this->buildJasaDokterDailySummary($filters, $reportTransactions, $utangMap);
-        [$monthLabel, $monthTotal] = $this->buildJasaDokterMonthSummary($filters, $reportTransactions, $utangMap);
+        $rows = $this->buildCurrentDoctorHonorRows($filters);
 
         $viewData = [
             'transactions' => $rows,
             'filters' => $filters,
-            'dailyLabel' => $dailyLabel,
-            'dailyTotal' => $dailyTotal,
-            'monthLabel' => $monthLabel,
-            'monthTotal' => $monthTotal,
+            'dailyLabel' => 'Honor Timbul Periode',
+            'dailyTotal' => (int) $rows->sum('honor_timbul'),
+            'monthLabel' => 'Sisa Utang Honor',
+            'monthTotal' => (int) $rows->sum('sisa_honor'),
         ];
 
         if (! app()->bound('dompdf.wrapper')) {

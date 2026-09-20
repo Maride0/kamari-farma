@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
 use App\Models\Coa;
+use App\Models\Dokter;
 use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
@@ -65,41 +66,32 @@ class LaporanAkuntansiController extends Controller
     public function laporanJasaDokter(Request $request): View
     {
         $filters = $this->buildReportFilters($request);
-        $baseQuery = $this->buildJasaDokterQuery($filters);
-        $reportTransactions = (clone $baseQuery)->get();
-        [$utangMap, $grossMap] = $this->buildJasaDokterRevenueMaps($reportTransactions);
-        $rows = $this->buildJasaDokterReportRows($reportTransactions, $filters, $utangMap, $grossMap);
+        $rows = $this->buildCurrentDoctorHonorRows($filters);
         $transactions = $this->paginateJasaDokterRows($rows, $request);
-        [$dailyLabel, $dailyTotal] = $this->buildJasaDokterDailySummary($filters, $reportTransactions, $utangMap);
-        [$monthLabel, $monthTotal] = $this->buildJasaDokterMonthSummary($filters, $reportTransactions, $utangMap);
+        $total = (int) $rows->sum('honor_timbul');
 
         return view('kasir.laporan.jasa-dokter', [
             'transactions' => $transactions,
             'filters' => $filters,
-            'dailyLabel' => $dailyLabel,
-            'dailyTotal' => $dailyTotal,
-            'monthLabel' => $monthLabel,
-            'monthTotal' => $monthTotal,
+            'dailyLabel' => 'Honor Timbul Periode',
+            'dailyTotal' => $total,
+            'monthLabel' => 'Sisa Utang Honor',
+            'monthTotal' => (int) $rows->sum('sisa_honor'),
         ]);
     }
 
     public function laporanJasaDokterCetak(Request $request)
     {
         $filters = $this->buildReportFilters($request);
-        $reportTransactions = $this->buildJasaDokterQuery($filters)->get();
-        [$utangMap, $grossMap] = $this->buildJasaDokterRevenueMaps($reportTransactions);
-        $rows = $this->buildJasaDokterReportRows($reportTransactions, $filters, $utangMap, $grossMap);
-
-        [$dailyLabel, $dailyTotal] = $this->buildJasaDokterDailySummary($filters, $reportTransactions, $utangMap);
-        [$monthLabel, $monthTotal] = $this->buildJasaDokterMonthSummary($filters, $reportTransactions, $utangMap);
+        $rows = $this->buildCurrentDoctorHonorRows($filters);
 
         $viewData = [
             'transactions' => $rows,
             'filters' => $filters,
-            'dailyLabel' => $dailyLabel,
-            'dailyTotal' => $dailyTotal,
-            'monthLabel' => $monthLabel,
-            'monthTotal' => $monthTotal,
+            'dailyLabel' => 'Honor Timbul Periode',
+            'dailyTotal' => (int) $rows->sum('honor_timbul'),
+            'monthLabel' => 'Sisa Utang Honor',
+            'monthTotal' => (int) $rows->sum('sisa_honor'),
         ];
 
         if (! app()->bound('dompdf.wrapper')) {
@@ -148,18 +140,18 @@ class LaporanAkuntansiController extends Controller
     {
         $data = $request->validate([
             'doctor_id' => ['required', 'string', 'exists:dokters,id_dokter'],
-            'amount' => ['required', 'integer', 'min:1'],
-            'from' => ['nullable', 'date'],
-            'to' => ['nullable', 'date'],
+            'year' => ['required', 'integer', 'min:2000', 'max:2100'],
+            'month' => ['required', 'integer', 'between:1,12'],
+            'source' => ['required', 'in:cash,bank'],
             'catatan' => ['nullable', 'string', 'max:255'],
         ]);
 
         try {
             $result = app(DoctorFeeSettlementService::class)->settle(
                 $data['doctor_id'],
-                $data['amount'],
-                $data['from'] ?? null,
-                $data['to'] ?? null,
+                $data['year'],
+                $data['month'],
+                $data['source'],
                 $data['catatan'] ?? null
             );
         } catch (Throwable $exception) {
@@ -289,7 +281,7 @@ class LaporanAkuntansiController extends Controller
         $to = $this->parseDate($request->query('to'));
 
         $refType = $request->query('ref_type');
-        if (! in_array($refType, ['revenue', 'payment'], true)) {
+        if (! in_array($refType, ['revenue', 'payment', 'doctor_fee_settlement', 'doctor_fee'], true)) {
             $refType = null;
         }
 
@@ -519,6 +511,8 @@ class LaporanAkuntansiController extends Controller
         $typeLabels = [
             'revenue' => 'Pengakuan Pendapatan',
             'payment' => 'Pembayaran',
+            'doctor_fee_settlement' => 'Pembayaran Honor Dokter',
+            'doctor_fee' => 'Pembayaran Honor Dokter (Legacy)',
         ];
 
         $displays = [];
@@ -593,8 +587,10 @@ class LaporanAkuntansiController extends Controller
 
     protected function buildReportFilters(Request $request): array
     {
-        $from = $this->parseDate($request->query('from'));
-        $to = $this->parseDate($request->query('to'));
+        $year = (int) $request->query('year', now()->year);
+        $month = (int) $request->query('month', now()->month);
+        if ($year < 2000 || $year > 2100) $year = now()->year;
+        if ($month < 1 || $month > 12) $month = now()->month;
 
         $method = $request->query('method');
         if (! in_array($method, ['cash', 'qris'], true)) {
@@ -603,8 +599,8 @@ class LaporanAkuntansiController extends Controller
 
         return [
             'q' => trim((string) $request->query('q', '')) ?: null,
-            'from' => $from,
-            'to' => $to,
+            'year' => $year,
+            'month' => $month,
             'method' => $method,
         ];
     }
@@ -623,236 +619,60 @@ class LaporanAkuntansiController extends Controller
         return $found->kode_akun;
     }
 
-    protected function buildJasaDokterQuery(array $filters): \Illuminate\Database\Eloquent\Builder
-    {
-        $query = TransaksiPenjualan::query()
-            ->whereNotNull('id_dokter')
-            ->with([
-                'dokter.user',
-            ]);
-
-        if ($filters['from']) {
-            $query->where('tgl_transaksi', '>=', Carbon::parse($filters['from'])->toDateString());
-        }
-        if ($filters['to']) {
-            $query->where('tgl_transaksi', '<=', Carbon::parse($filters['to'])->toDateString());
-        }
-        if ($filters['q']) {
-            $keyword = $filters['q'];
-            $query->where(function ($sub) use ($keyword) {
-                $sub->where('no_transaksi', 'like', "%{$keyword}%")
-                    ->orWhere('id_transaksi', 'like', "%{$keyword}%")
-                    ->orWhereHas('dokter.user', function ($user) use ($keyword) {
-                        $user->where('name', 'like', "%{$keyword}%");
-                    });
-            });
-        }
-
-        return $query->orderByDesc('tgl_transaksi')->orderByDesc('created_at');
-    }
-
-    protected function buildJasaDokterRevenueMaps(Collection $transactions): array
+    protected function buildCurrentDoctorHonorRows(array $filters): Collection
     {
         $utangCode = $this->resolveCoaByName('Utang Jasa Dokter');
-        $apotekCode = $this->resolveCoaByName('Pendapatan Jasa Dokter');
+        $start = Carbon::createMidnightDate($filters['year'], $filters['month'], 1)->startOfMonth()->toDateString();
+        $end = Carbon::createMidnightDate($filters['year'], $filters['month'], 1)->endOfMonth()->toDateString();
 
-        $trxIds = $transactions->pluck('id_transaksi')->all();
+        $earned = JurnalEntry::query()
+            ->select('transaksi_penjualans.id_dokter', DB::raw('SUM(jurnal_entries.nominal) as total'))
+            ->join('pembayarans', function ($join) {
+                $join->on('pembayarans.id_pembayaran', '=', 'jurnal_entries.ref_id')
+                    ->where('jurnal_entries.ref_type', '=', 'payment');
+            })
+            ->join('transaksi_penjualans', 'transaksi_penjualans.id_transaksi', '=', 'pembayarans.id_transaksi')
+            ->where('jurnal_entries.kode_akun', $utangCode)
+            ->where('jurnal_entries.posisi_dr_cr', 'K')
+            ->whereBetween('jurnal_entries.tgl_jurnal', [$start, $end])
+            ->whereNotNull('transaksi_penjualans.id_dokter')
+            ->groupBy('transaksi_penjualans.id_dokter')
+            ->pluck('total', 'id_dokter');
 
-        $revenueEntries = $trxIds === []
-            ? collect()
-            : JurnalEntry::query()
-                ->select('ref_id', 'kode_akun', DB::raw('SUM(nominal) as total'))
-                ->where('ref_type', 'revenue')
-                ->whereIn('ref_id', $trxIds)
-                ->whereIn('kode_akun', [$utangCode, $apotekCode])
-                ->where('posisi_dr_cr', 'K')
-                ->groupBy('ref_id', 'kode_akun')
-                ->get();
-
-        $utangMap = $revenueEntries
-            ->where('kode_akun', $utangCode)
-            ->keyBy('ref_id')
-            ->map(fn ($row) => (int) $row->total)
-            ->all();
-        $grossMap = $revenueEntries
-            ->where('kode_akun', $apotekCode)
-            ->keyBy('ref_id')
-            ->map(fn ($row) => (int) $row->total)
-            ->all();
-
-        return [$utangMap, $grossMap];
-    }
-
-    protected function buildDoctorFeeSettlementPaidMap(array $filters, string $utangCode): array
-    {
-        $query = JurnalEntry::query()
+        $period = sprintf('%04d-%02d', $filters['year'], $filters['month']);
+        $paid = JurnalEntry::query()
             ->select('assignment', DB::raw('SUM(nominal) as total'))
             ->where('ref_type', 'doctor_fee_settlement')
             ->where('kode_akun', $utangCode)
             ->where('posisi_dr_cr', 'D')
-            ->groupBy('assignment');
-
-        if ($filters['from']) {
-            $query->where('tgl_jurnal', '>=', Carbon::parse($filters['from'])->toDateString());
-        }
-        if ($filters['to']) {
-            $query->where('tgl_jurnal', '<=', Carbon::parse($filters['to'])->toDateString());
-        }
-
-        $entries = $query->get();
-        $map = [];
-
-        foreach ($entries as $entry) {
-            $doctorId = $this->extractDoctorIdFromAssignment($entry->assignment);
-            if ($doctorId === null) {
-                continue;
-            }
-            $map[$doctorId] = ($map[$doctorId] ?? 0) + (int) $entry->total;
-        }
-
-        return $map;
-    }
-
-    protected function extractDoctorIdFromAssignment(?string $assignment): ?string
-    {
-        if (! $assignment) {
-            return null;
-        }
-        $prefix = 'doctor_id:';
-        if (str_starts_with($assignment, $prefix)) {
-            $doctorId = substr($assignment, strlen($prefix));
-
-            return $doctorId !== '' ? $doctorId : null;
-        }
-
-        return null;
-    }
-
-    protected function buildJasaDokterReportRows(Collection $transactions, array $filters, array $utangMap, array $grossMap): Collection
-    {
-        $transactions->loadMissing(['dokter.user']);
-
-        $utangCode = $this->resolveCoaByName('Utang Jasa Dokter');
-        $trxIds = $transactions->pluck('id_transaksi')->all();
-
-        $paidEntries = $trxIds === []
-            ? collect()
-            : JurnalEntry::query()
-                ->select('ref_id', DB::raw('SUM(nominal) as total'))
-                ->where('ref_type', 'doctor_fee')
-                ->whereIn('ref_id', $trxIds)
-                ->where('kode_akun', $utangCode)
-                ->where('posisi_dr_cr', 'D')
-                ->when($filters['from'], function ($query) use ($filters) {
-                    $query->where('tgl_jurnal', '>=', Carbon::parse($filters['from'])->toDateString());
-                })
-                ->when($filters['to'], function ($query) use ($filters) {
-                    $query->where('tgl_jurnal', '<=', Carbon::parse($filters['to'])->toDateString());
-                })
-                ->groupBy('ref_id')
-                ->get();
-
-        $paidMap = $paidEntries->keyBy('ref_id')->map(fn ($row) => (int) $row->total);
-        $settlementPaidMap = $this->buildDoctorFeeSettlementPaidMap($filters, $utangCode);
-
-        $rows = $transactions
-            ->groupBy('id_dokter')
-            ->map(function ($items, $doctorId) use ($utangMap, $grossMap, $paidMap, $settlementPaidMap) {
-                $first = $items->first();
-                $doctorFee = $items->sum(fn ($trx) => $utangMap[$trx->id_transaksi] ?? 0);
-                $totalReceipts = $items->sum(fn ($trx) => $grossMap[$trx->id_transaksi] ?? 0);
-                $pharmacyFee = max($totalReceipts - $doctorFee, 0);
-                $paidTotal = $items->sum(fn ($trx) => $paidMap[$trx->id_transaksi] ?? 0);
-                $paidTotal += (int) ($settlementPaidMap[$doctorId] ?? 0);
-                $outstanding = max($doctorFee - $paidTotal, 0);
-                $patientCount = $items->count();
-
-                return (object) [
-                    'dokter_id' => $doctorId,
-                    'dokter' => $first->dokter,
-                    'jumlah_transaksi' => $patientCount,
-                    'tarif_konsultasi' => $patientCount > 0 ? (int) round($totalReceipts / $patientCount) : 0,
-                    'total_jasa' => $totalReceipts,
-                    'bagian_dokter' => $doctorFee,
-                    'bagian_apotek' => $pharmacyFee,
-                    'persentase_dokter' => $totalReceipts > 0 ? (float) round(($doctorFee / $totalReceipts) * 100, 2) : 0.0,
-                    'total_terbayar' => $paidTotal,
-                    'status_pembayaran_jasa' => $outstanding <= 0 ? 'Tercairkan' : 'Belum Dicairkan',
-                    'sisa_bayar' => $outstanding,
-                ];
-            })
-            ->sortBy(function ($row) {
-                return $row->dokter?->user?->name ?? '';
-            })
-            ->values();
-
-        return $rows;
-    }
-
-    protected function resolveJasaDokterAnchorDate(array $filters, Collection $transactions): ?Carbon
-    {
-        $from = $filters['from'] ? Carbon::parse($filters['from']) : null;
-        $to = $filters['to'] ? Carbon::parse($filters['to']) : null;
-
-        if ($from && $to && $from->isSameDay($to)) {
-            return $from->startOfDay();
-        }
-
-        if ($transactions->isEmpty()) {
-            return null;
-        }
-
-        $max = $transactions
-            ->map(fn ($trx) => $trx->tgl_transaksi ? Carbon::parse($trx->tgl_transaksi)->startOfDay() : null)
-            ->filter()
-            ->max();
-
-        return $max ? Carbon::parse($max)->startOfDay() : null;
-    }
-
-    protected function buildJasaDokterDailySummary(array $filters, Collection $transactions, array $utangMap): array
-    {
-        $anchor = $this->resolveJasaDokterAnchorDate($filters, $transactions);
-        if (! $anchor) {
-            return ['Total Fee Dokter per Hari', 0];
-        }
-
-        $dailyTotal = $transactions->filter(function ($trx) use ($anchor) {
-            return $trx->tgl_transaksi && Carbon::parse($trx->tgl_transaksi)->isSameDay($anchor);
-        })->sum(function ($trx) use ($utangMap) {
-            return $utangMap[$trx->id_transaksi] ?? 0;
-        });
-
-        return ['Total Fee Dokter per Hari', (int) $dailyTotal];
-    }
-
-    protected function buildJasaDokterMonthSummary(array $filters, Collection $transactions, array $utangMap): array
-    {
-        $from = $filters['from'] ? Carbon::parse($filters['from']) : null;
-        $to = $filters['to'] ? Carbon::parse($filters['to']) : null;
-
-        if ($from && $to && ! $from->isSameMonth($to)) {
-            $periodTotal = $transactions->sum(function ($trx) use ($utangMap) {
-                return $utangMap[$trx->id_transaksi] ?? 0;
+            ->where('assignment', 'like', '%|period:'.$period)
+            ->groupBy('assignment')
+            ->get()
+            ->mapWithKeys(function ($row) {
+                if (! str_starts_with((string) $row->assignment, 'doctor_id:')) return [];
+                $doctorId = explode('|', $row->assignment, 2)[0] ?? '';
+                return [substr($doctorId, strlen('doctor_id:')) => (int) $row->total];
             });
 
-            return ['Total Fee Dokter Periode', (int) $periodTotal];
-        }
+        $doctorIds = $earned->keys()->merge($paid->keys())->filter()->unique()->values();
+        $doctors = Dokter::with('user')->whereIn('id_dokter', $doctorIds)
+            ->when($filters['q'], fn ($query) => $query->whereHas('user', fn ($q) => $q->where('name', 'like', '%'.$filters['q'].'%')))
+            ->get()->keyBy('id_dokter');
+        $doctorIds = $doctors->keys();
 
-        $anchor = $this->resolveJasaDokterAnchorDate($filters, $transactions);
-        if (! $anchor) {
-            return ['Total Fee Dokter Bulan', 0];
-        }
-
-        $monthTotal = $transactions->filter(function ($trx) use ($anchor) {
-            return $trx->tgl_transaksi && Carbon::parse($trx->tgl_transaksi)->isSameMonth($anchor);
-        })->sum(function ($trx) use ($utangMap) {
-            return $utangMap[$trx->id_transaksi] ?? 0;
-        });
-
-        $label = 'Total Fee Dokter Bulan '.$anchor->translatedFormat('F Y');
-
-        return [$label, (int) $monthTotal];
+        return $doctorIds->map(function ($doctorId) use ($earned, $paid, $doctors) {
+            $honorEarned = (int) ($earned[$doctorId] ?? 0);
+            $honorPaid = (int) ($paid[$doctorId] ?? 0);
+            $outstanding = max($honorEarned - $honorPaid, 0);
+            return (object) [
+                'dokter_id' => $doctorId,
+                'dokter' => $doctors[$doctorId] ?? null,
+                'honor_timbul' => $honorEarned,
+                'honor_dibayar' => $honorPaid,
+                'sisa_honor' => $outstanding,
+                'status_honor' => $outstanding > 0 ? 'Belum Dibayar' : 'Sudah Dibayar',
+            ];
+        })->sortBy(fn ($row) => $row->dokter?->user?->name ?? '')->values();
     }
 
     protected function paginateJasaDokterRows(Collection $rows, Request $request): LengthAwarePaginator

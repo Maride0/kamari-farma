@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Models\Coa;
 use App\Models\Dokter;
 use App\Models\JurnalEntry;
-use App\Models\TransaksiPenjualan;
+use App\Models\Pembayaran;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -13,221 +13,128 @@ use RuntimeException;
 class DoctorFeeSettlementService
 {
     private const REF_TYPE = 'doctor_fee_settlement';
-
     private const COA_UTANG_JASA_DOKTER_NAME = 'Utang Jasa Dokter';
-    private const COA_KAS_BANK_NAME = 'Kas / Bank';
 
-    public function settle(string $doctorId, int $amount, ?string $from, ?string $to, ?string $note = null): array
+    public function settle(string $doctorId, int $year, int $month, string $source, ?string $note = null): array
     {
-        $amount = $this->normalizeAmount($amount);
-        if ($amount <= 0) {
-            throw new RuntimeException('Nilai pencairan fee dokter tidak valid.');
+        $period = $this->period($year, $month);
+        if (! Dokter::whereKey($doctorId)->exists()) {
+            throw new RuntimeException('Dokter tidak ditemukan.');
+        }
+        if (! in_array($source, ['cash', 'bank'], true)) {
+            throw new RuntimeException('Sumber pembayaran fee dokter tidak valid.');
         }
 
-        $today = now();
-        $refId = $this->buildRefId($doctorId, $amount, $from, $to, $today);
+        $refId = $this->buildRefId($doctorId, $period);
+        $assignment = $this->doctorAssignment($doctorId, $period);
+        $utangCode = $this->resolveCoaByName(self::COA_UTANG_JASA_DOKTER_NAME);
+        return DB::transaction(function () use ($doctorId, $period, $refId, $assignment, $utangCode, $source, $note) {
+            $paymentIds = JurnalEntry::query()
+                ->join('pembayarans', function ($join) {
+                    $join->on('pembayarans.id_pembayaran', '=', 'jurnal_entries.ref_id')
+                        ->where('jurnal_entries.ref_type', '=', 'payment');
+                })
+                ->join('transaksi_penjualans', 'transaksi_penjualans.id_transaksi', '=', 'pembayarans.id_transaksi')
+                ->where('jurnal_entries.kode_akun', $utangCode)
+                ->where('jurnal_entries.posisi_dr_cr', 'K')
+                ->where('transaksi_penjualans.id_dokter', $doctorId)
+                ->whereBetween('jurnal_entries.tgl_jurnal', [$period->copy()->startOfMonth()->toDateString(), $period->copy()->endOfMonth()->toDateString()])
+                ->pluck('jurnal_entries.ref_id')->unique()->values()->all();
 
-        return DB::transaction(function () use ($doctorId, $amount, $from, $to, $note, $refId, $today) {
+            if ($paymentIds !== []) {
+                Pembayaran::whereIn('id_pembayaran', $paymentIds)->lockForUpdate()->get();
+            }
+
             if (JurnalEntry::where('ref_type', self::REF_TYPE)->where('ref_id', $refId)->exists()) {
-                return [
-                    'ref_id' => $refId,
-                    'amount' => $amount,
-                    'already_exists' => true,
-                ];
+                return ['ref_id' => $refId, 'amount' => 0, 'already_exists' => true];
             }
 
-            $trxQuery = TransaksiPenjualan::query()->where('id_dokter', $doctorId);
-            if ($from) {
-                $trxQuery->where('tgl_transaksi', '>=', Carbon::parse($from)->toDateString());
-            }
-            if ($to) {
-                $trxQuery->where('tgl_transaksi', '<=', Carbon::parse($to)->toDateString());
-            }
+            $assetCode = $source === 'cash'
+                ? app(AccountingAccountResolver::class)->cash()
+                : app(AccountingAccountResolver::class)->bank();
 
-            $trxIds = $trxQuery->lockForUpdate()->pluck('id_transaksi')->all();
-
-            $utangCode = $this->resolveCoaByName(self::COA_UTANG_JASA_DOKTER_NAME);
-
-            $owed = $trxIds === []
-                ? 0
-                : (int) JurnalEntry::query()
-                    ->where('ref_type', 'revenue')
-                    ->whereIn('ref_id', $trxIds)
-                    ->where('kode_akun', $utangCode)
-                    ->where('posisi_dr_cr', 'K')
-                    ->sum('nominal');
-
-            $paidFromTransactions = $trxIds === []
-                ? 0
-                : (int) JurnalEntry::query()
-                    ->where('ref_type', 'doctor_fee')
-                    ->whereIn('ref_id', $trxIds)
-                    ->where('kode_akun', $utangCode)
-                    ->where('posisi_dr_cr', 'D')
-                    ->when($from, function ($query) use ($from) {
-                        $query->where('tgl_jurnal', '>=', Carbon::parse($from)->toDateString());
-                    })
-                    ->when($to, function ($query) use ($to) {
-                        $query->where('tgl_jurnal', '<=', Carbon::parse($to)->toDateString());
-                    })
-                    ->sum('nominal');
-
-            $paidFromSettlement = (int) JurnalEntry::query()
-                ->where('ref_type', self::REF_TYPE)
-                ->where('kode_akun', $utangCode)
-                ->where('posisi_dr_cr', 'D')
-                ->where('assignment', $this->doctorAssignment($doctorId))
-                ->when($from, function ($query) use ($from) {
-                    $query->where('tgl_jurnal', '>=', Carbon::parse($from)->toDateString());
-                })
-                ->when($to, function ($query) use ($to) {
-                    $query->where('tgl_jurnal', '<=', Carbon::parse($to)->toDateString());
-                })
-                ->sum('nominal');
-
-            $outstanding = max($owed - $paidFromTransactions - $paidFromSettlement, 0);
-            if ($outstanding <= 0) {
-                throw new RuntimeException('Tidak ada fee dokter yang bisa dicairkan pada periode ini.');
-            }
-            if ($amount > $outstanding) {
-                throw new RuntimeException('Nilai pencairan melebihi sisa fee dokter.');
+            $payable = $this->currentPayable($doctorId, $period, $utangCode);
+            if ($payable <= 0) {
+                throw new RuntimeException('Tidak ada fee dokter yang dapat dicairkan pada periode tersebut.');
             }
 
             $doctor = Dokter::with('user')->whereKey($doctorId)->first();
             $doctorName = $doctor?->user?->name ?? 'Dokter';
-            $periodLabel = $this->formatPeriodLabel($from, $to);
-            $keterangan = 'Pencairan fee dokter '.$doctorName.' ('.$doctorId.') periode '.$periodLabel;
+            $keterangan = 'Pencairan honor dokter '.$doctorName.' ('.$doctorId.') periode '.$period->format('m/Y');
             if ($note) {
                 $keterangan .= ' - '.$note;
             }
 
-            $kasBankCode = $this->resolveCoaByName(self::COA_KAS_BANK_NAME);
-
             $entries = [
-                $this->makeEntry([
-                    'tgl_jurnal' => $today,
-                    'ref_type' => self::REF_TYPE,
-                    'ref_id' => $refId,
-                    'keterangan' => $keterangan,
-                    'kode_akun' => $utangCode,
-                    'posisi_dr_cr' => 'D',
-                    'nominal' => $amount,
-                    'assignment' => $this->doctorAssignment($doctorId),
-                ]),
-                $this->makeEntry([
-                    'tgl_jurnal' => $today,
-                    'ref_type' => self::REF_TYPE,
-                    'ref_id' => $refId,
-                    'keterangan' => $keterangan,
-                    'kode_akun' => $kasBankCode,
-                    'posisi_dr_cr' => 'K',
-                    'nominal' => $amount,
-                    'assignment' => $this->doctorAssignment($doctorId),
-                ]),
+                $this->makeEntry(['tgl_jurnal' => now(), 'ref_type' => self::REF_TYPE, 'ref_id' => $refId, 'keterangan' => $keterangan, 'kode_akun' => $utangCode, 'posisi_dr_cr' => 'D', 'nominal' => $payable, 'assignment' => $assignment]),
+                $this->makeEntry(['tgl_jurnal' => now(), 'ref_type' => self::REF_TYPE, 'ref_id' => $refId, 'keterangan' => $keterangan, 'kode_akun' => $assetCode, 'posisi_dr_cr' => 'K', 'nominal' => $payable, 'assignment' => $assignment]),
             ];
 
             $this->ensureBalanced($entries);
             JurnalEntry::insert($entries);
 
-            return [
-                'ref_id' => $refId,
-                'amount' => $amount,
-                'outstanding_before' => $outstanding,
-            ];
+            return ['ref_id' => $refId, 'amount' => $payable, 'outstanding_before' => $payable, 'period' => $period->format('Y-m')];
         });
     }
 
-    private function buildRefId(string $doctorId, int $amount, ?string $from, ?string $to, Carbon $today): string
+    public function currentPayableForPeriod(string $doctorId, int $year, int $month): int
     {
-        $payload = implode('|', [
-            $doctorId,
-            $from ?? '',
-            $to ?? '',
-            $amount,
-            $today->toDateString(),
-        ]);
-
-        $hash = strtoupper(substr(sha1($payload), 0, 6));
-
-        return 'PAYFEE-'.$today->format('Ymd').'-'.$hash;
+        return $this->currentPayable($doctorId, $this->period($year, $month), $this->resolveCoaByName(self::COA_UTANG_JASA_DOKTER_NAME));
     }
 
-    private function doctorAssignment(string $doctorId): string
+    private function currentPayable(string $doctorId, Carbon $period, string $utangCode): int
     {
-        return 'doctor_id:'.$doctorId;
+        $start = $period->copy()->startOfMonth()->toDateString();
+        $end = $period->copy()->endOfMonth()->toDateString();
+        $owed = (int) JurnalEntry::query()
+            ->join('pembayarans', function ($join) {
+                $join->on('pembayarans.id_pembayaran', '=', 'jurnal_entries.ref_id')->where('jurnal_entries.ref_type', '=', 'payment');
+            })
+            ->join('transaksi_penjualans', 'transaksi_penjualans.id_transaksi', '=', 'pembayarans.id_transaksi')
+            ->where('jurnal_entries.kode_akun', $utangCode)->where('jurnal_entries.posisi_dr_cr', 'K')
+            ->where('transaksi_penjualans.id_dokter', $doctorId)->whereBetween('jurnal_entries.tgl_jurnal', [$start, $end])
+            ->sum('jurnal_entries.nominal');
+        $paid = (int) JurnalEntry::query()->where('ref_type', self::REF_TYPE)->where('kode_akun', $utangCode)
+            ->where('posisi_dr_cr', 'D')->where('assignment', $this->doctorAssignment($doctorId, $period))->sum('nominal');
+        return max($owed - $paid, 0);
     }
 
-    private function formatPeriodLabel(?string $from, ?string $to): string
+    private function period(int $year, int $month): Carbon
     {
-        if ($from && $to) {
-            return Carbon::parse($from)->format('d/m/Y').' - '.Carbon::parse($to)->format('d/m/Y');
+        if ($year < 2000 || $year > 2100 || $month < 1 || $month > 12) {
+            throw new RuntimeException('Periode honor dokter tidak valid.');
         }
-        if ($from) {
-            return Carbon::parse($from)->format('d/m/Y').' - Sekarang';
-        }
-        if ($to) {
-            return 'Sampai '.Carbon::parse($to)->format('d/m/Y');
-        }
+        return Carbon::createMidnightDate($year, $month, 1);
+    }
 
-        return 'Semua Periode';
+    private function buildRefId(string $doctorId, Carbon $period): string
+    {
+        return 'PAYFEE-'.$period->format('Ym').'-'.strtoupper(substr(sha1($doctorId.'|'.$period->format('Y-m')), 0, 10));
+    }
+
+    private function doctorAssignment(string $doctorId, Carbon $period): string
+    {
+        return 'doctor_id:'.$doctorId.'|period:'.$period->format('Y-m');
     }
 
     private function resolveCoaByName(string $name): string
     {
         static $cache = [];
-
-        if (isset($cache[$name])) {
-            return $cache[$name];
-        }
-
+        if (isset($cache[$name])) return $cache[$name];
         $found = Coa::where('nama_akun', $name)->firstOrFail();
-
-        $cache[$name] = $found->kode_akun;
-
-        return $found->kode_akun;
-    }
-
-    private function normalizeAmount($value): int
-    {
-        return (int) ($value ?? 0);
+        return $cache[$name] = $found->kode_akun;
     }
 
     private function makeEntry(array $data): array
     {
         $now = now();
-        $tglJurnal = $data['tgl_jurnal']
-            ? Carbon::parse($data['tgl_jurnal'])->toDateString()
-            : $now->toDateString();
-
-        return [
-            'tgl_jurnal' => $tglJurnal,
-            'ref_type' => $data['ref_type'],
-            'ref_id' => $data['ref_id'],
-            'keterangan' => $data['keterangan'] ?? null,
-            'kode_akun' => $data['kode_akun'],
-            'posisi_dr_cr' => $data['posisi_dr_cr'],
-            'nominal' => $data['nominal'],
-            'assignment' => $data['assignment'] ?? null,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ];
+        return ['tgl_jurnal' => Carbon::parse($data['tgl_jurnal'])->toDateString(), 'ref_type' => $data['ref_type'], 'ref_id' => $data['ref_id'], 'keterangan' => $data['keterangan'] ?? null, 'kode_akun' => $data['kode_akun'], 'posisi_dr_cr' => $data['posisi_dr_cr'], 'nominal' => $data['nominal'], 'assignment' => $data['assignment'] ?? null, 'created_at' => $now, 'updated_at' => $now];
     }
 
     private function ensureBalanced(array $entries): void
     {
-        $debit = 0;
-        $credit = 0;
-
-        foreach ($entries as $entry) {
-            if ($entry['posisi_dr_cr'] === 'D') {
-                $debit += $entry['nominal'];
-            } else {
-                $credit += $entry['nominal'];
-            }
-        }
-
-        if ($debit !== $credit) {
-            throw new RuntimeException('Jurnal tidak balance.');
-        }
+        $debit = collect($entries)->where('posisi_dr_cr', 'D')->sum('nominal');
+        $credit = collect($entries)->where('posisi_dr_cr', 'K')->sum('nominal');
+        if ($debit !== $credit) throw new RuntimeException('Jurnal tidak balance.');
     }
 }

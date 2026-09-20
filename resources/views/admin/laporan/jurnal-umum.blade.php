@@ -61,8 +61,8 @@
                             class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
                         >
                             <option value="">Semua</option>
-                            <option value="revenue" @selected(($filters['ref_type'] ?? '') === 'revenue')>Pengakuan Pendapatan</option>
-                            <option value="payment" @selected(($filters['ref_type'] ?? '') === 'payment')>Pembayaran</option>
+                            <option value="revenue" @selected(($filters['ref_type'] ?? '') === 'revenue')>Penjualan</option>
+                            <option value="doctor_fee_settlement" @selected(($filters['ref_type'] ?? '') === 'doctor_fee_settlement')>Pembayaran Honor Dokter</option>
                         </select>
                     </div>
                     <button
@@ -98,8 +98,10 @@
                         $mainRef = $display['display_ref'] ?? 'DOC-000000';
                         $systemId = $display['system_id'] ?? "{$group->ref_type} · {$group->ref_id}";
                         $typeLabels = [
-                            'revenue' => 'Pengakuan Pendapatan',
+                            'revenue' => 'Penjualan',
                             'payment' => 'Pembayaran',
+                            'doctor_fee_settlement' => 'Pembayaran Honor Dokter',
+                            'doctor_fee' => 'Pembayaran Honor Dokter (Legacy)',
                             'adjustment' => 'Penyesuaian',
                         ];
                         $typeBadge = [
@@ -243,8 +245,8 @@
                     class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
                 >
                     <option value="">Semua</option>
-                    <option value="revenue" @selected(($filters['ref_type'] ?? '') === 'revenue')>Pengakuan Pendapatan</option>
-                    <option value="payment" @selected(($filters['ref_type'] ?? '') === 'payment')>Pembayaran</option>
+                    <option value="revenue" @selected(($filters['ref_type'] ?? '') === 'revenue')>Penjualan</option>
+                    <option value="doctor_fee_settlement" @selected(($filters['ref_type'] ?? '') === 'doctor_fee_settlement')>Pembayaran Honor Dokter</option>
                 </select>
             </div>
             @if (! empty($filters['q']))

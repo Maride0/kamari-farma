@@ -13,7 +13,6 @@ use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Kasir\ItemController;
 use App\Http\Controllers\Kasir\InvoiceController;
 use App\Http\Controllers\Kasir\KasirDashboardController;
-use App\Http\Controllers\Kasir\LaporanAkuntansiController as KasirLaporanAkuntansiController;
 use App\Http\Controllers\Kasir\KasirPosController;
 use App\Http\Controllers\Kasir\KasirRiwayatController;
 use App\Http\Controllers\Kasir\PasienController;
@@ -69,7 +68,6 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         Route::get('/laporan/penjualan/cetak', [AdminLaporanPenjualanController::class, 'cetak'])->name('laporan.penjualan.cetak');
         Route::get('/laporan/jasa-dokter', [AdminLaporanAkuntansiController::class, 'laporanJasaDokter'])->name('laporan.jasa-dokter');
         Route::get('/laporan/jasa-dokter/cetak', [AdminLaporanAkuntansiController::class, 'laporanJasaDokterCetak'])->name('laporan.jasa-dokter.cetak');
-        Route::post('/laporan/jasa-dokter/{id_transaksi}/bayar', [AdminLaporanAkuntansiController::class, 'bayarJasaDokter'])->name('laporan.jasa-dokter.bayar');
         Route::post('/laporan/jasa-dokter/cairkan', [AdminLaporanAkuntansiController::class, 'cairkanFeeDokter'])->name('laporan.jasa-dokter.cairkan');
         Route::post('/pembayaran/{id}/settle-bank', [PembayaranSettlementController::class, 'markSettled'])->name('pembayaran.settle-bank');
 
@@ -193,10 +191,6 @@ Route::middleware(['auth', 'verified', 'role:kasir'])
         // Finalize (dibawa masuk group biar konsisten middleware/prefix)
         Route::post('/transaksi/{id_transaksi}/finalize', [TransaksiPostingController::class, 'finalize'])
             ->name('transaksi.finalize');
-
-        // Laporan
-        Route::post('/laporan/jasa-dokter/cairkan', [KasirLaporanAkuntansiController::class, 'cairkanFeeDokter'])
-            ->name('laporan.jasa-dokter.cairkan');
 
         // Invoice
         Route::get('/transaksi/{id_transaksi}/invoice', [InvoiceController::class, 'show'])

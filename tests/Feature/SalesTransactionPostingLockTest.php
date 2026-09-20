@@ -1021,6 +1021,168 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame(99, $fixture['item']->refresh()->stok);
     }
 
+    public function test_doctor_fee_settlement_uses_paid_payment_liability_for_selected_month_and_cash(): void
+    {
+        $this->travelTo('2026-10-15 10:00:00');
+        $fixture = $this->fixture();
+        $payment = Pembayaran::create([
+            'id_pembayaran' => 'PAY-FEE-'.$this->nextId(),
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'metode_pembayaran' => 'cash',
+            'status_pembayaran' => 'paid_by_customer',
+            'gross_amount' => 2000,
+            'tgl_pembayaran' => '2026-10-02 09:00:00',
+        ]);
+        JurnalEntry::insert([
+            ['tgl_jurnal' => '2026-10-02', 'ref_type' => 'payment', 'ref_id' => $payment->id_pembayaran, 'kode_akun' => '212', 'posisi_dr_cr' => 'K', 'nominal' => 1200, 'created_at' => now(), 'updated_at' => now()],
+            ['tgl_jurnal' => '2026-10-02', 'ref_type' => 'payment', 'ref_id' => $payment->id_pembayaran, 'kode_akun' => '111', 'posisi_dr_cr' => 'D', 'nominal' => 2000, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $result = app(\App\Services\DoctorFeeSettlementService::class)->settle($fixture['doctor']->id_dokter, 2026, 10, 'cash');
+
+        $this->assertSame(1200, $result['amount']);
+        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'doctor_fee_settlement', 'kode_akun' => '212', 'posisi_dr_cr' => 'D', 'nominal' => 1200]);
+        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'doctor_fee_settlement', 'kode_akun' => '111', 'posisi_dr_cr' => 'K', 'nominal' => 1200]);
+        $this->assertSame(0, app(\App\Services\DoctorFeeSettlementService::class)->currentPayableForPeriod($fixture['doctor']->id_dokter, 2026, 10));
+        $this->travelBack();
+    }
+
+    public function test_doctor_fee_settlement_is_month_based_and_ignores_legacy_liabilities(): void
+    {
+        $this->travelTo('2026-10-15 10:00:00');
+        $fixture = $this->fixture();
+        $payment = Pembayaran::create([
+            'id_pembayaran' => 'PAY-PERIOD-'.$this->nextId(),
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'metode_pembayaran' => 'qris',
+            'status_pembayaran' => 'paid_by_customer',
+            'gross_amount' => 2000,
+            'tgl_pembayaran' => '2026-10-02 09:00:00',
+        ]);
+        JurnalEntry::insert([
+            ['tgl_jurnal' => '2026-09-30', 'ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi, 'kode_akun' => '212', 'posisi_dr_cr' => 'K', 'nominal' => 9000, 'created_at' => now(), 'updated_at' => now()],
+            ['tgl_jurnal' => '2026-10-02', 'ref_type' => 'payment', 'ref_id' => $payment->id_pembayaran, 'kode_akun' => '212', 'posisi_dr_cr' => 'K', 'nominal' => 1500, 'created_at' => now(), 'updated_at' => now()],
+            ['tgl_jurnal' => '2026-10-02', 'ref_type' => 'payment', 'ref_id' => $payment->id_pembayaran, 'kode_akun' => '111', 'posisi_dr_cr' => 'D', 'nominal' => 2000, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $service = app(\App\Services\DoctorFeeSettlementService::class);
+        $this->assertSame(0, $service->currentPayableForPeriod($fixture['doctor']->id_dokter, 2026, 9));
+        $this->assertSame(1500, $service->currentPayableForPeriod($fixture['doctor']->id_dokter, 2026, 10));
+        $service->settle($fixture['doctor']->id_dokter, 2026, 10, 'bank');
+        $this->assertDatabaseHas('jurnal_entries', ['ref_type' => 'doctor_fee_settlement', 'kode_akun' => '112', 'posisi_dr_cr' => 'K', 'nominal' => 1500]);
+        $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'doctor_fee_settlement', 'kode_akun' => '111', 'posisi_dr_cr' => 'K', 'nominal' => 1500]);
+        $this->travelBack();
+    }
+
+    public function test_doctor_fee_settlement_is_idempotent_when_source_changes(): void
+    {
+        $fixture = $this->fixture();
+        $payment = Pembayaran::create([
+            'id_pembayaran' => 'PAY-REPEAT-'.$this->nextId(),
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'metode_pembayaran' => 'cash',
+            'status_pembayaran' => 'paid_by_customer',
+            'gross_amount' => 2000,
+            'tgl_pembayaran' => now(),
+        ]);
+        JurnalEntry::insert([
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'payment', 'ref_id' => $payment->id_pembayaran, 'kode_akun' => '212', 'posisi_dr_cr' => 'K', 'nominal' => 800, 'created_at' => now(), 'updated_at' => now()],
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'payment', 'ref_id' => $payment->id_pembayaran, 'kode_akun' => '111', 'posisi_dr_cr' => 'D', 'nominal' => 2000, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $service = app(\App\Services\DoctorFeeSettlementService::class);
+        $first = $service->settle($fixture['doctor']->id_dokter, now()->year, now()->month, 'cash');
+        $second = $service->settle($fixture['doctor']->id_dokter, now()->year, now()->month, 'bank');
+        $this->assertSame(800, $first['amount']);
+        $this->assertTrue($second['already_exists']);
+        $this->assertSame(2, JurnalEntry::where('ref_type', 'doctor_fee_settlement')->count());
+    }
+
+    public function test_doctor_fee_settlement_endpoint_is_admin_only(): void
+    {
+        $fixture = $this->fixture();
+        $payload = ['doctor_id' => $fixture['doctor']->id_dokter, 'year' => now()->year, 'month' => now()->month, 'source' => 'cash'];
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('admin.laporan.jasa-dokter.cairkan'), $payload)
+            ->assertForbidden();
+
+        $this->post(route('admin.laporan.jasa-dokter.cairkan'), $payload)
+            ->assertForbidden();
+
+        $this->actingAs($this->user('admin'))
+            ->post(route('admin.laporan.jasa-dokter.cairkan'), $payload)
+            ->assertRedirect();
+    }
+
+    public function test_unpaid_transaction_has_no_current_doctor_payable(): void
+    {
+        $fixture = $this->fixture();
+
+        $this->assertSame(0, app(\App\Services\DoctorFeeSettlementService::class)
+            ->currentPayableForPeriod($fixture['doctor']->id_dokter, now()->year, now()->month));
+    }
+
+    public function test_doctor_settlement_is_scoped_to_one_doctor(): void
+    {
+        $first = $this->fixture();
+        $second = $this->fixture();
+        foreach ([$first, $second] as $fixture) {
+            $payment = Pembayaran::create([
+                'id_pembayaran' => 'PAY-MULTI-'.$this->nextId(),
+                'id_transaksi' => $fixture['trx']->id_transaksi,
+                'metode_pembayaran' => 'cash',
+                'status_pembayaran' => 'paid_by_customer',
+                'gross_amount' => 2000,
+                'tgl_pembayaran' => now(),
+            ]);
+            JurnalEntry::insert([
+                ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'payment', 'ref_id' => $payment->id_pembayaran, 'kode_akun' => '212', 'posisi_dr_cr' => 'K', 'nominal' => 700, 'created_at' => now(), 'updated_at' => now()],
+                ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'payment', 'ref_id' => $payment->id_pembayaran, 'kode_akun' => '111', 'posisi_dr_cr' => 'D', 'nominal' => 2000, 'created_at' => now(), 'updated_at' => now()],
+            ]);
+        }
+        $service = app(\App\Services\DoctorFeeSettlementService::class);
+        $service->settle($first['doctor']->id_dokter, now()->year, now()->month, 'cash');
+        $this->assertSame(700, $service->currentPayableForPeriod($second['doctor']->id_dokter, now()->year, now()->month));
+    }
+
+    public function test_admin_doctor_honor_report_uses_current_payment_liability_and_pdf_shape(): void
+    {
+        $fixture = $this->fixture();
+        $payment = Pembayaran::create([
+            'id_pembayaran' => 'PAY-REPORT-'.$this->nextId(),
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'metode_pembayaran' => 'cash',
+            'status_pembayaran' => 'paid_by_customer',
+            'gross_amount' => 2000,
+            'tgl_pembayaran' => now(),
+        ]);
+        JurnalEntry::insert([
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'revenue', 'ref_id' => $fixture['trx']->id_transaksi, 'kode_akun' => '212', 'posisi_dr_cr' => 'K', 'nominal' => 9000, 'created_at' => now(), 'updated_at' => now()],
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'payment', 'ref_id' => $payment->id_pembayaran, 'kode_akun' => '212', 'posisi_dr_cr' => 'K', 'nominal' => 1200, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $admin = $this->user('admin');
+        $this->actingAs($admin)->get(route('admin.laporan.jasa-dokter', ['year' => now()->year, 'month' => now()->month]))
+            ->assertOk()->assertSee('Honor Timbul')->assertSee('1.200')->assertDontSee('9.000');
+        $this->actingAs($admin)->get(route('admin.laporan.jasa-dokter.cetak', ['year' => now()->year, 'month' => now()->month]))
+            ->assertOk();
+        $this->actingAs($admin)->get(route('admin.laporan.jasa-dokter', ['year' => now()->year, 'month' => now()->month]))
+            ->assertSee('Bayar Honor Bulan Ini');
+    }
+
+    public function test_general_journal_filter_uses_compact_payment_labels(): void
+    {
+        $fixture = $this->fixture();
+        JurnalEntry::insert([
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'doctor_fee_settlement', 'ref_id' => 'PAYFEE-TEST', 'kode_akun' => '212', 'posisi_dr_cr' => 'D', 'nominal' => 500, 'created_at' => now(), 'updated_at' => now()],
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'doctor_fee_settlement', 'ref_id' => 'PAYFEE-TEST', 'kode_akun' => '111', 'posisi_dr_cr' => 'K', 'nominal' => 500, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $response = $this->actingAs($this->user('admin'))->get(route('admin.laporan.jurnal-umum'));
+        $html = $response->assertOk()->getContent();
+        $this->assertSame(2, substr_count($html, 'value="doctor_fee_settlement"'));
+        $this->assertStringNotContainsString('<option value="payment"', $html);
+        $this->assertStringContainsString('Pembayaran Honor Dokter', $html);
+    }
+
     private function fixture(bool $accounts = true, bool $withRme = true): array
     {
         $this->accounts($accounts);
