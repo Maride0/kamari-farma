@@ -1484,6 +1484,33 @@ class SalesTransactionPostingLockTest extends TestCase
             ->assertOk();
     }
 
+    public function test_general_journal_discount_description_is_concise_and_detail_is_grouped_once(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['trx']->update(['subtotal' => 2000, 'diskon' => 10, 'total' => 1800]);
+
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+
+        $html = $this->actingAs($this->user('admin'))
+            ->get(route('admin.laporan.jurnal-umum'))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('Potongan Penjualan', $html);
+        $this->assertStringContainsString('Diskon Transaksi:</span> 10%', $html);
+        $this->assertStringContainsString('Alokasi Diskon:</span> Obat Rp 200', $html);
+        $this->assertSame(1, substr_count($html, 'Diskon Transaksi:'));
+        $this->assertStringNotContainsString('diskon global', strtolower($html));
+        $this->assertStringNotContainsString('dialokasikan:', strtolower($html));
+
+        $entries = JurnalEntry::where('ref_type', 'payment')
+            ->where('ref_id', Pembayaran::where('id_transaksi', $fixture['trx']->id_transaksi)->value('id_pembayaran'))
+            ->get();
+        $this->assertSame(1800, (int) $entries->where('kode_akun', '111')->sum('nominal'));
+        $this->assertSame(200, (int) $entries->where('kode_akun', '414')->sum('nominal'));
+    }
+
     public function test_general_journal_payout_and_honor_settlement_show_business_context(): void
     {
         $fixture = $this->fixture();

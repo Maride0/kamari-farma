@@ -427,6 +427,7 @@ class LaporanAkuntansiController extends Controller
             'transaksiPenjualan.dokter.user',
             'transaksiPenjualan.rme',
             'transaksiPenjualan.eResep',
+            'transaksiPenjualan.detailTransaksis.item',
         ])
             ->whereIn('id_pembayaran', array_unique($paymentIds))
             ->get()
@@ -496,6 +497,9 @@ class LaporanAkuntansiController extends Controller
                     $trx = $payment->transaksiPenjualan;
                     if ($trx) {
                         $references[$key] = array_merge($references[$key], $this->transactionReference($trx));
+                        if ($pair['ref_type'] === 'payment') {
+                            $references[$key]['discount'] = $this->discountReference($trx);
+                        }
                     }
                 }
             }
@@ -534,6 +538,69 @@ class LaporanAkuntansiController extends Controller
             'rme_id' => $trx->id_rme,
             'eresep_id' => $trx->id_eresep,
         ];
+    }
+
+    /**
+     * Reuses the authoritative transaction total and the payment allocation
+     * proportions for a concise, group-level journal explanation.
+     */
+    protected function discountReference(TransaksiPenjualan $trx): ?array
+    {
+        $totals = app(\App\Services\TransactionTotalService::class)->calculate($trx);
+        $discountTotal = min(max((int) $totals['diskon'], 0), (int) $totals['subtotal']);
+        if ($discountTotal <= 0) {
+            return null;
+        }
+
+        $medicineGross = 0;
+        $consultationGross = 0;
+        $otherGross = [];
+        foreach ($trx->detailTransaksis as $detail) {
+            $gross = (int) ($detail->subtotal ?? ((int) $detail->qty * (int) $detail->harga_satuan));
+            if ($gross <= 0) {
+                continue;
+            }
+            if ($detail->item?->tipe_item === 'obat') {
+                $medicineGross += $gross;
+            } elseif ((string) $detail->id_item === 'JSA001') {
+                $consultationGross += $gross;
+            } else {
+                $account = $detail->kode_akun_pendapatan ?: $detail->item?->kode_akun_pendapatan ?: 'other';
+                $otherGross[$account] = ($otherGross[$account] ?? 0) + $gross;
+            }
+        }
+
+        $totalGross = $medicineGross + $consultationGross + array_sum($otherGross);
+        $medicine = $totalGross > 0 ? intdiv($discountTotal * $medicineGross, $totalGross) : 0;
+        $consultation = $totalGross > 0 ? intdiv($discountTotal * $consultationGross, $totalGross) : 0;
+        $other = $totalGross > 0 ? intdiv($discountTotal * array_sum($otherGross), $totalGross) : 0;
+        $remainder = $discountTotal - $medicine - $consultation - $other;
+        if ($remainder > 0) {
+            if ($otherGross !== []) {
+                $other += $remainder;
+            } elseif ($consultationGross > 0) {
+                $consultation += $remainder;
+            } else {
+                $medicine += $remainder;
+            }
+        }
+
+        return [
+            'percent' => (float) $totals['discount_percent'],
+            'medicine' => $medicine,
+            'consultation' => $consultation,
+            'other' => $other,
+        ];
+    }
+
+    protected function conciseDescription(JurnalEntry $entry): string
+    {
+        $description = trim((string) ($entry->keterangan ?: $entry->coa?->nama_akun ?: '-'));
+        $description = preg_replace('/\s+\(diskon global .*\)$/u', '', $description) ?: $description;
+
+        return str_starts_with($description, 'Potongan Penjualan')
+            ? 'Potongan Penjualan'
+            : $description;
     }
 
     protected function buildJurnalUmumPayload(array $filters, bool $paginate): array
@@ -635,6 +702,7 @@ class LaporanAkuntansiController extends Controller
                     $credit = $entry->posisi_dr_cr === 'K' ? (float) $entry->nominal : 0;
                     $entry->setAttribute('debit', $debit);
                     $entry->setAttribute('kredit', $credit);
+                    $entry->setAttribute('display_keterangan', $this->conciseDescription($entry));
 
                     return $entry;
                 })->values();

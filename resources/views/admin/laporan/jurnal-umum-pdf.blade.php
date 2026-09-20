@@ -235,6 +235,10 @@
                             @if (!empty($reference['invoice_no']) || !empty($reference['order_id']))
                                 &nbsp; <strong>Invoice / Order:</strong> {{ $reference['invoice_no'] ?? $reference['order_id'] }}
                             @endif
+                            @if (!empty($reference['discount']) && str_starts_with($groupKey, 'payment|'))
+                                <br><strong>Diskon Transaksi:</strong> {{ rtrim(rtrim(number_format($reference['discount']['percent'], 2, ',', '.'), '0'), ',') }}%
+                                &nbsp; <strong>Alokasi Diskon:</strong> Obat Rp {{ number_format($reference['discount']['medicine'], 0, ',', '.') }} · Konsultasi Rp {{ number_format($reference['discount']['consultation'], 0, ',', '.') }} · Layanan lain Rp {{ number_format($reference['discount']['other'], 0, ',', '.') }}
+                            @endif
                         @elseif (str_starts_with($groupKey, 'qris_payout|'))
                             &nbsp; <strong>Pasien:</strong> {{ $reference['patient_name'] ?? '-' }}
                             &nbsp; <strong>Dokter:</strong> {{ $reference['doctor_name'] ?? '-' }}
@@ -278,7 +282,7 @@
                                 {{ $cleanAkunLabel($get($entry, 'kode_akun', ''), $get($entry, 'nama_akun', '')) }}
                             </div>
                             <div class="keterangan-line">
-                                {{ $translateKeterangan($get($entry, 'keterangan', '')) }}
+                                {{ $translateKeterangan($get($entry, 'display_keterangan', $get($entry, 'keterangan', ''))) }}
                             </div>
                         </td>
                         <td class="col-ref">{{ $refCell }}</td>

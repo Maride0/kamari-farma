@@ -137,6 +137,12 @@
                                                 @if (!empty($reference['invoice_no']) || !empty($reference['order_id']))
                                                     <div><span class="text-slate-500">Invoice / Order:</span> {{ $reference['invoice_no'] ?? $reference['order_id'] }}</div>
                                                 @endif
+                                                @if ($group->ref_type === 'payment' && !empty($reference['discount']))
+                                                    <div class="sm:col-span-2 mt-2 border-t border-slate-100 pt-2">
+                                                        <div><span class="text-slate-500">Diskon Transaksi:</span> {{ rtrim(rtrim(number_format($reference['discount']['percent'], 2, ',', '.'), '0'), ',') }}%</div>
+                                                        <div class="mt-1"><span class="text-slate-500">Alokasi Diskon:</span> Obat Rp {{ number_format($reference['discount']['medicine'], 0, ',', '.') }} · Konsultasi Rp {{ number_format($reference['discount']['consultation'], 0, ',', '.') }} · Layanan lain Rp {{ number_format($reference['discount']['other'], 0, ',', '.') }}</div>
+                                                    </div>
+                                                @endif
                                                 @if ($group->ref_type === 'qris_payout')
                                                     <div><span class="text-slate-500">Dana Masuk Bank:</span> {{ \Carbon\Carbon::parse($group->last_date)->format('d-m-Y') }}</div>
                                                     <div><span class="text-slate-500">Sumber:</span> Dana QRIS dalam Settlement → Bank</div>
@@ -192,13 +198,13 @@
                                 @php
                                     $debitAmount = (float) ($entry->debit ?? 0);
                                     $creditAmount = (float) ($entry->kredit ?? 0);
-                                    $keterangan = $entry->keterangan ?? $entry->coa?->nama_akun ?? '-';
+                                    $keterangan = $entry->display_keterangan ?? $entry->keterangan ?? $entry->coa?->nama_akun ?? '-';
                                 @endphp
                                 <tr>
                                     <td class="px-4 py-3 text-slate-700">{{ optional($entry->tgl_jurnal)->format('d-m-Y') }}</td>
                                     <td class="px-4 py-3 text-slate-700">
                                         <div class="{{ ((float) ($entry->kredit ?? 0)) > 0 ? 'pl-4' : '' }}">
-                                            {{ $entry->keterangan ?? ($entry->coa?->nama_akun ?? '-') }}
+                                            {{ $entry->display_keterangan ?? ($entry->keterangan ?? ($entry->coa?->nama_akun ?? '-')) }}
                                         </div>
                                     </td>
                                     <td class="px-4 py-3 text-slate-700">
