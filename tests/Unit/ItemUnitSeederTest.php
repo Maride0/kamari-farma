@@ -120,6 +120,46 @@ class ItemUnitSeederTest extends TestCase
         }
     }
 
+    public function test_approved_bottled_oils_use_botol_as_base_and_selling_unit(): void
+    {
+        (new ItemSeeder())->run();
+        (new ItemUnitSeeder())->run();
+
+        $items = [
+            'OBT005' => ['name' => 'CAP TAWON MINYAK GOSOK CC 20 ML', 'price' => 30613],
+            'OBT007' => ['name' => 'CAP LANG MINYAK KAYU PUTIH 60 ML', 'price' => 27212],
+            'OBT012' => ['name' => 'CAP TAWON MINYAK GOSOK FF 90 ML', 'price' => 96373],
+            'OBT014' => ['name' => 'CAP LANG MINYAK KAYU PUTIH 210 ML', 'price' => 87302],
+            'OBT016' => ['name' => 'CAP TAWON MINYAK GOSOK EE 60 ML', 'price' => 63493],
+            'OBT031' => ['name' => 'DRAGON MINYAK SEREH 60 ML', 'price' => 19842],
+        ];
+
+        foreach ($items as $id => $expected) {
+            $item = Item::findOrFail($id);
+            $this->assertSame($expected['name'], $item->nama_item);
+            $this->assertSame('botol', $item->satuan);
+            $this->assertSame($expected['price'], (int) $item->harga_default);
+            $this->assertSame(50, (int) $item->stok);
+
+            $base = $item->itemUnits()->where('factor_to_base', 1)->whereHas('satuan', fn ($q) => $q->where('kode', 'botol'))->first();
+            $default = $item->itemUnits()->where('is_default', true)->firstOrFail();
+            $this->assertNotNull($base);
+            $this->assertSame(1, (int) $base->factor_to_base);
+            $this->assertSame('botol', $default->satuan->kode);
+            $this->assertSame(1, (int) $default->factor_to_base);
+        }
+
+        $this->assertDatabaseHas('satuans', ['kode' => 'ml']);
+        $syrup = Item::findOrFail('OBT033');
+        $this->assertSame('botol', $syrup->satuan);
+        $this->assertSame('botol', $syrup->itemUnits()->where('is_default', true)->firstOrFail()->satuan->kode);
+
+        foreach (['OBT003', 'OBT006', 'OBT021', 'OBT024', 'OBT026', 'OBT028', 'OBT029'] as $id) {
+            $item = Item::findOrFail($id);
+            $this->assertNotSame('botol', $item->satuan, $id);
+        }
+    }
+
     public function test_package_default_items_keep_clinical_unit_for_prescriptions_and_price_is_converted(): void
     {
         (new ItemSeeder())->run();

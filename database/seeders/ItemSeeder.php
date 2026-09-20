@@ -78,6 +78,8 @@ class ItemSeeder extends Seeder
         // These package-labelled medicines have an approved package-level
         // selling unit. Prices and stock quantities remain unchanged.
         $approvedDefaultUnits = [
+            'OBT005' => 'botol',
+            'OBT007' => 'botol',
             'OBT004' => 'strip',
             'OBT009' => 'strip',
             'OBT010' => 'blister',
@@ -91,6 +93,10 @@ class ItemSeeder extends Seeder
             'OBT027' => 'strip',
             'OBT032' => 'strip',
             'OBT037' => 'strip',
+            'OBT012' => 'botol',
+            'OBT014' => 'botol',
+            'OBT016' => 'botol',
+            'OBT031' => 'botol',
         ];
 
         foreach ($seedItems as $item) {
