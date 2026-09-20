@@ -19,6 +19,7 @@ use App\Services\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -588,29 +589,13 @@ class KasirPosController extends Controller
 
     public function resetPayment(string $id_transaksi): JsonResponse
     {
-        $trx = TransaksiPenjualan::whereKey($id_transaksi)->first();
-        if (! $trx) {
+        try {
+            app(PaymentService::class)->resetPayment($id_transaksi);
+        } catch (ModelNotFoundException $exception) {
             return response()->json(['message' => 'Transaksi tidak ditemukan.'], 404);
+        } catch (RuntimeException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 409);
         }
-
-        $settledStatuses = ['settlement', 'paid', 'capture', 'paid_by_customer', 'settled_to_bank', 'settled'];
-
-        $latestQris = Pembayaran::where('id_transaksi', $trx->id_transaksi)
-            ->where('metode_pembayaran', 'qris')
-            ->latest('created_at')
-            ->first();
-
-        if (! $latestQris) {
-            return response()->json(['message' => 'Pembayaran QRIS tidak ditemukan.'], 404);
-        }
-
-        if (in_array($latestQris->status_pembayaran, $settledStatuses, true) || $trx->status_pembayaran !== 'unpaid') {
-            return response()->json(['message' => 'Pembayaran sudah selesai.'], 409);
-        }
-
-        $latestQris->status_pembayaran = 'cancel';
-        $latestQris->snap_token = null;
-        $latestQris->save();
 
         return response()->json(['success' => true]);
     }

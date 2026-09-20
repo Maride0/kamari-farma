@@ -151,6 +151,46 @@ class PaymentService
         });
     }
 
+    /**
+     * Retire the current unpaid QRIS attempt so a new gateway order can be created.
+     */
+    public function resetPayment(string $id_transaksi): Pembayaran
+    {
+        return DB::transaction(function () use ($id_transaksi) {
+            $trx = TransaksiPenjualan::whereKey($id_transaksi)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
+                ->where('metode_pembayaran', 'qris')
+                ->latest('created_at')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $pembayaran) {
+                throw new RuntimeException('Pembayaran QRIS tidak ditemukan.');
+            }
+
+            if (in_array($pembayaran->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true)
+                || $trx->status_pembayaran !== 'unpaid') {
+                throw new RuntimeException('Pembayaran sudah selesai.');
+            }
+
+            if (! in_array($pembayaran->status_pembayaran, ['unpaid', 'pending', 'failed', 'expired'], true)) {
+                throw new RuntimeException('Pembayaran QRIS tidak dapat di-reset.');
+            }
+
+            // Keep the attempt for history, but make it ineligible for reuse.
+            // The order id remains historical; payQris only reuses unpaid rows
+            // and creates a fresh order/payment row after this transition.
+            $pembayaran->status_pembayaran = 'expired';
+            $pembayaran->snap_token = null;
+            $pembayaran->save();
+
+            return $pembayaran->refresh();
+        });
+    }
+
     public function handleMidtransSettlement(Pembayaran $pembayaran, array $payload): Pembayaran
     {
         $gross = $this->parseAmount($payload['gross_amount'] ?? $pembayaran->gross_amount);

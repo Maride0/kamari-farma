@@ -397,8 +397,6 @@ class SalesTransactionPostingLockTest extends TestCase
 
     public function test_resetting_qris_attempt_does_not_reopen_posted_cart(): void
     {
-        $this->markTestSkipped('SQLite schema rejects the existing cancel status; payment-status vocabulary changes are prohibited in this phase.');
-
         $fixture = $this->fixture();
         $this->journal('revenue', $fixture['trx']->id_transaksi);
         $payment = $this->payment($fixture['trx'], 'unpaid');
@@ -407,8 +405,92 @@ class SalesTransactionPostingLockTest extends TestCase
             ->post(route('kasir.pos.transaksi.reset-payment', $fixture['trx']->id_transaksi))
             ->assertOk();
 
-        $this->assertSame('cancel', $payment->refresh()->status_pembayaran);
+        $this->assertSame('expired', $payment->refresh()->status_pembayaran);
         $this->assertTrue(app(PosCartService::class)->isLocked($fixture['trx']->refresh()));
+    }
+
+    public function test_pending_qris_reset_retires_attempt_and_new_qris_uses_new_payment_order(): void
+    {
+        $fixture = $this->fixture();
+        $old = $this->qrisPayment($fixture['trx'], 2000);
+        $old->snap_token = 'old-snap-token';
+        $old->save();
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.pos.transaksi.reset-payment', $fixture['trx']->id_transaksi))
+            ->assertOk();
+
+        $this->assertSame('expired', $old->refresh()->status_pembayaran);
+        $this->assertNull($old->snap_token);
+        $this->assertDatabaseCount('jurnal_entries', 0);
+        $this->assertSame(0, Pembayaran::where('id_transaksi', $fixture['trx']->id_transaksi)
+            ->where('status_pembayaran', 'unpaid')
+            ->count());
+
+        $fake = Mockery::mock(MidtransHttpClient::class);
+        $fake->shouldReceive('createSnapTransaction')->once()->andReturn([
+            'snap_token' => 'new-snap-token',
+            'raw' => ['transaction_id' => 'new-midtrans-id'],
+        ]);
+        $this->app->instance(MidtransHttpClient::class, $fake);
+
+        $new = app(PaymentService::class)->payQris($fixture['trx']->id_transaksi);
+
+        $this->assertNotSame($old->id_pembayaran, $new->id_pembayaran);
+        $this->assertNotSame($old->order_id, $new->order_id);
+        $this->assertSame('new-snap-token', $new->snap_token);
+        $this->assertSame(2, Pembayaran::where('id_transaksi', $fixture['trx']->id_transaksi)->count());
+    }
+
+    public function test_successful_qris_cannot_be_reset(): void
+    {
+        $fixture = $this->fixture();
+        $payment = $this->qrisPayment($fixture['trx'], 2000);
+        $payment->status_pembayaran = 'paid_by_customer';
+        $payment->save();
+        $fixture['trx']->status_pembayaran = 'paid';
+        $fixture['trx']->save();
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.pos.transaksi.reset-payment', $fixture['trx']->id_transaksi))
+            ->assertStatus(409);
+
+        $this->assertSame('paid_by_customer', $payment->refresh()->status_pembayaran);
+        $this->assertDatabaseMissing('pembayarans', ['status_pembayaran' => 'expired']);
+    }
+
+    public function test_settled_qris_cannot_be_reset(): void
+    {
+        $fixture = $this->fixture();
+        $payment = $this->qrisPayment($fixture['trx'], 2000);
+        $payment->status_pembayaran = 'settled_to_bank';
+        $payment->save();
+        $fixture['trx']->status_pembayaran = 'paid';
+        $fixture['trx']->save();
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.pos.transaksi.reset-payment', $fixture['trx']->id_transaksi))
+            ->assertStatus(409);
+
+        $this->assertSame('settled_to_bank', $payment->refresh()->status_pembayaran);
+    }
+
+    public function test_cash_payment_cannot_use_qris_reset_flow(): void
+    {
+        $fixture = $this->fixture();
+        $payment = Pembayaran::create([
+            'id_pembayaran' => 'CASH-'.$this->nextId(),
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'metode_pembayaran' => 'cash',
+            'status_pembayaran' => 'unpaid',
+            'gross_amount' => 2000,
+        ]);
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.pos.transaksi.reset-payment', $fixture['trx']->id_transaksi))
+            ->assertStatus(409);
+
+        $this->assertSame('unpaid', $payment->refresh()->status_pembayaran);
     }
 
     public function test_cash_payment_auto_finalizes_without_inheriting_a_finalization_journal(): void
