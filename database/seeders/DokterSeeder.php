@@ -11,43 +11,46 @@ class DokterSeeder extends Seeder
 {
     public function run(): void
     {
-        $user = User::where('email', 'dokter@kamari.test')->first();
-        if (! $user) {
-            return;
-        }
-
-        $payload = [
-            'user_id' => $user->id,
+        $doctors = [
+            [
+                'id_dokter' => 'DKT001',
+                'email' => 'dokter@gmail.com',
+                'nomor_str' => '3211101123456789',
+                'nomor_izin_praktik' => '5032411123456789',
+            ],
+            [
+                'id_dokter' => 'DKT002',
+                'email' => 'raka@gmail.com',
+                'nomor_str' => '3211101987654321',
+                'nomor_izin_praktik' => '5032411987654321',
+            ],
         ];
 
-        if (Schema::hasColumn('dokters', 'nomor_str')) {
-            $payload['nomor_str'] = null;
-        }
-        if (Schema::hasColumn('dokters', 'nomor_izin_praktik')) {
-            $payload['nomor_izin_praktik'] = null;
-        }
-        if (Schema::hasColumn('dokters', 'spesialisasi')) {
-            $payload['spesialisasi'] = 'umum';
-        }
-        if (Schema::hasColumn('dokters', 'jadwal_praktek')) {
-            $payload['jadwal_praktek'] = null;
-        }
-        if (Schema::hasColumn('dokters', 'persentase_fee')) {
-            $payload['persentase_fee'] = null;
-        }
+        foreach ($doctors as $doctor) {
+            $user = User::where('email', $doctor['email'])->first();
+            if (! $user) {
+                continue;
+            }
 
-        $dokter = Dokter::where('user_id', $user->id)->first();
-        if ($dokter) {
-            $dokter->fill($payload);
-            $dokter->save();
-            return;
-        }
+            $payload = ['user_id' => $user->id];
+            if (Schema::hasColumn('dokters', 'nomor_str')) {
+                $payload['nomor_str'] = $doctor['nomor_str'];
+            }
+            if (Schema::hasColumn('dokters', 'nomor_izin_praktik')) {
+                $payload['nomor_izin_praktik'] = $doctor['nomor_izin_praktik'];
+            }
+            if (Schema::hasColumn('dokters', 'spesialisasi')) {
+                $payload['spesialisasi'] = 'umum';
+            }
+            if (Schema::hasColumn('dokters', 'jadwal_praktek')) {
+                $payload['jadwal_praktek'] = null;
+            }
+            if (Schema::hasColumn('dokters', 'persentase_fee')) {
+                $payload['persentase_fee'] = null;
+            }
 
-        if (Schema::hasColumn('dokters', 'id_dokter')) {
-            $payload['id_dokter'] = $this->generateDokterId();
+            Dokter::updateOrCreate(['id_dokter' => $doctor['id_dokter']], $payload);
         }
-
-        Dokter::create($payload);
     }
 
     private function generateDokterId(): string

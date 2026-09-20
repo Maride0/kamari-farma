@@ -11,9 +11,10 @@ class UserSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->seedUser('admin@kamari.test', 'Admin', 'admin');
-        $this->seedUser('kasir@kamari.test', 'Kasir', 'kasir');
-        $this->seedUser('dokter@kamari.test', 'Dokter', 'dokter');
+        $this->seedUser('admin@gmail.com', 'Salma', 'admin');
+        $this->seedUser('kasir@gmail.com', 'Kasir', 'kasir');
+        $this->seedUser('dokter@gmail.com', 'dr. M. Ario Bagus Baskoro', 'dokter');
+        $this->seedUser('raka@gmail.com', 'dr. Raka Pratama', 'dokter');
     }
 
     private function seedUser(string $email, string $name, string $role): void

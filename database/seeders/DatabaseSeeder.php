@@ -14,6 +14,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             UserSeeder::class,
             DokterSeeder::class,
+            DoctorPracticeScheduleSeeder::class,
             CoaHeaderSeeder::class,
             CoaSeeder::class,
             ItemSeeder::class,
