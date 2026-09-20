@@ -1319,8 +1319,29 @@ class SalesTransactionPostingLockTest extends TestCase
         $response = $this->actingAs($this->user('admin'))->get(route('admin.laporan.jurnal-umum'));
         $html = $response->assertOk()->getContent();
         $this->assertSame(2, substr_count($html, 'value="doctor_fee_settlement"'));
+        $this->assertSame(2, substr_count($html, 'value="qris_payout"'));
+        $this->assertStringContainsString('Pencairan QRIS ke Bank', $html);
         $this->assertStringNotContainsString('<option value="payment"', $html);
         $this->assertStringContainsString('Pembayaran Honor Dokter', $html);
+    }
+
+    public function test_general_journal_qris_payout_filter_returns_only_payout_groups(): void
+    {
+        $fixture = $this->fixture();
+        JurnalEntry::insert([
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'qris_payout', 'ref_id' => 'PAY-QRIS-FILTER', 'kode_akun' => '112', 'posisi_dr_cr' => 'D', 'nominal' => 900, 'created_at' => now(), 'updated_at' => now()],
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'qris_payout', 'ref_id' => 'PAY-QRIS-FILTER', 'kode_akun' => '113', 'posisi_dr_cr' => 'K', 'nominal' => 900, 'created_at' => now(), 'updated_at' => now()],
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'doctor_fee_settlement', 'ref_id' => 'PAYFEE-FILTER', 'kode_akun' => '212', 'posisi_dr_cr' => 'D', 'nominal' => 500, 'created_at' => now(), 'updated_at' => now()],
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'doctor_fee_settlement', 'ref_id' => 'PAYFEE-FILTER', 'kode_akun' => '111', 'posisi_dr_cr' => 'K', 'nominal' => 500, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $html = $this->actingAs($this->user('admin'))
+            ->get(route('admin.laporan.jurnal-umum', ['ref_type' => 'qris_payout']))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('PAY-QRIS-FILTER', $html);
+        $this->assertStringNotContainsString('PAYFEE-FILTER', $html);
     }
 
     public function test_general_journal_payment_detail_is_business_traceable(): void
@@ -1354,6 +1375,11 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertStringContainsString('>Detail</summary>', $html);
         $this->assertStringNotContainsString('<details open', $html);
         $this->assertStringContainsString('Tanggal Transaksi', $html);
+        $detailStart = strpos($html, '<details');
+        $this->assertNotFalse($detailStart);
+        $this->assertGreaterThan($detailStart, strpos($html, 'Pasien:'));
+        $this->assertGreaterThan($detailStart, strpos($html, 'Dokter:'));
+        $this->assertGreaterThan($detailStart, strpos($html, 'Tanggal Pembayaran:'));
         $this->assertStringNotContainsString('Detail Sistem', $html);
         $this->assertStringNotContainsString('ID Pembayaran', $html);
         $this->assertStringNotContainsString('Gateway ID', $html);

@@ -281,7 +281,7 @@ class LaporanAkuntansiController extends Controller
         $to = $this->parseDate($request->query('to'));
 
         $refType = $request->query('ref_type');
-        if (! in_array($refType, ['sales', 'revenue', 'payment', 'doctor_fee_settlement', 'doctor_fee'], true)) {
+        if (! in_array($refType, ['sales', 'qris_payout', 'revenue', 'payment', 'doctor_fee_settlement', 'doctor_fee'], true)) {
             $refType = null;
         }
 
@@ -480,6 +480,8 @@ class LaporanAkuntansiController extends Controller
         }
         if ($filters['ref_type'] === 'sales') {
             $baseQuery->whereIn('ref_type', ['payment', 'revenue']);
+        } elseif ($filters['ref_type'] === 'qris_payout') {
+            $baseQuery->where('ref_type', 'qris_payout');
         } elseif ($filters['ref_type']) {
             $baseQuery->where('ref_type', $filters['ref_type']);
         }
