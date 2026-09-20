@@ -312,8 +312,10 @@ class PaymentJournalService
 
         if ($consultationGross > 0) {
             $consultationNet = max($consultationGross - $discountConsultation, 0);
-            $facility = (int) round($consultationNet * 0.4);
-            $doctor = $consultationNet - $facility;
+            $doctorPercent = (float) \App\Models\Setting::get('doctor_fee_percent', 60);
+            $doctorPercent = max(0, min(100, $doctorPercent));
+            $doctor = (int) round($consultationNet * $doctorPercent / 100);
+            $facility = $consultationNet - $doctor;
             $facilityCode = app(AccountingAccountResolver::class)->consultationRevenue();
             $doctorCode = $this->resolveCoaByName(self::COA_DOCTOR_LIABILITY_NAME);
             $credits[$facilityCode] = ($credits[$facilityCode] ?? 0) + $facility;

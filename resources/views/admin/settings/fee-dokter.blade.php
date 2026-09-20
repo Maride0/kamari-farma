@@ -2,7 +2,7 @@
     <x-slot name="header">
         <div>
             <h2 class="text-xl font-semibold text-slate-800">Settings / Fee Dokter</h2>
-            <p class="text-xs text-slate-500">Aturan tetap untuk pembagian jasa konsultasi saat pembayaran berhasil.</p>
+            <p class="text-xs text-slate-500">Pengaturan global untuk pembayaran konsultasi berikutnya.</p>
         </div>
     </x-slot>
 
@@ -16,14 +16,16 @@
             </div>
 
             <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <div class="space-y-3">
+                <form method="POST" action="{{ route('admin.settings.update') }}" class="space-y-6">
+                    @csrf
+                    <input type="hidden" name="section" value="fee-dokter" />
                     <div>
                         <label class="text-sm font-semibold text-slate-700">Persentase Honor Dokter (%)</label>
-                        <div class="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">{{ $doctorFeePercent }}%</div>
-                        <p class="mt-1 text-xs text-slate-500">Persentase jasa konsultasi yang menjadi hak dokter.</p>
+                        <input type="number" name="doctor_fee_percent" min="0" max="100" step="1" value="{{ old('doctor_fee_percent', $doctorFeePercent) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
+                        <p class="mt-1 text-xs text-slate-500">Persentase jasa konsultasi yang menjadi hak dokter pada pembayaran yang berhasil.</p>
                     </div>
-                    <p class="text-xs text-slate-500">Nilai ini merupakan aturan tetap dan tidak dapat diubah dari pengaturan aktif.</p>
-                </div>
+                    <button type="submit" class="inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Simpan Pengaturan</button>
+                </form>
             </div>
         </div>
     </div>

@@ -570,6 +570,51 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame(0, $entries->where('kode_akun', '511')->count());
     }
 
+    public function test_cash_consultation_payment_uses_configured_global_honor_percent(): void
+    {
+        Setting::set('doctor_fee_percent', '55');
+        $fixture = $this->fixture();
+        $service = $this->serviceItem('JSA001', 100000);
+        $fixture['detail']->update([
+            'id_item' => $service->id_item,
+            'nama_item_snapshot' => $service->nama_item,
+            'qty' => 1,
+            'harga_satuan' => 100000,
+            'subtotal' => 100000,
+            'kode_akun_pendapatan' => '412',
+        ]);
+        $fixture['trx']->update(['subtotal' => 100000, 'total' => 100000]);
+
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(55000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(45000, (int) $entries->where('kode_akun', '412')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame((int) $entries->where('posisi_dr_cr', 'D')->sum('nominal'), (int) $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
+    }
+
+    public function test_setting_change_does_not_rewrite_existing_honor_journal(): void
+    {
+        Setting::set('doctor_fee_percent', '60');
+        $first = $this->fixture();
+        $service = $this->serviceItem('JSA001', 100000);
+        $first['detail']->update(['id_item' => $service->id_item, 'nama_item_snapshot' => $service->nama_item, 'qty' => 1, 'harga_satuan' => 100000, 'subtotal' => 100000, 'kode_akun_pendapatan' => '412']);
+        $first['trx']->update(['subtotal' => 100000, 'total' => 100000]);
+        app(TransaksiPostingService::class)->finalize($first['trx']);
+        $firstPayment = app(PaymentService::class)->payCash($first['trx']->id_transaksi);
+
+        Setting::set('doctor_fee_percent', '55');
+        $second = $this->fixture();
+        $second['detail']->update(['id_item' => 'JSA001', 'nama_item_snapshot' => 'KONSULTASI DOKTER', 'qty' => 1, 'harga_satuan' => 100000, 'subtotal' => 100000, 'kode_akun_pendapatan' => '412']);
+        $second['trx']->update(['subtotal' => 100000, 'total' => 100000]);
+        app(TransaksiPostingService::class)->finalize($second['trx']);
+        $secondPayment = app(PaymentService::class)->payCash($second['trx']->id_transaksi);
+
+        $this->assertSame(60000, (int) JurnalEntry::where('ref_type', 'payment')->where('ref_id', $firstPayment->id_pembayaran)->where('kode_akun', '212')->sum('nominal'));
+        $this->assertSame(55000, (int) JurnalEntry::where('ref_type', 'payment')->where('ref_id', $secondPayment->id_pembayaran)->where('kode_akun', '212')->sum('nominal'));
+    }
+
     public function test_cash_unrelated_service_item_is_not_split_as_doctor_honor(): void
     {
         $fixture = $this->fixture();
@@ -766,8 +811,9 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame('paid_by_customer', $payment->refresh()->status_pembayaran);
     }
 
-    public function test_qris_consultation_settlement_uses_the_same_40_60_split_as_cash(): void
+    public function test_qris_consultation_settlement_uses_the_configured_global_honor_percent(): void
     {
+        Setting::set('doctor_fee_percent', '55');
         $fixture = $this->fixture();
         $service = $this->serviceItem('JSA001', 100000);
         $fixture['detail']->update([
@@ -785,8 +831,8 @@ class SalesTransactionPostingLockTest extends TestCase
         app(PaymentService::class)->handleMidtransSettlement($payment, ['gross_amount' => '100000']);
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
 
-        $this->assertSame(40000, (int) $entries->where('kode_akun', '412')->where('posisi_dr_cr', 'K')->sum('nominal'));
-        $this->assertSame(60000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(45000, (int) $entries->where('kode_akun', '412')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(55000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertSame('Pendapatan Jasa Konsultasi', $entries->firstWhere('kode_akun', '412')->keterangan);
         $this->assertSame('Utang Jasa Dokter', $entries->firstWhere('kode_akun', '212')->keterangan);
         $this->assertSame(0, $entries->where('kode_akun', '511')->count());

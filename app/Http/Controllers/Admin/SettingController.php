@@ -41,7 +41,7 @@ class SettingController extends Controller
     public function feeDokter(): View
     {
         return view('admin.settings.fee-dokter', [
-            'doctorFeePercent' => 60,
+            'doctorFeePercent' => (float) Setting::get('doctor_fee_percent', 60),
         ]);
     }
 
@@ -124,6 +124,18 @@ class SettingController extends Controller
             return redirect()
                 ->route('admin.settings.qris')
                 ->with('success', 'Pengaturan MDR QRIS berhasil diperbarui.');
+        }
+
+        if ($section === 'fee-dokter') {
+            $validated = $request->validate([
+                'doctor_fee_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            ]);
+
+            Setting::set('doctor_fee_percent', (string) $validated['doctor_fee_percent']);
+
+            return redirect()
+                ->route('admin.settings.fee-dokter')
+                ->with('success', 'Pengaturan honor dokter berhasil diperbarui.');
         }
 
         return redirect()

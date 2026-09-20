@@ -70,7 +70,7 @@ class SettingsTest extends TestCase
             ->assertDontSee('coa_ppn_keluaran_code');
     }
 
-    public function test_fee_dokter_is_read_only_fixed_honor_information(): void
+    public function test_fee_dokter_is_editable_global_honor_setting(): void
     {
         $admin = User::factory()->create([
             'role' => 'admin',
@@ -82,10 +82,30 @@ class SettingsTest extends TestCase
             ->get(route('admin.settings.fee-dokter'))
             ->assertOk()
             ->assertSee('Persentase Honor Dokter (%)')
-            ->assertSee('Persentase jasa konsultasi yang menjadi hak dokter.')
-            ->assertSee('60%')
-            ->assertDontSee('name="doctor_fee_percent"')
+            ->assertSee('Persentase jasa konsultasi yang menjadi hak dokter pada pembayaran yang berhasil.')
+            ->assertSee('value="60"', false)
+            ->assertSee('name="doctor_fee_percent"', false)
             ->assertDontSee('Persentase Beban Komisi Dokter');
+
+        $this->actingAs($admin)
+            ->post(route('admin.settings.update'), [
+                'section' => 'fee-dokter',
+                'doctor_fee_percent' => '55',
+            ])
+            ->assertRedirect(route('admin.settings.fee-dokter'));
+
+        $this->assertSame('55', (string) Setting::get('doctor_fee_percent'));
+    }
+
+    public function test_fee_dokter_rejects_out_of_range_values(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'active', 'email_verified_at' => now()]);
+        foreach ([-1, 101] as $value) {
+            $this->actingAs($admin)
+                ->from(route('admin.settings.fee-dokter'))
+                ->post(route('admin.settings.update'), ['section' => 'fee-dokter', 'doctor_fee_percent' => $value])
+                ->assertSessionHasErrors('doctor_fee_percent');
+        }
     }
 
     public function test_qris_mdr_is_displayed_as_percentage_and_can_be_saved_as_ratio(): void
