@@ -629,7 +629,9 @@ class KasirPosController extends Controller
                     ->first();
 
                 $nextQty = $detail ? $detail->qty + 1 : 1;
-                $unitInfo = $cartService->resolveUnitInfo($item, $detail?->satuan_snapshot);
+                $unitInfo = $detail?->source === 'eresep'
+                    ? $cartService->prescriptionUnitInfo($item, $detail->satuan_snapshot)
+                    : $cartService->defaultUnitInfo($item);
                 if (! $cartService->isServiceItem($item)) {
                     $available = (int) ($item->stok ?? 0);
                     $baseQty = $cartService->toBaseQty($nextQty, $unitInfo['factor_to_base']);
@@ -696,8 +698,9 @@ class KasirPosController extends Controller
                 if ($detail) {
                     $item = Item::whereKey($detail->id_item)->first();
                     if ($item) {
-                        $unit = $detail->satuan_snapshot ?? $item->satuan;
-                        $unitInfo = $cartService->resolveUnitInfo($item, $unit);
+                        $unitInfo = $detail->source === 'eresep'
+                            ? $cartService->prescriptionUnitInfo($item, $detail->satuan_snapshot)
+                            : $cartService->defaultUnitInfo($item);
                         $qty = (int) $payload['qty'];
 
                         if (! $cartService->isServiceItem($item)) {
@@ -754,7 +757,11 @@ class KasirPosController extends Controller
                 if ($detail) {
                     $item = Item::whereKey($detail->id_item)->first();
                     if ($item) {
-                        $unitInfo = $cartService->resolveUnitInfo($item, $payload['satuan']);
+                        if (! $cartService->isDefaultUnit($item, $payload['satuan'])) {
+                            throw new RuntimeException('Satuan penjualan item ditetapkan pada satuan default.');
+                        }
+
+                        $unitInfo = $cartService->defaultUnitInfo($item);
                         $qty = (int) $detail->qty;
 
                         if (! $cartService->isServiceItem($item)) {
@@ -907,7 +914,7 @@ class KasirPosController extends Controller
                     'id_item' => $item->id_item,
                     'nama_item' => $item->nama_item_snapshot ?: $master?->nama_item,
                     'qty' => (int) $item->qty,
-                    'satuan' => $master?->satuan,
+                    'satuan' => $item->satuan_snapshot ?? $master?->satuan,
                 ];
             })
             ->values();
@@ -1210,7 +1217,7 @@ class KasirPosController extends Controller
                 }
 
                 $qty = max((int) ($eItem->qty ?? 1), 1);
-                $unitInfo = $cartService->resolveUnitInfo($item, null);
+                $unitInfo = $cartService->prescriptionUnitInfo($item, $eItem->satuan_snapshot);
                 if (! $cartService->isServiceItem($item)) {
                     $available = (int) ($item->stok ?? 0);
                     $currentDetails = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)

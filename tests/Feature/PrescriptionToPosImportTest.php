@@ -55,6 +55,25 @@ class PrescriptionToPosImportTest extends TestCase
         $this->assertDatabaseCount('e_resep_items', 2);
     }
 
+    public function test_manual_pos_uses_the_item_default_unit_and_price(): void
+    {
+        $fixture = $this->fixtureWithPrescription([1]);
+        $this->addSalesUnits($fixture['item']);
+        $transaction = $this->transaction($fixture);
+
+        $this->actingAs($fixture['cashier']->user)
+            ->post(route('kasir.pos.items.add', $transaction->id_transaksi), [
+                'id_item' => $fixture['item']->id_item,
+            ])
+            ->assertRedirect();
+
+        $detail = DetailTransaksi::where('id_transaksi', $transaction->id_transaksi)->sole();
+        $this->assertSame('tablet', $detail->satuan_snapshot);
+        $this->assertSame((int) $fixture['item']->harga_default, $detail->harga_satuan);
+        $this->assertSame(1, $detail->qty);
+        $this->assertSame((int) $fixture['item']->harga_default, $detail->subtotal);
+    }
+
     public function test_reselection_preserves_reduced_quantity_price_snapshots_and_original_prescription(): void
     {
         $fixture = $this->fixtureWithPrescription([5]);
@@ -87,7 +106,7 @@ class PrescriptionToPosImportTest extends TestCase
         $this->assertPrescriptionUnchanged($fixture['prescriptionItems']->sole(), $originalPrescription);
     }
 
-    public function test_reselection_preserves_cashier_selected_unit_without_mutating_prescription(): void
+    public function test_cashier_cannot_change_the_single_selling_unit_without_mutating_prescription(): void
     {
         $fixture = $this->fixtureWithPrescription([2]);
         $this->addSalesUnits($fixture['item']);
@@ -97,7 +116,8 @@ class PrescriptionToPosImportTest extends TestCase
 
         $this->actingAs($fixture['cashier']->user)
             ->post(route('kasir.pos.items.unit', [$transaction->id_transaksi, $detail->id_detail]), ['satuan' => 'strip'])
-            ->assertRedirect();
+            ->assertRedirect()
+            ->assertSessionHasErrors('items');
 
         $chosenUnit = $detail->refresh()->satuan_snapshot;
         $chosenPrice = $detail->harga_satuan;
@@ -107,9 +127,10 @@ class PrescriptionToPosImportTest extends TestCase
             ->assertRedirect();
 
         $detail->refresh();
-        $this->assertSame('strip', $chosenUnit);
+        $this->assertSame('tablet', $chosenUnit);
         $this->assertSame($chosenUnit, $detail->satuan_snapshot);
-        $this->assertSame($chosenPrice, $detail->harga_satuan);
+        $this->assertSame((int) $fixture['item']->harga_default, $chosenPrice);
+        $this->assertSame((int) $fixture['item']->harga_default, $detail->harga_satuan);
         $this->assertPrescriptionUnchanged($fixture['prescriptionItems']->sole(), $originalPrescription);
     }
 
@@ -135,6 +156,22 @@ class PrescriptionToPosImportTest extends TestCase
         );
 
         $this->assertSame('tablet', $line->refresh()->satuan_snapshot);
+    }
+
+    public function test_import_uses_prescription_unit_snapshot_without_converting_quantity_or_price(): void
+    {
+        $fixture = $this->fixtureWithPrescription([10]);
+        $this->addSalesUnits($fixture['item']);
+        $line = $fixture['prescriptionItems']->sole();
+        $line->update(['satuan_snapshot' => 'strip']);
+
+        $transaction = $this->selectRme($fixture);
+        $detail = $this->prescriptionDetails($transaction)->sole();
+
+        $this->assertSame(10, $detail->qty);
+        $this->assertSame('strip', $detail->satuan_snapshot);
+        $this->assertSame((int) $fixture['item']->harga_default, $detail->harga_satuan);
+        $this->assertSame('strip', $line->refresh()->satuan_snapshot);
     }
 
     public function test_legacy_prescription_without_unit_snapshot_uses_safe_item_fallback(): void
@@ -679,6 +716,7 @@ class PrescriptionToPosImportTest extends TestCase
             'id_eresep',
             'id_item',
             'nama_item_snapshot',
+            'satuan_snapshot',
             'qty',
             'dosis',
             'aturan_pakai',

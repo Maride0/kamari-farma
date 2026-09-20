@@ -204,22 +204,15 @@
                                                     @php
                                                         $isServiceItem = ($detail->item?->tipe_item ?? '') === 'jasa'
                                                             || str_starts_with((string) $detail->id_item, 'JSA');
-                                                        $itemUnits = collect($detail->item?->itemUnits ?? []);
-                                                        $defaultUnit = $itemUnits->firstWhere('is_default', true) ?? $itemUnits->first();
+                                                        $defaultUnit = collect($detail->item?->itemUnits ?? [])
+                                                            ->firstWhere('is_default', true)
+                                                            ?? collect($detail->item?->itemUnits ?? [])->first();
                                                         $unitSelected = strtolower(
                                                             $detail->satuan_snapshot
                                                             ?? $defaultUnit?->satuan?->kode
                                                             ?? $detail->item?->satuan
                                                             ?? 'unit'
                                                         );
-                                                        $unitOptions = $itemUnits
-                                                            ->map(fn ($unit) => strtolower($unit->satuan?->kode ?? ''))
-                                                            ->filter()
-                                                            ->unique()
-                                                            ->values();
-                                                        if ($unitOptions->isEmpty()) {
-                                                            $unitOptions = collect([$unitSelected]);
-                                                        }
                                                     @endphp
                                                     <form
                                                         method="POST"
@@ -241,33 +234,12 @@
                                                     </form>
                                                 </td>
                                                 <td class="px-4 py-2 text-sm text-slate-700">
-                                                    @if (! $isServiceItem && $unitOptions->count() > 1)
-                                                        <form
-                                                            method="POST"
-                                                            action="{{ route('kasir.pos.items.unit', [$selected->id_transaksi, $detail->id_detail]) }}"
-                                                            class="flex items-center justify-center"
-                                                        >
-                                                            @csrf
-                                                            <select
-                                                                name="satuan"
-                                                                class="w-[110px] rounded-lg border border-slate-200 bg-white px-2 py-1 pr-8 text-xs text-slate-700 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
-                                                                onchange="this.form.requestSubmit()"
-                                                                data-cart-control="unit"
-                                                                @if ($cartEditingDisabled) disabled @endif
-                                                            >
-                                                                @foreach ($unitOptions as $unitOption)
-                                                                    <option value="{{ $unitOption }}" @selected($unitOption === $unitSelected)>
-                                                                        {{ strtoupper($unitOption) }}
-                                                                    </option>
-                                                                @endforeach
-                                                            </select>
-                                                        </form>
+                                                    @if ($isServiceItem)
+                                                        <span class="text-slate-400">-</span>
                                                     @else
-                                                        @if ($isServiceItem)
-                                                            <span class="text-slate-400">-</span>
-                                                        @else
+                                                        <span class="text-slate-700" data-cart-control="unit">
                                                             {{ strtoupper($unitSelected) }}
-                                                        @endif
+                                                        </span>
                                                     @endif
                                                 </td>
                                                 <td class="px-4 py-2 text-right text-sm font-semibold text-slate-800 tabular-nums whitespace-nowrap">
@@ -374,7 +346,7 @@
                                         return [
                                             'nama' => $item->nama_item_snapshot ?? $item->item?->nama_item ?? '-',
                                             'qty' => (int) ($item->qty ?? 1),
-                                            'satuan' => $item->item?->satuan ?? '-',
+                                            'satuan' => $item->satuan_snapshot ?? $item->item?->satuan ?? '-',
                                             'aturan_pakai' => $item->aturan_pakai ?? '-',
                                             'dosis' => $item->dosis ?? '-',
                                             'catatan' => $item->catatan_item ?? '-',

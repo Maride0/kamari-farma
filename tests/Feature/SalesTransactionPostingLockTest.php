@@ -286,7 +286,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertControlEnabled($response->getContent(), 'data-qris-action="create"');
     }
 
-    public function test_posted_unpaid_unit_control_is_disabled_when_multiple_units_exist(): void
+    public function test_posted_unpaid_unit_control_is_read_only_when_multiple_units_exist(): void
     {
         $fixture = $this->fixture();
         $tablet = Satuan::create(['kode' => 'tablet', 'nama' => 'Tablet']);
@@ -309,7 +309,8 @@ class SalesTransactionPostingLockTest extends TestCase
             ->get(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]));
 
         $response->assertOk();
-        $this->assertControlDisabled($response->getContent(), 'data-cart-control="unit"');
+        $this->assertStringNotContainsString('name="satuan"', $response->getContent());
+        $this->assertStringContainsString('TABLET', $response->getContent());
     }
 
     public function test_unposted_draft_keeps_cart_and_payment_controls_available(): void

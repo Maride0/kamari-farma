@@ -114,7 +114,7 @@ class PosCartService
 
                 $qty = max((int) ($eItem->qty ?? 1), 1);
                 $available = (int) ($item->stok ?? 0);
-                $unitInfo = $this->resolveUnitInfo($item, null);
+                $unitInfo = $this->prescriptionUnitInfo($item, $eItem->satuan_snapshot);
                 if (! $this->isServiceItem($item)) {
                     $currentDetails = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
                         ->where('id_item', $item->id_item)
@@ -237,7 +237,7 @@ class PosCartService
                     $unitInfo = $this->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
                     return $this->toBaseQty((int) $detail->qty, $unitInfo['factor_to_base']);
                 });
-                $unitInfo = $this->resolveUnitInfo($item, null);
+                $unitInfo = $this->defaultUnitInfo($item);
                 $baseQty = $this->toBaseQty($qty, $unitInfo['factor_to_base']);
                 if ($currentQty + $baseQty > $available) {
                     throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
@@ -254,7 +254,7 @@ class PosCartService
                     $eItem->qty = (int) $eItem->qty + $qty;
                     $eItem->save();
                 }
-                $unitInfo = $this->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
+                $unitInfo = $this->prescriptionUnitInfo($item, $eItem?->satuan_snapshot ?? $detail->satuan_snapshot);
                 $detail->harga_satuan = $unitInfo['unit_price'];
                 $detail->qty += $qty;
                 $detail->subtotal = $detail->qty * (int) $detail->harga_satuan;
@@ -272,7 +272,7 @@ class PosCartService
                 'catatan_item' => 'kasir_pos',
             ]);
 
-            $unitInfo = $this->resolveUnitInfo($item, null);
+            $unitInfo = $this->prescriptionUnitInfo($item, $eItem->satuan_snapshot);
             $detail = DetailTransaksi::create([
                 'id_transaksi' => $trx->id_transaksi,
                 'id_item' => $item->id_item,
@@ -342,20 +342,68 @@ class PosCartService
             ];
         }
 
-        $stripSize = $this->resolveStripSize($item);
-        $defaultUnit = $this->normalizeUnit($item->satuan ?: 'item');
-        $normalizedUnit = $this->normalizeUnit($unit ?: $defaultUnit);
-        if (! $unit && $stripSize > 1 && $this->unitFactor($defaultUnit, $stripSize) > 1) {
-            $normalizedUnit = $defaultUnit;
+        // Legacy items without item_units use the stored item unit as their
+        // sole selling unit. Do not infer a conversion from the item name.
+        return [
+            'unit' => $this->normalizeUnit($item->satuan ?: ($unit ?: 'item')),
+            'unit_price' => (int) $item->harga_default,
+            'factor_to_base' => 1,
+        ];
+    }
+
+    /** Resolve the one authoritative selling unit for ordinary POS sales. */
+    public function defaultUnitInfo(Item $item): array
+    {
+        if ($this->isServiceItem($item)) {
+            return [
+                'unit' => $this->normalizeUnit($item->satuan ?: 'item'),
+                'unit_price' => (int) $item->harga_default,
+                'factor_to_base' => 1,
+            ];
         }
-        $basePrice = $this->deriveBasePrice((int) $item->harga_default, $defaultUnit, $stripSize);
-        $price = $this->computeDisplayPrice($basePrice, $normalizedUnit, $stripSize);
+
+        $item->loadMissing('itemUnits.satuan');
+        $defaultUnit = $item->itemUnits->firstWhere('is_default', true) ?: $item->itemUnits->first();
 
         return [
-            'unit' => $normalizedUnit,
-            'unit_price' => $price,
-            'factor_to_base' => $this->unitFactor($normalizedUnit, $stripSize),
+            'unit' => $this->normalizeUnit($defaultUnit?->satuan?->kode ?? ($item->satuan ?: 'item')),
+            'unit_price' => (int) $item->harga_default,
+            'factor_to_base' => max(1, (int) ($defaultUnit?->factor_to_base ?? 1)),
         ];
+    }
+
+    /**
+     * Preserve an e-prescription's unit snapshot while resolving only a
+     * known item-specific stock factor. Unknown historical snapshots use a
+     * conservative factor of one and retain the recorded unit label.
+     */
+    public function prescriptionUnitInfo(Item $item, ?string $snapshot): array
+    {
+        $snapshot = $this->normalizeUnit((string) ($snapshot ?: ''));
+        $default = $this->defaultUnitInfo($item);
+
+        if ($snapshot === '') {
+            return $default;
+        }
+
+        $item->loadMissing('itemUnits.satuan');
+        $configured = $item->itemUnits->first(function ($unit) use ($snapshot) {
+            return $this->normalizeUnit($unit->satuan?->kode ?? '') === $snapshot;
+        });
+
+        return [
+            'unit' => $snapshot,
+            // e_resep_items does not store a historical per-unit price. Keep
+            // the item's current authoritative price rather than fabricating
+            // a conversion when master data changed after prescribing.
+            'unit_price' => (int) $item->harga_default,
+            'factor_to_base' => max(1, (int) ($configured?->factor_to_base ?? 1)),
+        ];
+    }
+
+    public function isDefaultUnit(Item $item, string $unit): bool
+    {
+        return $this->normalizeUnit($unit) === $this->defaultUnitInfo($item)['unit'];
     }
 
     public function convertQtyForUnitChange(int $qty, string $from, string $to, int $stripSize): int
