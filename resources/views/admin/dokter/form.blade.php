@@ -81,31 +81,6 @@
                         </div>
                     </div>
 
-                    @if ($hasFeePercent)
-                        <div>
-                            <label class="text-sm font-semibold text-slate-700">Persentase Fee Dokter</label>
-                            <div class="relative mt-2">
-                                <input
-                                    type="number"
-                                    name="persentase_fee"
-                                    min="0"
-                                    max="100"
-                                    step="0.01"
-                                    value="{{ old('persentase_fee', $dokter->persentase_fee) }}"
-                                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
-                                />
-                                <span class="absolute inset-y-0 right-3 flex items-center text-xs text-slate-500">%</span>
-                            </div>
-                        </div>
-                    @else
-                        @php
-                            $globalFee = (int) max(0, min(100, (float) \App\Models\Setting::get('doctor_fee_percent', 50)));
-                        @endphp
-                        <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700">
-                            Persentase fee dokter mengikuti pengaturan sistem ({{ number_format($globalFee, 0) }}%).
-                        </div>
-                    @endif
-
                     <div class="flex items-center gap-2">
                         <button
                             type="submit"

@@ -8,7 +8,6 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -53,7 +52,6 @@ class DokterController extends Controller
             'dokter' => new Dokter(),
             'users' => $users,
             'defaultFeePercent' => config('kamari.dokter_fee_percent', 0.5) * 100,
-            'hasFeePercent' => Schema::hasColumn('dokters', 'persentase_fee'),
         ]);
     }
 
@@ -88,7 +86,6 @@ class DokterController extends Controller
             'dokter' => $dokter,
             'users' => $users,
             'defaultFeePercent' => config('kamari.dokter_fee_percent', 0.5) * 100,
-            'hasFeePercent' => Schema::hasColumn('dokters', 'persentase_fee'),
         ]);
     }
 
@@ -127,10 +124,6 @@ class DokterController extends Controller
             'spesialisasi' => ['required', Rule::in(['umum', 'gigi', 'anak', 'penyakit_dalam', 'lainnya'])],
             'jadwal_praktek' => ['nullable', 'string', 'max:255'],
         ];
-
-        if (Schema::hasColumn('dokters', 'persentase_fee')) {
-            $rules['persentase_fee'] = ['nullable', 'numeric', 'min:0', 'max:100'];
-        }
 
         return $request->validate($rules, [
             'user_id.unique' => 'User dokter sudah terhubung dengan profil dokter lain.',

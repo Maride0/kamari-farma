@@ -15,7 +15,7 @@ class SettingSeeder extends Seeder
             'apotek_phone' => '',
             'vat_percent' => '11',
             'price_tax_mode' => 'exclusive',
-            'doctor_fee_percent' => '50',
+            'doctor_fee_percent' => '60',
             'qris_mdr_percent' => '0.007',
             'coa_kas_code' => '111',
             'coa_bank_code' => '112',

@@ -69,4 +69,63 @@ class SettingsTest extends TestCase
             ->assertDontSee('PPN Keluaran')
             ->assertDontSee('coa_ppn_keluaran_code');
     }
+
+    public function test_fee_dokter_is_read_only_fixed_honor_information(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'status' => 'active',
+            'email_verified_at' => now(),
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.settings.fee-dokter'))
+            ->assertOk()
+            ->assertSee('Persentase Honor Dokter (%)')
+            ->assertSee('Persentase jasa konsultasi yang menjadi hak dokter.')
+            ->assertSee('60%')
+            ->assertDontSee('name="doctor_fee_percent"')
+            ->assertDontSee('Persentase Beban Komisi Dokter');
+    }
+
+    public function test_qris_mdr_is_displayed_as_percentage_and_can_be_saved_as_ratio(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'status' => 'active',
+            'email_verified_at' => now(),
+        ]);
+        Setting::set('qris_mdr_percent', '0.007');
+
+        $this->actingAs($admin)
+            ->get(route('admin.settings.qris'))
+            ->assertOk()
+            ->assertSee('value="0.7"', false)
+            ->assertDontSee('Coming soon')
+            ->assertDontSee('disabled');
+
+        $this->actingAs($admin)
+            ->post(route('admin.settings.update'), [
+                'section' => 'qris',
+                'qris_mdr_percent' => '0.7',
+            ])
+            ->assertRedirect(route('admin.settings.qris'));
+
+        $this->assertSame('0.007', (string) Setting::get('qris_mdr_percent'));
+    }
+
+    public function test_doctor_form_does_not_expose_legacy_fee_override(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'status' => 'active',
+            'email_verified_at' => now(),
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.dokter.create'))
+            ->assertOk()
+            ->assertDontSee('name="persentase_fee"', false)
+            ->assertDontSee('Persentase Fee Dokter');
+    }
 }

@@ -41,7 +41,7 @@ class SettingController extends Controller
     public function feeDokter(): View
     {
         return view('admin.settings.fee-dokter', [
-            'doctorFeePercent' => (int) Setting::get('doctor_fee_percent', 50),
+            'doctorFeePercent' => 60,
         ]);
     }
 
@@ -116,20 +116,18 @@ class SettingController extends Controller
                 ->with('success', 'Pengaturan akuntansi berhasil diperbarui.');
         }
 
-        if ($section === 'fee-dokter') {
+        if ($section === 'qris') {
             $validated = $request->validate([
-                'doctor_fee_percent' => ['required', 'integer', 'min:0', 'max:100'],
+                'qris_mdr_percent' => ['required', 'numeric', 'min:0', 'max:100'],
             ]);
-
-            Setting::set('doctor_fee_percent', $validated['doctor_fee_percent']);
-
+            Setting::set('qris_mdr_percent', (string) ((float) $validated['qris_mdr_percent'] / 100));
             return redirect()
-                ->route('admin.settings.fee-dokter')
-                ->with('success', 'Pengaturan fee dokter berhasil diperbarui.');
+                ->route('admin.settings.qris')
+                ->with('success', 'Pengaturan MDR QRIS berhasil diperbarui.');
         }
 
         return redirect()
             ->route('admin.settings.qris')
-            ->with('success', 'Pengaturan QRIS belum diaktifkan.');
+            ->with('success', 'Pengaturan berhasil diperbarui.');
     }
 }
