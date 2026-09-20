@@ -281,7 +281,7 @@ class LaporanAkuntansiController extends Controller
         $to = $this->parseDate($request->query('to'));
 
         $refType = $request->query('ref_type');
-        if (! in_array($refType, ['revenue', 'payment', 'doctor_fee_settlement', 'doctor_fee'], true)) {
+        if (! in_array($refType, ['sales', 'revenue', 'payment', 'doctor_fee_settlement', 'doctor_fee'], true)) {
             $refType = null;
         }
 
@@ -327,6 +327,7 @@ class LaporanAkuntansiController extends Controller
     {
         $trxIds = [];
         $paymentIds = [];
+        $settlementIds = [];
 
         foreach ($pairs as $pair) {
             if ($pair['ref_type'] === 'revenue') {
@@ -335,13 +336,47 @@ class LaporanAkuntansiController extends Controller
             if ($pair['ref_type'] === 'payment') {
                 $paymentIds[] = $pair['ref_id'];
             }
+            if ($pair['ref_type'] === 'qris_payout') {
+                $paymentIds[] = $pair['ref_id'];
+            }
+            if ($pair['ref_type'] === 'doctor_fee') {
+                $trxIds[] = $pair['ref_id'];
+            }
+            if ($pair['ref_type'] === 'doctor_fee_settlement') {
+                $settlementIds[] = $pair['ref_id'];
+            }
         }
 
-        $trxMap = TransaksiPenjualan::whereIn('id_transaksi', $trxIds)->get()->keyBy('id_transaksi');
-        $paymentMap = Pembayaran::with('transaksiPenjualan')
-            ->whereIn('id_pembayaran', $paymentIds)
+        $trxMap = TransaksiPenjualan::with(['pasien', 'dokter.user', 'rme', 'eResep'])
+            ->whereIn('id_transaksi', array_unique($trxIds))
+            ->get()
+            ->keyBy('id_transaksi');
+        $paymentMap = Pembayaran::with([
+            'transaksiPenjualan.pasien',
+            'transaksiPenjualan.dokter.user',
+            'transaksiPenjualan.rme',
+            'transaksiPenjualan.eResep',
+        ])
+            ->whereIn('id_pembayaran', array_unique($paymentIds))
             ->get()
             ->keyBy('id_pembayaran');
+        $settlementEntries = JurnalEntry::with('coa')
+            ->where('ref_type', 'doctor_fee_settlement')
+            ->whereIn('ref_id', $settlementIds)
+            ->get()
+            ->groupBy('ref_id');
+
+        $settlementDoctorIds = $settlementEntries
+            ->flatten(1)
+            ->pluck('assignment')
+            ->map(fn ($assignment) => preg_match('/(?:^|\|)doctor_id:([^|]+)/', (string) $assignment, $match) ? $match[1] : null)
+            ->filter()
+            ->unique()
+            ->values();
+        $settlementDoctors = Dokter::with('user')
+            ->whereIn('id_dokter', $settlementDoctorIds)
+            ->get()
+            ->keyBy('id_dokter');
 
         $references = [];
 
@@ -350,33 +385,84 @@ class LaporanAkuntansiController extends Controller
             $references[$key] = [
                 'trx_no' => null,
                 'invoice_no' => null,
+                'patient_name' => null,
+                'patient_id' => null,
+                'doctor_name' => null,
+                'doctor_id' => null,
+                'transaction_date' => null,
+                'payment_date' => null,
+                'payment_method' => null,
+                'payment_status' => null,
+                'rme_id' => null,
+                'eresep_id' => null,
+                'payment_id' => null,
                 'order_id' => null,
                 'gateway_transaction_id' => null,
+                'legacy' => false,
+                'honor_period' => null,
+                'settlement_asset_code' => null,
+                'settlement_asset_name' => null,
+                'settlement_amount' => null,
             ];
 
-            if ($pair['ref_type'] === 'revenue') {
+            if (in_array($pair['ref_type'], ['revenue', 'doctor_fee'], true)) {
                 $trx = $trxMap->get($pair['ref_id']);
                 if ($trx) {
-                    $references[$key]['trx_no'] = $trx->no_transaksi ?? $trx->id_transaksi;
-                    $references[$key]['invoice_no'] = $trx->invoiceNumber();
+                    $references[$key] = array_merge($references[$key], $this->transactionReference($trx));
+                }
+                $references[$key]['legacy'] = true;
+            }
+
+            if (in_array($pair['ref_type'], ['payment', 'qris_payout'], true)) {
+                $payment = $paymentMap->get($pair['ref_id']);
+                if ($payment) {
+                    $references[$key]['payment_id'] = $payment->id_pembayaran;
+                    $references[$key]['order_id'] = $payment->order_id;
+                    $references[$key]['gateway_transaction_id'] = $payment->gateway_transaction_id;
+                    $references[$key]['payment_date'] = $payment->tgl_pembayaran;
+                    $references[$key]['payment_method'] = $payment->metode_pembayaran;
+                    $references[$key]['payment_status'] = $payment->status_pembayaran;
+                    $trx = $payment->transaksiPenjualan;
+                    if ($trx) {
+                        $references[$key] = array_merge($references[$key], $this->transactionReference($trx));
+                    }
                 }
             }
 
-            if ($pair['ref_type'] === 'payment') {
-                $payment = $paymentMap->get($pair['ref_id']);
-                if ($payment) {
-                    $references[$key]['order_id'] = $payment->order_id;
-                    $references[$key]['gateway_transaction_id'] = $payment->gateway_transaction_id;
-                    $trx = $payment->transaksiPenjualan;
-                    if ($trx) {
-                        $references[$key]['trx_no'] = $trx->no_transaksi ?? $trx->id_transaksi;
-                        $references[$key]['invoice_no'] = $trx->invoiceNumber();
-                    }
-                }
+            if ($pair['ref_type'] === 'doctor_fee_settlement') {
+                $entries = $settlementEntries->get($pair['ref_id'], collect());
+                $assignment = (string) $entries->first()?->assignment;
+                preg_match('/(?:^|\|)doctor_id:([^|]+)/', $assignment, $doctorMatch);
+                preg_match('/(?:^|\|)period:(\d{4}-\d{2})/', $assignment, $periodMatch);
+                $doctorId = $doctorMatch[1] ?? null;
+                $doctor = $doctorId ? $settlementDoctors->get($doctorId) : null;
+                $credit = $entries->firstWhere('posisi_dr_cr', 'K');
+                $debit = $entries->firstWhere('posisi_dr_cr', 'D');
+                $references[$key]['doctor_id'] = $doctorId;
+                $references[$key]['doctor_name'] = $doctor?->user?->name;
+                $references[$key]['honor_period'] = $periodMatch[1] ?? null;
+                $references[$key]['settlement_asset_code'] = $credit?->kode_akun;
+                $references[$key]['settlement_asset_name'] = $credit?->coa?->nama_akun;
+                $references[$key]['settlement_amount'] = $debit?->nominal;
             }
         }
 
         return $references;
+    }
+
+    protected function transactionReference(TransaksiPenjualan $trx): array
+    {
+        return [
+            'trx_no' => $trx->no_transaksi ?? $trx->id_transaksi,
+            'invoice_no' => $trx->invoiceNumber(),
+            'patient_name' => $trx->pasien?->nama_pasien,
+            'patient_id' => $trx->id_pasien,
+            'doctor_name' => $trx->dokter?->user?->name,
+            'doctor_id' => $trx->id_dokter,
+            'transaction_date' => $trx->tgl_transaksi,
+            'rme_id' => $trx->id_rme,
+            'eresep_id' => $trx->id_eresep,
+        ];
     }
 
     protected function buildJurnalUmumPayload(array $filters, bool $paginate): array
@@ -392,7 +478,9 @@ class LaporanAkuntansiController extends Controller
         if ($filters['kode_akun']) {
             $baseQuery->where('kode_akun', $filters['kode_akun']);
         }
-        if ($filters['ref_type']) {
+        if ($filters['ref_type'] === 'sales') {
+            $baseQuery->whereIn('ref_type', ['payment', 'revenue']);
+        } elseif ($filters['ref_type']) {
             $baseQuery->where('ref_type', $filters['ref_type']);
         }
 
@@ -430,7 +518,7 @@ class LaporanAkuntansiController extends Controller
                 }
                 if ($paymentIds !== []) {
                     $query->orWhere(function ($sub) use ($paymentIds) {
-                        $sub->where('ref_type', 'payment')
+                        $sub->whereIn('ref_type', ['payment', 'qris_payout'])
                             ->whereIn('ref_id', $paymentIds);
                     });
                 }
@@ -509,8 +597,9 @@ class LaporanAkuntansiController extends Controller
     protected function buildJurnalUmumDisplays($groups, array $references): array
     {
         $typeLabels = [
-            'revenue' => 'Pengakuan Pendapatan',
-            'payment' => 'Pembayaran',
+            'revenue' => 'Penjualan (Legacy)',
+            'payment' => 'Penjualan',
+            'qris_payout' => 'Pencairan QRIS ke Bank',
             'doctor_fee_settlement' => 'Pembayaran Honor Dokter',
             'doctor_fee' => 'Pembayaran Honor Dokter (Legacy)',
         ];
@@ -532,6 +621,7 @@ class LaporanAkuntansiController extends Controller
                 'jenis_label' => $typeLabels[$group->ref_type] ?? 'Penyesuaian',
                 'tanggal_jurnal' => $group->last_date,
                 'tanggal_fmt' => Carbon::parse($group->last_date)->format('d/m/Y'),
+                'reference' => $reference,
             ];
         }
 
@@ -549,7 +639,7 @@ class LaporanAkuntansiController extends Controller
         if ($trxNo) {
             return $this->formatShortCode('TRX', $trxNo);
         }
-        return 'TRX-000000';
+        return $fallbackId;
     }
 
     protected function formatShortCode(string $prefix, string $value): string

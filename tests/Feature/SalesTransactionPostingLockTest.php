@@ -19,6 +19,7 @@ use App\Services\Kasir\PosCartService;
 use App\Services\MidtransHttpClient;
 use App\Services\MidtransWebhookService;
 use App\Services\PaymentService;
+use App\Services\PaymentJournalService;
 use App\Services\SettlementService;
 use App\Services\TransaksiPostingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1320,6 +1321,68 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame(2, substr_count($html, 'value="doctor_fee_settlement"'));
         $this->assertStringNotContainsString('<option value="payment"', $html);
         $this->assertStringContainsString('Pembayaran Honor Dokter', $html);
+    }
+
+    public function test_general_journal_payment_detail_is_business_traceable(): void
+    {
+        $fixture = $this->fixture();
+        $payment = Pembayaran::create([
+            'id_pembayaran' => 'PAY-JOURNAL-'.$this->nextId(),
+            'id_transaksi' => $fixture['trx']->id_transaksi,
+            'tgl_pembayaran' => '2026-09-20 10:15:00',
+            'metode_pembayaran' => 'cash',
+            'status_pembayaran' => 'paid_by_customer',
+            'gross_amount' => 2000,
+        ]);
+
+        app(PaymentJournalService::class)->postCustomerPayment($payment);
+
+        $html = $this->actingAs($this->user('admin'))
+            ->get(route('admin.laporan.jurnal-umum'))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('Penjualan', $html);
+        $this->assertStringContainsString($fixture['patient']->nama_pasien, $html);
+        $this->assertStringContainsString($fixture['doctor']->user->name, $html);
+        $this->assertStringContainsString($fixture['trx']->no_transaksi, $html);
+        $this->assertStringContainsString('Tanggal Pembayaran', $html);
+        $this->assertStringContainsString('Tunai', $html);
+        $this->assertStringContainsString('Berhasil', $html);
+        $this->assertStringContainsString('ID Pembayaran', $html);
+        $this->assertStringContainsString($payment->id_pembayaran, $html);
+
+        $this->actingAs($this->user('admin'))
+            ->get(route('admin.laporan.jurnal-umum.cetak'))
+            ->assertOk();
+    }
+
+    public function test_general_journal_payout_and_honor_settlement_show_business_context(): void
+    {
+        $fixture = $this->fixture();
+        $payment = $this->prepareQrisForPayout($fixture, 100000);
+        app(\App\Services\SettlementService::class)->markSettled($payment);
+
+        $period = now()->format('Y-m');
+        $settlementRef = 'PAYFEE-'.$this->nextId();
+        JurnalEntry::insert([
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'doctor_fee_settlement', 'ref_id' => $settlementRef, 'kode_akun' => '212', 'posisi_dr_cr' => 'D', 'nominal' => 1200, 'assignment' => 'doctor_id:'.$fixture['doctor']->id_dokter.'|period:'.$period, 'created_at' => now(), 'updated_at' => now()],
+            ['tgl_jurnal' => now()->toDateString(), 'ref_type' => 'doctor_fee_settlement', 'ref_id' => $settlementRef, 'kode_akun' => '112', 'posisi_dr_cr' => 'K', 'nominal' => 1200, 'assignment' => 'doctor_id:'.$fixture['doctor']->id_dokter.'|period:'.$period, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $html = $this->actingAs($this->user('admin'))
+            ->get(route('admin.laporan.jurnal-umum'))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('Pencairan QRIS ke Bank', $html);
+        $this->assertStringContainsString('Dana Masuk Bank', $html);
+        $this->assertStringContainsString('Dana QRIS dalam Settlement → Bank', $html);
+        $this->assertStringContainsString('Pembayaran Honor Dokter', $html);
+        $this->assertStringContainsString($fixture['doctor']->user->name, $html);
+        $this->assertStringContainsString('Bank', $html);
+        $this->assertStringContainsString('Sudah Dibayar', $html);
+        $this->assertStringContainsString($settlementRef, $html);
     }
 
     private function fixture(bool $accounts = true, bool $withRme = true): array

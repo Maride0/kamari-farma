@@ -216,8 +216,34 @@
                 @php
                     $groupKey = $group['key'];
                     $display = $groupDisplays[$groupKey] ?? [];
+                    $reference = $display['reference'] ?? [];
                     $entries = collect($entriesByGroup[$groupKey] ?? [])->values();
                 @endphp
+
+                <tr>
+                    <td colspan="5">
+                        <strong>Jenis Jurnal:</strong> {{ $display['jenis_label'] ?? 'Penyesuaian' }}
+                        &nbsp; <strong>Referensi:</strong> {{ $display['display_ref'] ?? '-' }}
+                        @if (str_starts_with($groupKey, 'payment|'))
+                            &nbsp; <strong>Pasien:</strong> {{ $reference['patient_name'] ?? '-' }}
+                            &nbsp; <strong>Dokter:</strong> {{ $reference['doctor_name'] ?? '-' }}
+                            &nbsp; <strong>No. Transaksi:</strong> {{ $reference['trx_no'] ?? '-' }}
+                            &nbsp; <strong>Tanggal Transaksi:</strong> {{ !empty($reference['transaction_date']) ? \Carbon\Carbon::parse($reference['transaction_date'])->format('d-m-Y') : '-' }}
+                            &nbsp; <strong>Tanggal Pembayaran:</strong> {{ !empty($reference['payment_date']) ? \Carbon\Carbon::parse($reference['payment_date'])->format('d-m-Y H:i') : '-' }}
+                            &nbsp; <strong>Metode:</strong> {{ $reference['payment_method'] === 'cash' ? 'Tunai' : ($reference['payment_method'] === 'qris' ? 'QRIS' : '-') }}
+                        @elseif (str_starts_with($groupKey, 'qris_payout|'))
+                            &nbsp; <strong>Pasien:</strong> {{ $reference['patient_name'] ?? '-' }}
+                            &nbsp; <strong>Dokter:</strong> {{ $reference['doctor_name'] ?? '-' }}
+                            &nbsp; <strong>Pembayaran Pelanggan:</strong> {{ !empty($reference['payment_date']) ? \Carbon\Carbon::parse($reference['payment_date'])->format('d-m-Y H:i') : '-' }}
+                            &nbsp; <strong>Dana Masuk Bank:</strong> {{ !empty($group['tanggal']) ? \Carbon\Carbon::parse($group['tanggal'])->format('d-m-Y') : '-' }}
+                        @elseif (str_starts_with($groupKey, 'doctor_fee_settlement|'))
+                            &nbsp; <strong>Dokter:</strong> {{ $reference['doctor_name'] ?? '-' }}
+                            &nbsp; <strong>Periode:</strong> {{ $reference['honor_period'] ?? '-' }}
+                            &nbsp; <strong>Tanggal Pembayaran Honor:</strong> {{ !empty($group['tanggal']) ? \Carbon\Carbon::parse($group['tanggal'])->format('d-m-Y') : '-' }}
+                            &nbsp; <strong>Sumber:</strong> {{ $reference['settlement_asset_code'] === '111' ? 'Kas' : ($reference['settlement_asset_code'] === '112' ? 'Bank' : ($reference['settlement_asset_name'] ?? '-')) }}
+                        @endif
+                    </td>
+                </tr>
 
                 @foreach ($entries as $entry)
                     @php
