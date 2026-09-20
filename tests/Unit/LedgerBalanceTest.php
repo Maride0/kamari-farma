@@ -6,11 +6,17 @@ use App\Http\Controllers\Kasir\LaporanAkuntansiController;
 use App\Models\Coa;
 use App\Models\CoaHeader;
 use App\Models\JurnalEntry;
+use App\Http\Controllers\Admin\LaporanAkuntansiController as AdminLaporanAkuntansiController;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 use Tests\TestCase;
 
 class LedgerBalanceTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function testDebitNormalRunningBalance(): void
     {
         $controller = new class extends LaporanAkuntansiController {
@@ -56,5 +62,78 @@ class LedgerBalanceTest extends TestCase
         $coa->setRelation('header', null);
         $coa->tipe = 'pendapatan';
         $this->assertSame('K', $coa->normalBalance());
+    }
+
+    public function testAdminLedgerContinuesDebitBalanceAcrossPagesAndFiltersRows(): void
+    {
+        Coa::create(['kode_akun' => '111', 'nama_akun' => 'Kas', 'tipe' => 'aset']);
+        Coa::create(['kode_akun' => '411', 'nama_akun' => 'Penjualan', 'tipe' => 'pendapatan']);
+
+        foreach (range(1, 51) as $index) {
+            JurnalEntry::create([
+                'tgl_jurnal' => '2026-10-01',
+                'ref_type' => 'payment',
+                'ref_id' => 'PAY-'.$index,
+                'kode_akun' => '111',
+                'posisi_dr_cr' => 'D',
+                'nominal' => 100,
+            ]);
+        }
+        JurnalEntry::create([
+            'tgl_jurnal' => '2026-09-30',
+            'ref_type' => 'payment',
+            'ref_id' => 'OUTSIDE',
+            'kode_akun' => '111',
+            'posisi_dr_cr' => 'D',
+            'nominal' => 900,
+        ]);
+        JurnalEntry::create([
+            'tgl_jurnal' => '2026-10-01',
+            'ref_type' => 'payment',
+            'ref_id' => 'OTHER-ACCOUNT',
+            'kode_akun' => '411',
+            'posisi_dr_cr' => 'K',
+            'nominal' => 700,
+        ]);
+
+        Paginator::currentPageResolver(fn () => 2);
+        $view = app(AdminLaporanAkuntansiController::class)->bukuBesar(Request::create(
+            '/admin/laporan/buku-besar',
+            'GET',
+            ['kode_akun' => '111', 'from' => '2026-10-01', 'to' => '2026-10-31', 'page' => 2]
+        ));
+        $data = $view->getData();
+        $first = $data['entries']->first();
+
+        $this->assertSame('PAY-51', $first->ref_id);
+        $this->assertSame(5100, $data['runningBalances'][$first->id]);
+    }
+
+    public function testAdminLedgerContinuesCreditNormalBalanceAcrossPages(): void
+    {
+        Coa::create(['kode_akun' => '411', 'nama_akun' => 'Pendapatan', 'tipe' => 'pendapatan']);
+
+        foreach (range(1, 51) as $index) {
+            JurnalEntry::create([
+                'tgl_jurnal' => '2026-10-01',
+                'ref_type' => 'payment',
+                'ref_id' => 'REV-'.$index,
+                'kode_akun' => '411',
+                'posisi_dr_cr' => 'K',
+                'nominal' => 100,
+            ]);
+        }
+
+        Paginator::currentPageResolver(fn () => 2);
+        $view = app(AdminLaporanAkuntansiController::class)->bukuBesar(Request::create(
+            '/admin/laporan/buku-besar',
+            'GET',
+            ['kode_akun' => '411', 'from' => '2026-10-01', 'to' => '2026-10-31', 'page' => 2]
+        ));
+        $data = $view->getData();
+        $first = $data['entries']->first();
+
+        $this->assertSame('REV-51', $first->ref_id);
+        $this->assertSame(5100, $data['runningBalances'][$first->id]);
     }
 }

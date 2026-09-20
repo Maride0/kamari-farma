@@ -117,13 +117,28 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
             $baseQuery->orderBy('tgl_jurnal')
                 ->orderBy('id');
 
+            // Keep an unpaginated copy for the opening-balance query. Laravel's
+            // paginate() adds the current page offset/limit to its builder.
+            $filteredQuery = clone $baseQuery;
             $entries = $baseQuery->paginate(50)->withQueryString();
 
-            $runningBalances = [];
-            $balance = 0;
-            foreach ($entries as $entry) {
-                $balance += $this->runningDelta($entry, $normalBalance);
-                $runningBalances[$entry->id] = $balance;
+            if ($entries->count() > 0) {
+                $first = $entries->first();
+                $prior = $filteredQuery
+                    ->where(function ($query) use ($first) {
+                        $query->where('tgl_jurnal', '<', $first->tgl_jurnal)
+                            ->orWhere(function ($sub) use ($first) {
+                                $sub->where('tgl_jurnal', $first->tgl_jurnal)
+                                    ->where('id', '<', $first->id);
+                            });
+                    })
+                    ->get();
+
+                $running = $this->sumNet($prior, $normalBalance);
+                foreach ($entries as $entry) {
+                    $running += $this->runningDelta($entry, $normalBalance);
+                    $runningBalances[$entry->id] = $running;
+                }
             }
         }
 
