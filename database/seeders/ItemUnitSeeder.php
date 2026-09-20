@@ -29,7 +29,7 @@ class ItemUnitSeeder extends Seeder
                         'satuan_id' => $baseSatuan->id,
                     ],
                     [
-                        'factor_to_base' => 1,
+                        'factor_to_base' => $this->resolveDefaultFactor($item, $baseCode),
                         'is_default' => true,
                     ]
                 );
@@ -66,7 +66,7 @@ class ItemUnitSeeder extends Seeder
 
         $unit = $this->normalizeUnit($item->satuan);
         $solidUnits = ['tablet', 'kaplet', 'kapsul'];
-        $allowedBase = array_merge($solidUnits, ['botol', 'tube', 'ml', 'unit']);
+        $allowedBase = array_merge($solidUnits, ['strip', 'blister', 'botol', 'tube', 'ml', 'unit']);
 
         if (in_array($unit, $allowedBase, true)) {
             return $unit;
@@ -80,6 +80,15 @@ class ItemUnitSeeder extends Seeder
         }
 
         return 'unit';
+    }
+
+    private function resolveDefaultFactor(Item $item, string $baseCode): int
+    {
+        $package = $this->resolvePackageUnit($item);
+
+        return $package && $package['unit'] === $baseCode
+            ? $package['factor_to_base']
+            : 1;
     }
 
     private function resolvePackageUnit(Item $item): ?array

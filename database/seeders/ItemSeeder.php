@@ -75,6 +75,24 @@ class ItemSeeder extends Seeder
 
         $counters = ['obat' => 0, 'jasa' => 0, 'lainnya' => 0];
 
+        // These package-labelled medicines have an approved package-level
+        // selling unit. Prices and stock quantities remain unchanged.
+        $approvedDefaultUnits = [
+            'OBT004' => 'strip',
+            'OBT009' => 'strip',
+            'OBT010' => 'blister',
+            'OBT011' => 'strip',
+            'OBT015' => 'strip',
+            'OBT017' => 'strip',
+            'OBT019' => 'strip',
+            'OBT020' => 'strip',
+            'OBT023' => 'strip',
+            'OBT025' => 'strip',
+            'OBT027' => 'strip',
+            'OBT032' => 'strip',
+            'OBT037' => 'strip',
+        ];
+
         foreach ($seedItems as $item) {
             $tipe = $item['tipe'];
             $counters[$tipe]++;
@@ -84,7 +102,7 @@ class ItemSeeder extends Seeder
             $payload = [
                 'nama_item' => $item['nama'],
                 'tipe_item' => $tipe,
-                'satuan' => $this->inferSatuan($item['nama']),
+                'satuan' => $approvedDefaultUnits[$idItem] ?? $this->inferSatuan($item['nama']),
                 'harga_default' => (int) $item['harga'],
                 'kode_akun_pendapatan' => $kodeAkun,
                 'is_active' => true,

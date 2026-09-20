@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Models\Coa;
 use App\Models\Item;
 use App\Models\ItemUnit;
+use Database\Seeders\ItemSeeder;
 use Database\Seeders\ItemUnitSeeder;
 use Database\Seeders\SatuanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -19,7 +20,64 @@ class ItemUnitSeederTest extends TestCase
         parent::setUp();
 
         Coa::create(['kode_akun' => '411', 'nama_akun' => 'Penjualan Obat', 'tipe' => 'revenue']);
+        Coa::create(['kode_akun' => '412', 'nama_akun' => 'Pendapatan Jasa Konsultasi', 'tipe' => 'revenue']);
         $this->seed(SatuanSeeder::class);
+    }
+
+    public function test_approved_seed_items_use_package_defaults_without_changing_price_or_stock(): void
+    {
+        (new ItemSeeder())->run();
+
+        $approved = [
+            'OBT004' => 'strip',
+            'OBT009' => 'strip',
+            'OBT010' => 'blister',
+            'OBT011' => 'strip',
+            'OBT015' => 'strip',
+            'OBT017' => 'strip',
+            'OBT019' => 'strip',
+            'OBT020' => 'strip',
+            'OBT023' => 'strip',
+            'OBT025' => 'strip',
+            'OBT027' => 'strip',
+            'OBT032' => 'strip',
+            'OBT037' => 'strip',
+        ];
+        $prices = [
+            'OBT004' => 32880, 'OBT009' => 229592, 'OBT010' => 102041,
+            'OBT011' => 102041, 'OBT015' => 68028, 'OBT017' => 5669,
+            'OBT019' => 5669, 'OBT020' => 5669, 'OBT023' => 7937,
+            'OBT025' => 11339, 'OBT027' => 11339, 'OBT032' => 14740,
+            'OBT037' => 3402,
+        ];
+
+        foreach ($approved as $id => $unit) {
+            $item = Item::findOrFail($id);
+            $this->assertSame($unit, $item->satuan);
+            $this->assertSame($prices[$id], (int) $item->harga_default);
+            $this->assertSame(50, (int) $item->stok);
+        }
+
+        $deferred = [
+            'OBT008' => 'tablet',
+            'OBT022' => 'tablet',
+            'OBT026' => null,
+            'OBT029' => null,
+            'OBT034' => 'tablet',
+        ];
+        foreach ($deferred as $id => $unit) {
+            $item = Item::findOrFail($id);
+            $this->assertSame($unit, $item->satuan);
+        }
+
+        (new ItemUnitSeeder())->run();
+        $factors = array_fill_keys(array_keys($approved), 10);
+        $factors['OBT009'] = 15;
+        foreach ($approved as $id => $unit) {
+            $defaultUnit = Item::findOrFail($id)->itemUnits()->where('is_default', true)->firstOrFail();
+            $this->assertSame($unit, $defaultUnit->satuan->kode);
+            $this->assertSame($factors[$id], (int) $defaultUnit->factor_to_base);
+        }
     }
 
     public function test_strip_name_creates_a_strip_package_unit_with_its_factor(): void
