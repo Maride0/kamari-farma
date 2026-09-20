@@ -286,17 +286,17 @@ class ItemService
             ->where('satuan_id', '!=', $baseSatuan->id)
             ->update(['is_default' => false]);
 
-        $stripFactor = $this->resolveStripFactor($item);
-        if ($stripFactor > 1 && $baseCode !== 'strip') {
-            $stripSatuan = Satuan::where('kode', 'strip')->first();
-            if ($stripSatuan) {
+        $package = $this->resolvePackageUnit($item);
+        if ($package && $baseCode !== $package['unit']) {
+            $packageSatuan = Satuan::where('kode', $package['unit'])->first();
+            if ($packageSatuan) {
                 ItemUnit::updateOrCreate(
                     [
                         'id_item' => $item->id_item,
-                        'satuan_id' => $stripSatuan->id,
+                        'satuan_id' => $packageSatuan->id,
                     ],
                     [
-                        'factor_to_base' => $stripFactor,
+                        'factor_to_base' => $package['factor_to_base'],
                         'is_default' => false,
                     ]
                 );
@@ -328,20 +328,22 @@ class ItemService
         return 'unit';
     }
 
-    private function resolveStripFactor(Item $item): int
+    private function resolvePackageUnit(Item $item): ?array
     {
         $name = strtoupper((string) $item->nama_item);
 
-        if (preg_match('/(STRIP|BLISTER|ISI)\\s*(\\d+)/', $name, $matches)) {
-            $size = (int) $matches[2];
-            return $size > 1 ? $size : 1;
+        foreach (['STRIP' => 'strip', 'BLISTER' => 'blister'] as $term => $unit) {
+            if (preg_match('/\\b'.$term.'\\b(?:\\s+ISI)?\\s*(\\d+)/', $name, $matches)) {
+                $size = (int) $matches[1];
+
+                return $size > 1 ? ['unit' => $unit, 'factor_to_base' => $size] : null;
+            }
+            if (preg_match('/\\b'.$term.'\\b/', $name)) {
+                return ['unit' => $unit, 'factor_to_base' => 10];
+            }
         }
 
-        if (str_contains($name, 'STRIP') || str_contains($name, 'BLISTER')) {
-            return 10;
-        }
-
-        return 1;
+        return null;
     }
 
     private function normalizeUnit(?string $unit): string
