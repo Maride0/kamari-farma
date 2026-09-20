@@ -23,8 +23,13 @@ class SettingsTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Nama Apotek')
+            ->assertSee('SIA')
             ->assertSee('Telepon')
             ->assertSee('Alamat')
+            ->assertSee('Jam Operasional')
+            ->assertSee('Nama APA')
+            ->assertSee('SIPA')
+            ->assertSee('STRA')
             ->assertDontSee('PPN (%)')
             ->assertDontSee('Mode Harga')
             ->assertDontSee('Pajak & Harga');
@@ -53,6 +58,99 @@ class SettingsTest extends TestCase
         $this->assertSame('Apotek Baru', Setting::get('apotek_name'));
         $this->assertSame('11', (string) Setting::get('vat_percent'));
         $this->assertSame('exclusive', Setting::get('price_tax_mode'));
+    }
+
+    public function test_umum_loads_and_saves_pharmacy_identity_fields(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'status' => 'active',
+            'email_verified_at' => now(),
+        ]);
+
+        Setting::set('apotek_sia', 'SIA-LAMA');
+        Setting::set('apotek_operational_hours', 'Senin-Jumat');
+        Setting::set('apoteker_penanggung_jawab_name', 'Apoteker Lama');
+        Setting::set('apoteker_sipa', 'SIPA-LAMA');
+        Setting::set('apoteker_stra', 'STRA-LAMA');
+
+        $this->actingAs($admin)
+            ->get(route('admin.settings.umum'))
+            ->assertOk()
+            ->assertSee('SIA-LAMA')
+            ->assertSee('Senin-Jumat')
+            ->assertSee('Apoteker Lama')
+            ->assertSee('SIPA-LAMA')
+            ->assertSee('STRA-LAMA');
+
+        $this->actingAs($admin)
+            ->post(route('admin.settings.update'), [
+                'section' => 'umum',
+                'apotek_name' => 'Apotek Kamari Farma',
+                'apotek_sia' => '140422001411140003',
+                'apotek_phone' => '08111406662',
+                'apotek_address' => 'Jl. Musyawarah No. 49A',
+                'apotek_operational_hours' => 'Setiap Hari, 07.30 - 21.30 WIB',
+                'apoteker_penanggung_jawab_name' => 'apt. Septa Rahmadini, S. Farm',
+                'apoteker_sipa' => '446.08/125-DPMPTSP/OL/2024',
+                'apoteker_stra' => 'CL00001008980586',
+            ])
+            ->assertRedirect(route('admin.settings.umum'));
+
+        $this->assertSame('140422001411140003', Setting::get('apotek_sia'));
+        $this->assertSame('Setiap Hari, 07.30 - 21.30 WIB', Setting::get('apotek_operational_hours'));
+        $this->assertSame('apt. Septa Rahmadini, S. Farm', Setting::get('apoteker_penanggung_jawab_name'));
+        $this->assertSame('446.08/125-DPMPTSP/OL/2024', Setting::get('apoteker_sipa'));
+        $this->assertSame('CL00001008980586', Setting::get('apoteker_stra'));
+    }
+
+    public function test_umum_accepts_empty_optional_identity_fields(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'active', 'email_verified_at' => now()]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.settings.update'), [
+                'section' => 'umum',
+                'apotek_name' => 'Apotek Kamari Farma',
+                'apotek_sia' => '',
+                'apotek_phone' => '',
+                'apotek_address' => '',
+                'apotek_operational_hours' => '',
+                'apoteker_penanggung_jawab_name' => '',
+                'apoteker_sipa' => '',
+                'apoteker_stra' => '',
+            ])
+            ->assertRedirect(route('admin.settings.umum'));
+
+        $this->assertSame('', Setting::get('apotek_sia'));
+        $this->assertSame('', Setting::get('apoteker_stra'));
+    }
+
+    public function test_umum_rejects_oversized_identity_fields(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'active', 'email_verified_at' => now()]);
+        $oversized = static fn (int $length): string => str_repeat('x', $length);
+
+        $this->actingAs($admin)
+            ->from(route('admin.settings.umum'))
+            ->post(route('admin.settings.update'), [
+                'section' => 'umum',
+                'apotek_name' => 'Apotek Kamari Farma',
+                'apotek_sia' => $oversized(101),
+                'apotek_phone' => '',
+                'apotek_address' => '',
+                'apotek_operational_hours' => $oversized(256),
+                'apoteker_penanggung_jawab_name' => $oversized(256),
+                'apoteker_sipa' => $oversized(101),
+                'apoteker_stra' => $oversized(101),
+            ])
+            ->assertSessionHasErrors([
+                'apotek_sia',
+                'apotek_operational_hours',
+                'apoteker_penanggung_jawab_name',
+                'apoteker_sipa',
+                'apoteker_stra',
+            ]);
     }
 
     public function test_accounting_settings_do_not_expose_legacy_ppn_coa_control(): void

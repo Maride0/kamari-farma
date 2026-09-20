@@ -20,8 +20,13 @@ class SettingController extends Controller
     {
         return view('admin.settings.umum', [
             'apotekName' => (string) Setting::get('apotek_name', 'Apotek Kamari Farma'),
+            'apotekSia' => (string) Setting::get('apotek_sia', ''),
             'apotekAddress' => (string) Setting::get('apotek_address', ''),
             'apotekPhone' => (string) Setting::get('apotek_phone', ''),
+            'apotekOperationalHours' => (string) Setting::get('apotek_operational_hours', ''),
+            'apotekerName' => (string) Setting::get('apoteker_penanggung_jawab_name', ''),
+            'apotekerSipa' => (string) Setting::get('apoteker_sipa', ''),
+            'apotekerStra' => (string) Setting::get('apoteker_stra', ''),
         ]);
     }
 
@@ -59,13 +64,23 @@ class SettingController extends Controller
         if ($section === 'umum') {
             $validated = $request->validate([
                 'apotek_name' => ['required', 'string', 'max:255'],
+                'apotek_sia' => ['nullable', 'string', 'max:100'],
                 'apotek_address' => ['nullable', 'string', 'max:1000'],
                 'apotek_phone' => ['nullable', 'string', 'max:50'],
+                'apotek_operational_hours' => ['nullable', 'string', 'max:255'],
+                'apoteker_penanggung_jawab_name' => ['nullable', 'string', 'max:255'],
+                'apoteker_sipa' => ['nullable', 'string', 'max:100'],
+                'apoteker_stra' => ['nullable', 'string', 'max:100'],
             ]);
 
             Setting::set('apotek_name', $validated['apotek_name']);
+            Setting::set('apotek_sia', $validated['apotek_sia'] ?? '');
             Setting::set('apotek_address', $validated['apotek_address'] ?? '');
             Setting::set('apotek_phone', $validated['apotek_phone'] ?? '');
+            Setting::set('apotek_operational_hours', $validated['apotek_operational_hours'] ?? '');
+            Setting::set('apoteker_penanggung_jawab_name', $validated['apoteker_penanggung_jawab_name'] ?? '');
+            Setting::set('apoteker_sipa', $validated['apoteker_sipa'] ?? '');
+            Setting::set('apoteker_stra', $validated['apoteker_stra'] ?? '');
 
             return redirect()
                 ->route('admin.settings.umum')
