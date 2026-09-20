@@ -109,7 +109,7 @@ class ItemSeeder extends Seeder
             ];
 
             if ($hasStokColumn) {
-                $payload['stok'] = $this->defaultStok($tipe);
+                $payload['stok'] = $this->defaultStok($tipe, $item['nama']);
             }
 
             Item::updateOrCreate(
@@ -128,14 +128,25 @@ class ItemSeeder extends Seeder
         return '411';
     }
 
-    private function defaultStok(string $tipe): int
+    private function defaultStok(string $tipe, string $name): int
     {
+        if ($tipe === 'obat' && $this->isTabletBase($name)) {
+            return 500;
+        }
+
         return match ($tipe) {
             'obat' => 50,
             'jasa' => 0,
             'lainnya' => 20,
             default => 0,
         };
+    }
+
+    private function isTabletBase(string $name): bool
+    {
+        $upper = strtoupper($name);
+
+        return str_contains($upper, 'TABLET') || preg_match('/\bTAB\b/', $upper) === 1;
     }
 
     private function formatId(string $tipe, int $index): string

@@ -25,7 +25,7 @@ class ItemUnitSeederTest extends TestCase
         $this->seed(SatuanSeeder::class);
     }
 
-    public function test_approved_seed_items_use_package_defaults_without_changing_price_or_stock(): void
+    public function test_seed_items_use_package_defaults_and_base_unit_stock(): void
     {
         (new ItemSeeder())->run();
 
@@ -56,7 +56,8 @@ class ItemUnitSeederTest extends TestCase
             $item = Item::findOrFail($id);
             $this->assertSame($unit, $item->satuan);
             $this->assertSame($prices[$id], (int) $item->harga_default);
-            $this->assertSame(50, (int) $item->stok);
+            $baseUnit = in_array($id, ['OBT011', 'OBT023', 'OBT025'], true) ? 'non-tablet' : 'tablet';
+            $this->assertSame($baseUnit === 'tablet' ? 500 : 50, (int) $item->stok);
         }
 
         $deferred = [
@@ -86,6 +87,36 @@ class ItemUnitSeederTest extends TestCase
             $this->assertFalse((bool) $baseUnit->is_default);
             $this->assertSame($unit, $defaultUnit->satuan->kode);
             $this->assertSame($factors[$id], (int) $defaultUnit->factor_to_base);
+        }
+    }
+
+    public function test_all_tablet_base_medicines_seed_500_without_changing_prices_units_or_factors(): void
+    {
+        (new ItemSeeder())->run();
+        (new ItemUnitSeeder())->run();
+
+        $tabletBase = [
+            'OBT002', 'OBT004', 'OBT008', 'OBT009', 'OBT010', 'OBT013',
+            'OBT015', 'OBT017', 'OBT018', 'OBT019', 'OBT020', 'OBT022',
+            'OBT027', 'OBT032', 'OBT034', 'OBT035', 'OBT037', 'OBT038',
+        ];
+        $this->assertCount(18, $tabletBase);
+
+        foreach ($tabletBase as $id) {
+            $item = Item::findOrFail($id);
+            $this->assertSame(500, (int) $item->stok, $id);
+            $this->assertNotNull($item->itemUnits()->where('factor_to_base', 1)->whereHas('satuan', fn ($q) => $q->where('kode', 'tablet'))->first(), $id);
+        }
+
+        $this->assertSame(5669, (int) Item::findOrFail('OBT020')->harga_default);
+        $this->assertSame('strip', Item::findOrFail('OBT020')->satuan);
+        $this->assertSame(10, (int) Item::findOrFail('OBT020')->itemUnits()->whereHas('satuan', fn ($q) => $q->where('kode', 'strip'))->value('factor_to_base'));
+        $this->assertSame(229592, (int) Item::findOrFail('OBT009')->harga_default);
+        $this->assertSame('strip', Item::findOrFail('OBT009')->satuan);
+        $this->assertSame(15, (int) Item::findOrFail('OBT009')->itemUnits()->whereHas('satuan', fn ($q) => $q->where('kode', 'strip'))->value('factor_to_base'));
+
+        foreach (['OBT001', 'OBT003', 'OBT005', 'OBT006', 'OBT007', 'OBT011', 'OBT012', 'OBT014', 'OBT016', 'OBT021', 'OBT023', 'OBT024', 'OBT025', 'OBT026', 'OBT028', 'OBT029', 'OBT030', 'OBT031', 'OBT033', 'OBT036'] as $id) {
+            $this->assertSame(50, (int) Item::findOrFail($id)->stok, $id);
         }
     }
 
