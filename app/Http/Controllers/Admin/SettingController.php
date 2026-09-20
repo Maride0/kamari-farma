@@ -22,8 +22,6 @@ class SettingController extends Controller
             'apotekName' => (string) Setting::get('apotek_name', 'Apotek Kamari Farma'),
             'apotekAddress' => (string) Setting::get('apotek_address', ''),
             'apotekPhone' => (string) Setting::get('apotek_phone', ''),
-            'vatPercent' => (int) Setting::get('vat_percent', 11),
-            'priceTaxMode' => (string) Setting::get('price_tax_mode', 'exclusive'),
         ]);
     }
 
@@ -35,7 +33,6 @@ class SettingController extends Controller
             'coaQrisSettlement' => (string) Setting::get('coa_qris_settlement_code', '113'),
             'coaMdrQris' => (string) Setting::get('coa_mdr_qris_code', '521'),
             'coaPenjualanObat' => (string) Setting::get('coa_penjualan_obat_code', '411'),
-            'coaPpnKeluaran' => (string) Setting::get('coa_ppn_keluaran_code', '213'),
             'coaPendapatanJasaDokter' => (string) Setting::get('coa_pendapatan_jasa_dokter_code', '412'),
             'coaUtangJasaDokter' => (string) Setting::get('coa_utang_jasa_dokter_code', '212'),
         ]);
@@ -64,30 +61,15 @@ class SettingController extends Controller
                 'apotek_name' => ['required', 'string', 'max:255'],
                 'apotek_address' => ['nullable', 'string', 'max:1000'],
                 'apotek_phone' => ['nullable', 'string', 'max:50'],
-                'vat_percent' => ['required', 'integer', 'min:0', 'max:100'],
-                'price_tax_mode' => ['required', 'in:inclusive,exclusive'],
             ]);
-
-            $forcedExclusive = $validated['price_tax_mode'] === 'inclusive';
-            if ($forcedExclusive) {
-                $validated['price_tax_mode'] = 'exclusive';
-            }
 
             Setting::set('apotek_name', $validated['apotek_name']);
             Setting::set('apotek_address', $validated['apotek_address'] ?? '');
             Setting::set('apotek_phone', $validated['apotek_phone'] ?? '');
-            Setting::set('vat_percent', $validated['vat_percent']);
-            Setting::set('price_tax_mode', $validated['price_tax_mode']);
 
-            $response = redirect()
+            return redirect()
                 ->route('admin.settings.umum')
                 ->with('success', 'Pengaturan umum berhasil diperbarui.');
-
-            if ($forcedExclusive) {
-                $response->with('error', 'Mode harga termasuk pajak belum tersedia.');
-            }
-
-            return $response;
         }
 
         if ($section === 'akuntansi') {
@@ -98,7 +80,6 @@ class SettingController extends Controller
                 'coa_qris_settlement_code' => ['nullable', 'string', 'max:20'],
                 'coa_mdr_qris_code' => ['nullable', 'string', 'max:20'],
                 'coa_penjualan_obat_code' => ['required', 'string', 'max:20'],
-                'coa_ppn_keluaran_code' => ['required', 'string', 'max:20'],
                 'coa_pendapatan_jasa_dokter_code' => ['required', 'string', 'max:20'],
                 'coa_utang_jasa_dokter_code' => ['required', 'string', 'max:20'],
             ]);
@@ -111,7 +92,6 @@ class SettingController extends Controller
                 'coa_qris_settlement_code' => $validated['coa_qris_settlement_code'] ?? Setting::get('coa_qris_settlement_code', '113'),
                 'coa_mdr_qris_code' => $validated['coa_mdr_qris_code'] ?? Setting::get('coa_mdr_qris_code', '521'),
                 'coa_penjualan_obat_code' => $validated['coa_penjualan_obat_code'],
-                'coa_ppn_keluaran_code' => $validated['coa_ppn_keluaran_code'],
                 'coa_pendapatan_jasa_dokter_code' => $validated['coa_pendapatan_jasa_dokter_code'],
                 'coa_utang_jasa_dokter_code' => $validated['coa_utang_jasa_dokter_code'],
             ];
@@ -128,7 +108,6 @@ class SettingController extends Controller
             Setting::set('coa_qris_settlement_code', $codes['coa_qris_settlement_code']);
             Setting::set('coa_mdr_qris_code', $codes['coa_mdr_qris_code']);
             Setting::set('coa_penjualan_obat_code', $codes['coa_penjualan_obat_code']);
-            Setting::set('coa_ppn_keluaran_code', $codes['coa_ppn_keluaran_code']);
             Setting::set('coa_pendapatan_jasa_dokter_code', $codes['coa_pendapatan_jasa_dokter_code']);
             Setting::set('coa_utang_jasa_dokter_code', $codes['coa_utang_jasa_dokter_code']);
 

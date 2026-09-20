@@ -47,10 +47,6 @@
                             <input type="text" name="coa_penjualan_obat_code" value="{{ old('coa_penjualan_obat_code', $coaPenjualanObat) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
                         </div>
                         <div>
-                            <label class="text-sm font-semibold text-slate-700">PPN Keluaran</label>
-                            <input type="text" name="coa_ppn_keluaran_code" value="{{ old('coa_ppn_keluaran_code', $coaPpnKeluaran) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
-                        </div>
-                        <div>
                             <label class="text-sm font-semibold text-slate-700">Pendapatan Jasa Konsultasi</label>
                             <input type="text" name="coa_pendapatan_jasa_dokter_code" value="{{ old('coa_pendapatan_jasa_dokter_code', $coaPendapatanJasaDokter) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
                         </div>

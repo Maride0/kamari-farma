@@ -2,7 +2,7 @@
     <x-slot name="header">
         <div>
             <h2 class="text-xl font-semibold text-slate-800">Settings / Umum</h2>
-            <p class="text-xs text-slate-500">Identitas apotek dan pajak.</p>
+            <p class="text-xs text-slate-500">Identitas apotek.</p>
         </div>
     </x-slot>
 
@@ -37,25 +37,6 @@
                         <div class="md:col-span-2">
                             <label class="text-sm font-semibold text-slate-700">Alamat</label>
                             <textarea name="apotek_address" rows="3" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none">{{ old('apotek_address', $apotekAddress) }}</textarea>
-                        </div>
-                    </div>
-
-                    <div class="border-t border-slate-100 pt-6">
-                        <h3 class="text-sm font-semibold text-slate-800">Pajak & Harga</h3>
-                        <p class="text-xs text-slate-500">Pengaturan PPN dan mode harga.</p>
-                    </div>
-
-                    <div class="grid gap-4 md:grid-cols-2">
-                        <div>
-                            <label class="text-sm font-semibold text-slate-700">PPN (%)</label>
-                            <input type="number" name="vat_percent" min="0" max="100" step="1" value="{{ old('vat_percent', $vatPercent) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
-                        </div>
-                        <div>
-                            <label class="text-sm font-semibold text-slate-700">Mode Harga</label>
-                            <select name="price_tax_mode" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none">
-                                <option value="exclusive" @selected(old('price_tax_mode', $priceTaxMode) === 'exclusive')>Harga belum termasuk pajak</option>
-                                <option value="inclusive" disabled>Harga sudah termasuk pajak (Coming soon)</option>
-                            </select>
                         </div>
                     </div>
 
