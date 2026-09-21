@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\EResepUpdateRequest;
 use App\Models\Dokter;
 use App\Models\EResep;
+use App\Models\EResepRacikan;
 use App\Services\EResepService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 use RuntimeException;
 
@@ -20,7 +22,7 @@ class EResepPageController extends Controller
             abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
         }
 
-        $eresep->load('rme.pasien', 'items.item.itemUnits.satuan');
+        $eresep->load('rme.pasien', 'items.item.itemUnits.satuan', 'racikans.ingredients.item');
 
         if (! $eresep->rme || ! $eresep->rme->id_dokter || $eresep->rme->id_dokter !== $dokter->id_dokter) {
             abort(403, 'e-Resep bukan milik dokter ini.');
@@ -99,6 +101,95 @@ class EResepPageController extends Controller
             : redirect()->route('dokter.ui.eresep.index');
 
         return $redirect->with('success', 'e-Resep berhasil dibatalkan.');
+    }
+
+    public function createRacikan(Request $request, EResep $eresep, EResepService $service): RedirectResponse
+    {
+        $dokter = $this->currentDokter();
+        if (! $dokter) {
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
+        }
+
+        $payload = $request->validate($this->racikanRules());
+
+        try {
+            $service->createRacikan($eresep, $dokter, $this->racikanHeader($payload), $payload['ingredients']);
+        } catch (RuntimeException $e) {
+            return back()->withInput()->withErrors(['racikan' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'Racikan berhasil ditambahkan.');
+    }
+
+    public function updateRacikan(Request $request, EResep $eresep, EResepRacikan $racikan, EResepService $service): RedirectResponse
+    {
+        $dokter = $this->currentDokter();
+        if (! $dokter) {
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
+        }
+        $this->ensureRacikanBelongsToEresep($racikan, $eresep);
+
+        $payload = $request->validate($this->racikanRules());
+
+        try {
+            $service->updateRacikan($racikan, $dokter, $this->racikanHeader($payload), $payload['ingredients']);
+        } catch (RuntimeException $e) {
+            return back()->withInput()->withErrors(['racikan' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'Racikan berhasil diperbarui.');
+    }
+
+    public function deleteRacikan(EResep $eresep, EResepRacikan $racikan, EResepService $service): RedirectResponse
+    {
+        $dokter = $this->currentDokter();
+        if (! $dokter) {
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
+        }
+        $this->ensureRacikanBelongsToEresep($racikan, $eresep);
+
+        try {
+            $service->deleteRacikan($racikan, $dokter);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['racikan' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'Racikan berhasil dihapus.');
+    }
+
+    private function ensureRacikanBelongsToEresep(EResepRacikan $racikan, EResep $eresep): void
+    {
+        if ($racikan->id_eresep !== $eresep->id_eresep) {
+            abort(404);
+        }
+    }
+
+    private function racikanRules(): array
+    {
+        return [
+            'nama_racikan' => ['required', 'string', 'max:150'],
+            'qty_hasil' => ['required', 'numeric', 'gt:0', 'max:999999999.999'],
+            'satuan_hasil_snapshot' => ['required', 'string', 'max:30'],
+            'aturan_pakai' => ['nullable', 'string', 'max:150'],
+            'catatan' => ['nullable', 'string', 'max:5000'],
+            'ingredients' => ['required', 'array', 'min:1'],
+            'ingredients.*.id_item' => ['required', 'string'],
+            'ingredients.*.qty' => ['required', 'numeric', 'gt:0', 'max:999999999.999'],
+            'ingredients.*.satuan_snapshot' => ['required', 'string', 'max:20'],
+            'ingredients.*.dosis' => ['nullable', 'string', 'max:50'],
+            'ingredients.*.catatan_item' => ['nullable', 'string', 'max:5000'],
+        ];
+    }
+
+    private function racikanHeader(array $payload): array
+    {
+        return [
+            'nama_racikan' => $payload['nama_racikan'],
+            'qty_hasil' => $payload['qty_hasil'],
+            'satuan_hasil_snapshot' => $payload['satuan_hasil_snapshot'],
+            'aturan_pakai' => $payload['aturan_pakai'] ?? null,
+            'catatan' => $payload['catatan'] ?? null,
+        ];
     }
 
     private function currentDokter(): ?Dokter

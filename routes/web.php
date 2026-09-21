@@ -238,6 +238,9 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
         Route::put('/eresep/{eresep}', [EResepPageController::class, 'update'])->name('eresep.update');
         Route::post('/eresep/{eresep}/finalize', [EResepPageController::class, 'finalize'])->name('eresep.finalize');
         Route::post('/eresep/{id_eresep}/cancel', [EResepPageController::class, 'cancel'])->name('eresep.cancel');
+        Route::post('/eresep/{eresep}/racikan', [EResepPageController::class, 'createRacikan'])->name('eresep.racikan.store');
+        Route::put('/eresep/{eresep}/racikan/{racikan}', [EResepPageController::class, 'updateRacikan'])->name('eresep.racikan.update');
+        Route::delete('/eresep/{eresep}/racikan/{racikan}', [EResepPageController::class, 'deleteRacikan'])->name('eresep.racikan.destroy');
 
         Route::get('/rme', [RmeIndexPageController::class, 'index'])->name('rme.index');
         Route::get('/rme/{rme}', [RmePageController::class, 'show'])->name('rme.show');
