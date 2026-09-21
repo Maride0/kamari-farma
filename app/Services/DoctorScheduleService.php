@@ -88,6 +88,7 @@ class DoctorScheduleService
                 }
                 $onDuty = $at >= $start && $at < $end && $this->isActive($doctor);
                 $result[] = [
+                    'schedule_id' => $schedule->id,
                     'start' => $start, 'end' => $end,
                     'label' => $start->format('d/m H:i').'–'.$end->format('d/m H:i'),
                     'status' => ! $this->isActive($doctor) ? 'Tidak Praktik'

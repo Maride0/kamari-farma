@@ -103,11 +103,22 @@ class VisitRegistrationRecordService
                 ]);
             }
 
-            $rmeServiceDate = $lockedRme->registered_at?->setTimezone(config('app.timezone'))->toDateString()
-                ?? $lockedRme->tgl_kunjungan?->toDateString();
-            if ($rmeServiceDate !== $lockedRegistration->service_date->toDateString()) {
+            $registeredAt = $lockedRme->registered_at?->setTimezone(config('app.timezone'));
+            $sessionStart = $lockedRegistration->session_start_at;
+            $sessionEnd = $lockedRegistration->session_end_at;
+            $dateMatches = $registeredAt
+                ? ($registeredAt >= $sessionStart && $registeredAt < $sessionEnd)
+                : in_array(
+                    $lockedRme->tgl_kunjungan?->toDateString(),
+                    array_values(array_unique([
+                        $lockedRegistration->service_date->toDateString(),
+                        $sessionEnd->toDateString(),
+                    ])),
+                    true
+                );
+            if (! $dateMatches) {
                 throw ValidationException::withMessages([
-                    'id_rme' => 'Tanggal kunjungan RME tidak sesuai dengan sesi pendaftaran.',
+                    'id_rme' => 'Waktu kunjungan RME tidak sesuai dengan sesi pendaftaran.',
                 ]);
             }
 
@@ -123,6 +134,26 @@ class VisitRegistrationRecordService
             $lockedRegistration->save();
 
             return $lockedRegistration->refresh();
+        });
+    }
+
+    public function markInService(VisitRegistration $registration, ?CarbonInterface $startedAt = null): VisitRegistration
+    {
+        return DB::transaction(function () use ($registration, $startedAt) {
+            $locked = VisitRegistration::whereKey($registration->getKey())->lockForUpdate()->firstOrFail();
+            if (in_array($locked->queue_status, [
+                VisitRegistration::QUEUE_CANCELLED,
+                VisitRegistration::QUEUE_COMPLETED,
+                VisitRegistration::QUEUE_NO_SHOW,
+            ], true)) {
+                return $locked->refresh();
+            }
+
+            $locked->queue_status = VisitRegistration::QUEUE_IN_SERVICE;
+            $locked->started_at ??= $startedAt ?? CarbonImmutable::now(config('app.timezone'));
+            $locked->save();
+
+            return $locked->refresh();
         });
     }
 

@@ -6,6 +6,7 @@ use App\Models\Dokter;
 use App\Models\Rme;
 use App\Models\RmeLayanan;
 use App\Models\User;
+use App\Models\VisitRegistration;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -103,6 +104,7 @@ class RmeService
 
             $rme->status_rme = Rme::STATUS_FINAL;
             $rme->save();
+            $this->markRegistrationCompleted($rme);
 
             return $rme->refresh();
         });
@@ -114,6 +116,7 @@ class RmeService
             $rme = Rme::whereKey($rme->getKey())->lockForUpdate()->firstOrFail();
 
             if ($rme->status_rme === Rme::STATUS_CLAIMED && $rme->id_dokter === $dokter->id_dokter) {
+                $this->markRegistrationInService($rme);
                 return $rme->refresh();
             }
 
@@ -131,6 +134,7 @@ class RmeService
 
             $rme->status_rme = Rme::STATUS_CLAIMED;
             $rme->save();
+            $this->markRegistrationInService($rme);
 
             return $rme->refresh();
         });
@@ -174,6 +178,13 @@ class RmeService
                 throw new RuntimeException('RME tidak dapat dibatalkan karena sudah memiliki resep, layanan, transaksi, pembayaran, atau catatan akuntansi terkait.');
             }
 
+            $registration = $rme->visitRegistration()->first();
+            if ($registration) {
+                $registration->forceFill([
+                    'queue_status' => VisitRegistration::QUEUE_CANCELLED,
+                    'cancelled_at' => now(config('app.timezone')),
+                ])->save();
+            }
             $rme->delete();
         });
     }
@@ -200,6 +211,37 @@ class RmeService
         if ($rme->id_dokter !== $dokter->id_dokter) {
             throw new RuntimeException('RME bukan milik dokter ini.');
         }
+    }
+
+    private function markRegistrationInService(Rme $rme): void
+    {
+        $registration = $rme->visitRegistration()->lockForUpdate()->first();
+        if (! $registration || in_array($registration->queue_status, [
+            VisitRegistration::QUEUE_CANCELLED,
+            VisitRegistration::QUEUE_COMPLETED,
+            VisitRegistration::QUEUE_NO_SHOW,
+        ], true)) {
+            return;
+        }
+
+        $registration->queue_status = VisitRegistration::QUEUE_IN_SERVICE;
+        $registration->started_at ??= now(config('app.timezone'));
+        $registration->save();
+    }
+
+    private function markRegistrationCompleted(Rme $rme): void
+    {
+        $registration = $rme->visitRegistration()->lockForUpdate()->first();
+        if (! $registration || in_array($registration->queue_status, [
+            VisitRegistration::QUEUE_CANCELLED,
+            VisitRegistration::QUEUE_NO_SHOW,
+        ], true)) {
+            return;
+        }
+
+        $registration->queue_status = VisitRegistration::QUEUE_COMPLETED;
+        $registration->completed_at ??= now(config('app.timezone'));
+        $registration->save();
     }
 
     private function syncLayanan(Rme $rme, array $rows): void
