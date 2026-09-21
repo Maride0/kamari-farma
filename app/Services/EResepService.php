@@ -6,6 +6,8 @@ use App\Models\Dokter;
 use App\Models\DetailTransaksi;
 use App\Models\EResep;
 use App\Models\EResepItem;
+use App\Models\EResepRacikan;
+use App\Models\EResepRacikanIngredient;
 use App\Models\Item;
 use App\Models\Rme;
 use App\Models\TransaksiPenjualan;
@@ -198,8 +200,14 @@ class EResepService
                 throw new RuntimeException('e-Resep sudah final.');
             }
 
-            if ($eresep->items()->count() < 1) {
-                throw new RuntimeException('e-Resep harus memiliki minimal 1 item.');
+            if ($eresep->items()->count() < 1 && $eresep->racikans()->count() < 1) {
+                throw new RuntimeException('e-Resep harus memiliki minimal 1 item atau racikan.');
+            }
+
+            foreach ($eresep->racikans()->withCount('ingredients')->get() as $racikan) {
+                if ((float) $racikan->qty_hasil <= 0 || trim((string) $racikan->satuan_hasil_snapshot) === '' || $racikan->ingredients_count < 1) {
+                    throw new RuntimeException('Setiap racikan harus memiliki hasil dan minimal 1 bahan.');
+                }
             }
 
             $eresep->status_eresep = 'final';
@@ -207,6 +215,156 @@ class EResepService
 
             return $eresep->refresh();
         });
+    }
+
+    public function createRacikan(EResep $eresep, Dokter $dokter, array $header, array $ingredients): EResepRacikan
+    {
+        return DB::transaction(function () use ($eresep, $dokter, $header, $ingredients) {
+            $eresep = $this->lockMutablePrescription($eresep, $dokter);
+            $rows = $this->prepareRacikanIngredients($ingredients);
+
+            $racikan = new EResepRacikan([
+                'id_racikan' => $this->generateId('RCK'),
+                'id_eresep' => $eresep->id_eresep,
+                'nama_racikan' => $this->requiredText($header['nama_racikan'] ?? null, 'Nama racikan wajib diisi.', 150),
+                'qty_hasil' => $this->positiveDecimal($header['qty_hasil'] ?? null, 'Jumlah hasil racikan harus lebih besar dari 0.'),
+                'satuan_hasil_snapshot' => $this->requiredText($header['satuan_hasil_snapshot'] ?? $header['satuan_hasil'] ?? null, 'Satuan hasil racikan wajib diisi.', 30),
+                'aturan_pakai' => $this->optionalText($header['aturan_pakai'] ?? null, 150),
+                'catatan' => $this->optionalText($header['catatan'] ?? null, 5000),
+                'urutan' => ((int) $eresep->racikans()->max('urutan')) + 1,
+            ]);
+            $racikan->save();
+
+            $this->replaceRacikanIngredients($racikan, $rows);
+
+            return $racikan->load('ingredients');
+        });
+    }
+
+    public function updateRacikan(EResepRacikan $racikan, Dokter $dokter, array $header, array $ingredients): EResepRacikan
+    {
+        return DB::transaction(function () use ($racikan, $dokter, $header, $ingredients) {
+            $racikan = EResepRacikan::whereKey($racikan->getKey())->lockForUpdate()->firstOrFail();
+            $eresep = $this->lockMutablePrescription($racikan->eresep, $dokter);
+            $rows = $this->prepareRacikanIngredients($ingredients);
+
+            $racikan->fill([
+                'nama_racikan' => $this->requiredText($header['nama_racikan'] ?? $racikan->nama_racikan, 'Nama racikan wajib diisi.', 150),
+                'qty_hasil' => $this->positiveDecimal($header['qty_hasil'] ?? $racikan->qty_hasil, 'Jumlah hasil racikan harus lebih besar dari 0.'),
+                'satuan_hasil_snapshot' => $this->requiredText($header['satuan_hasil_snapshot'] ?? $header['satuan_hasil'] ?? $racikan->satuan_hasil_snapshot, 'Satuan hasil racikan wajib diisi.', 30),
+                'aturan_pakai' => array_key_exists('aturan_pakai', $header) ? $this->optionalText($header['aturan_pakai'], 150) : $racikan->aturan_pakai,
+                'catatan' => array_key_exists('catatan', $header) ? $this->optionalText($header['catatan'], 5000) : $racikan->catatan,
+            ]);
+            $racikan->save();
+            $this->replaceRacikanIngredients($racikan, $rows);
+
+            return $racikan->load('ingredients')->setRelation('eresep', $eresep);
+        });
+    }
+
+    public function deleteRacikan(EResepRacikan $racikan, Dokter $dokter): void
+    {
+        DB::transaction(function () use ($racikan, $dokter) {
+            $racikan = EResepRacikan::whereKey($racikan->getKey())->lockForUpdate()->firstOrFail();
+            $this->lockMutablePrescription($racikan->eresep, $dokter);
+            $racikan->delete();
+        });
+    }
+
+    private function lockMutablePrescription(EResep $eresep, Dokter $dokter): EResep
+    {
+        $eresep = EResep::whereKey($eresep->getKey())->lockForUpdate()->firstOrFail();
+        $rme = $eresep->rme()->lockForUpdate()->firstOrFail();
+
+        $this->ensureDoctorOwnsRme($rme, $dokter);
+        $this->ensureRmeAllowsPrescriptionChanges($rme);
+
+        if ($eresep->status_eresep !== 'draft') {
+            throw new RuntimeException('e-Resep sudah final, racikan tidak dapat diubah.');
+        }
+
+        return $eresep->refresh();
+    }
+
+    private function prepareRacikanIngredients(array $ingredients): array
+    {
+        if ($ingredients === []) {
+            throw new RuntimeException('Racikan harus memiliki minimal 1 bahan.');
+        }
+
+        $rows = [];
+        foreach (array_values($ingredients) as $index => $payload) {
+            $itemId = trim((string) ($payload['id_item'] ?? ''));
+            if ($itemId === '') {
+                throw new RuntimeException('Bahan racikan tidak valid.');
+            }
+
+            $item = Item::whereKey($itemId)->first();
+            if (! $item || $item->tipe_item !== 'obat' || ! $item->is_active) {
+                throw new RuntimeException('Bahan racikan harus berupa obat aktif.');
+            }
+
+            $unit = $this->racikanIngredientUnit($item, $payload['satuan_snapshot'] ?? $payload['satuan'] ?? null);
+            $rows[] = [
+                'id_item' => $item->id_item,
+                'nama_item_snapshot' => $item->nama_item,
+                'satuan_snapshot' => $unit,
+                'qty' => $this->positiveDecimal($payload['qty'] ?? null, 'Jumlah bahan racikan harus lebih besar dari 0.'),
+                'dosis' => $this->optionalText($payload['dosis'] ?? null, 50),
+                'catatan_item' => $this->optionalText($payload['catatan_item'] ?? null, 5000),
+                'urutan' => $index + 1,
+            ];
+        }
+
+        return $rows;
+    }
+
+    private function replaceRacikanIngredients(EResepRacikan $racikan, array $rows): void
+    {
+        $racikan->ingredients()->delete();
+        foreach ($rows as $row) {
+            $racikan->ingredients()->create($row);
+        }
+    }
+
+    private function racikanIngredientUnit(Item $item, mixed $requested): string
+    {
+        $requested = trim((string) ($requested ?? ''));
+        $unit = $requested !== '' ? $requested : trim((string) $item->prescriptionUnitCode());
+        if ($unit === '' || mb_strlen($unit) > 20) {
+            throw new RuntimeException('Satuan bahan racikan wajib diisi dan maksimal 20 karakter.');
+        }
+
+        return $unit;
+    }
+
+    private function positiveDecimal(mixed $value, string $message): string
+    {
+        if (! is_numeric($value) || (float) $value <= 0 || (float) $value > 999999999.999) {
+            throw new RuntimeException($message);
+        }
+
+        return number_format((float) $value, 3, '.', '');
+    }
+
+    private function requiredText(mixed $value, string $message, int $max): string
+    {
+        $value = trim((string) ($value ?? ''));
+        if ($value === '' || mb_strlen($value) > $max) {
+            throw new RuntimeException($message);
+        }
+
+        return $value;
+    }
+
+    private function optionalText(mixed $value, int $max): ?string
+    {
+        $value = $value === null ? null : trim((string) $value);
+        if ($value !== null && mb_strlen($value) > $max) {
+            throw new RuntimeException('Isi racikan melebihi batas yang diizinkan.');
+        }
+
+        return $value === '' ? null : $value;
     }
 
     private function ensureDoctorOwnsRme(Rme $rme, Dokter $dokter): void

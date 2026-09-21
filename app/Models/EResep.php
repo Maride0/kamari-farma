@@ -36,4 +36,11 @@ class EResep extends Model
     {
         return $this->hasMany(EResepItem::class, 'id_eresep', 'id_eresep');
     }
+
+    public function racikans(): HasMany
+    {
+        return $this->hasMany(EResepRacikan::class, 'id_eresep', 'id_eresep')
+            ->orderBy('urutan')
+            ->orderBy('id_racikan');
+    }
 }
