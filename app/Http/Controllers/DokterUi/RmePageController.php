@@ -35,11 +35,21 @@ class RmePageController extends Controller
 
         $rme->load('pasien', 'eResep', 'dokter.user', 'layanan', 'icd10Code');
         $icd10Codes = Icd10Code::orderBy('code')->get();
+        $medicalHistory = Rme::query()
+            ->with(['dokter.user', 'icd10Code'])
+            ->where('id_pasien', $rme->id_pasien)
+            ->where('status_rme', Rme::STATUS_FINAL)
+            ->where('id_rme', '!=', $rme->id_rme)
+            ->orderByDesc('registered_at')
+            ->orderByDesc('tgl_kunjungan')
+            ->orderByDesc('id_rme')
+            ->get();
 
         return view('dokter.ui.rme_show', [
             'rme' => $rme,
             'dokter' => $dokter,
             'icd10Options' => $icd10Codes,
+            'medicalHistory' => $medicalHistory,
         ]);
     }
 

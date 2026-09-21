@@ -1,0 +1,157 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Dokter;
+use App\Models\Pasien;
+use App\Models\Rme;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class RmeMedicalHistoryTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_previous_final_rme_is_shown_for_the_same_patient_and_current_rme_is_excluded(): void
+    {
+        $doctor = $this->doctor('HISTORY');
+        $patient = $this->patient('HISTORY');
+        $current = $this->rme($doctor, $patient, Rme::STATUS_CLAIMED, 'RME-CURRENT', 'Keluhan sekarang');
+        $previous = $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'RME-PREVIOUS', 'Keluhan terdahulu', [
+            'tgl_kunjungan' => '2026-09-10',
+            'pemeriksaan' => 'Demam ringan',
+            'assessment' => 'Infeksi saluran napas',
+            'tindakan' => 'Istirahat dan observasi',
+            'diagnosis_text' => 'ISPA',
+        ]);
+
+        $history = $this->historyMarkup($this->getCurrentRme($doctor, $current));
+
+        $this->assertStringContainsString('Riwayat Rekam Medis', $history);
+        $this->assertStringContainsString('RME-PREVIOUS', $history);
+        $this->assertStringContainsString('Keluhan terdahulu', $history);
+        $this->assertStringNotContainsString('RME-CURRENT', $history);
+        $this->assertSame($previous->id_rme, $previous->refresh()->id_rme);
+    }
+
+    public function test_history_is_scoped_to_patient_final_status_and_newest_first(): void
+    {
+        $doctor = $this->doctor('SCOPE');
+        $patient = $this->patient('SCOPE');
+        $otherPatient = $this->patient('OTHER');
+        $current = $this->rme($doctor, $patient, Rme::STATUS_CLAIMED, 'RME-SCOPE-CURRENT');
+        $older = $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'RME-OLDER', 'Older', ['tgl_kunjungan' => '2026-09-14']);
+        $newer = $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'RME-NEWER', 'Newer', ['tgl_kunjungan' => '2026-09-14']);
+        DB::table('rmes')->where('id_rme', $older->id_rme)->update(['registered_at' => '2026-09-14 08:00:00']);
+        DB::table('rmes')->where('id_rme', $newer->id_rme)->update(['registered_at' => '2026-09-14 10:00:00']);
+        $this->rme($doctor, $patient, Rme::STATUS_DRAFT, 'RME-DRAFT-HISTORY', 'Draft');
+        $this->rme($doctor, $patient, Rme::STATUS_CLAIMED, 'RME-CLAIMED-HISTORY', 'Claimed');
+        $this->rme($doctor, $otherPatient, Rme::STATUS_FINAL, 'RME-OTHER-PATIENT', 'Other patient');
+
+        $history = $this->historyMarkup($this->getCurrentRme($doctor, $current));
+
+        $this->assertStringContainsString('RME-NEWER', $history);
+        $this->assertStringContainsString('RME-OLDER', $history);
+        $this->assertStringNotContainsString('RME-DRAFT-HISTORY', $history);
+        $this->assertStringNotContainsString('RME-CLAIMED-HISTORY', $history);
+        $this->assertStringNotContainsString('RME-OTHER-PATIENT', $history);
+        $this->assertLessThan(strpos($history, 'RME-OLDER'), strpos($history, 'RME-NEWER'));
+        $this->assertSame(4, substr_count($history, '14/09/2026'));
+    }
+
+    public function test_history_is_read_only_and_nullable_clinical_fields_are_safe(): void
+    {
+        $doctor = $this->doctor('READONLY');
+        $patient = $this->patient('READONLY');
+        $current = $this->rme($doctor, $patient, Rme::STATUS_CLAIMED, 'RME-READONLY-CURRENT');
+        $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'RME-NULL-HISTORY', null, [
+            'keluhan' => null,
+            'pemeriksaan' => null,
+            'assessment' => null,
+            'tindakan' => null,
+            'diagnosis' => null,
+            'diagnosis_text' => null,
+        ]);
+
+        $history = $this->historyMarkup($this->getCurrentRme($doctor, $current));
+
+        $this->assertStringContainsString('RME-NULL-HISTORY', $history);
+        $this->assertStringContainsString('15/09/2026', $history);
+        $this->assertStringContainsString('>-<', str_replace(' ', '', $history));
+        $this->assertStringNotContainsString('<form', $history);
+        $this->assertStringNotContainsString('rme.update', $history);
+        $this->assertStringNotContainsString('rme.finalize', $history);
+        $this->assertStringNotContainsString('rme.cancel', $history);
+    }
+
+    public function test_current_rme_examination_page_still_renders_with_history_section(): void
+    {
+        $doctor = $this->doctor('CURRENT');
+        $patient = $this->patient('CURRENT');
+        $current = $this->rme($doctor, $patient, Rme::STATUS_CLAIMED, 'RME-CURRENT-PAGE');
+
+        $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $current))
+            ->assertOk()
+            ->assertSee('Catat Rekam Medis')
+            ->assertSee('Riwayat Rekam Medis');
+    }
+
+    private function getCurrentRme(Dokter $doctor, Rme $rme): string
+    {
+        return $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->getContent();
+    }
+
+    private function historyMarkup(string $html): string
+    {
+        return Str::before(
+            Str::after($html, '<section class="mt-8 rounded-xl border border-slate-200 bg-white p-5 shadow-sm" data-rme-history>'),
+            '</section>'
+        );
+    }
+
+    private function doctor(string $suffix): Dokter
+    {
+        $user = User::factory()->create([
+            'role' => 'dokter',
+            'status' => 'active',
+            'email_verified_at' => now(),
+        ]);
+
+        return Dokter::create([
+            'id_dokter' => 'DR-'.$suffix,
+            'user_id' => $user->id,
+            'spesialisasi' => 'umum',
+        ]);
+    }
+
+    private function patient(string $suffix): Pasien
+    {
+        return Pasien::create([
+            'id_pasien' => 'PSN-'.$suffix,
+            'no_rm' => 'RM-'.$suffix,
+            'nama_pasien' => 'Pasien '.$suffix,
+            'tgl_lahir' => '1990-01-01',
+            'jenis_kelamin' => 'L',
+        ]);
+    }
+
+    private function rme(Dokter $doctor, Pasien $patient, string $status, string $id, ?string $keluhan = null, array $overrides = []): Rme
+    {
+        return Rme::create(array_merge([
+            'id_rme' => $id,
+            'id_pasien' => $patient->id_pasien,
+            'id_dokter' => $doctor->id_dokter,
+            'tgl_kunjungan' => '2026-09-15',
+            'keluhan' => $keluhan,
+            'diagnosis_text' => 'Diagnosis '.$id,
+            'status_rme' => $status,
+        ], $overrides));
+    }
+}
