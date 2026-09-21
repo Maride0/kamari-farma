@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class RmeLayanan extends Model
 {
@@ -34,5 +35,12 @@ class RmeLayanan extends Model
     public function item(): BelongsTo
     {
         return $this->belongsTo(Item::class, 'id_item', 'id_item');
+    }
+
+    public function materials(): HasMany
+    {
+        return $this->hasMany(RmeLayananMaterial::class, 'rme_layanan_id')
+            ->orderBy('urutan')
+            ->orderBy('id');
     }
 }

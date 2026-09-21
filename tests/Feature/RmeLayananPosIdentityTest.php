@@ -109,6 +109,19 @@ class RmeLayananPosIdentityTest extends TestCase
         $this->assertSame(1, DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
             ->where('rme_layanan_id', $rme->layanan()->where('id_item', $nebulizer->id_item)->value('id'))
             ->count());
+
+        $nebulizerService = $rme->layanan()->where('id_item', $nebulizer->id_item)->firstOrFail();
+        $nebulizerService->delete();
+        $method->invoke($controller, $trx->refresh(), $rme->refresh());
+
+        $this->assertDatabaseMissing('detail_transaksis', [
+            'id_transaksi' => $trx->id_transaksi,
+            'rme_layanan_id' => $nebulizerService->id,
+        ]);
+        $this->assertDatabaseHas('detail_transaksis', [
+            'id_transaksi' => $trx->id_transaksi,
+            'rme_layanan_id' => $rme->layanan()->where('id_item', $consultation->id_item)->value('id'),
+        ]);
     }
 
     public function test_legacy_rme_service_without_item_identity_is_not_guessed_as_consultation(): void

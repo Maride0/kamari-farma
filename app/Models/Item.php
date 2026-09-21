@@ -44,6 +44,11 @@ class Item extends Model
         return $this->hasMany(ItemUnit::class, 'id_item', 'id_item');
     }
 
+    public function rmeLayananMaterials(): HasMany
+    {
+        return $this->hasMany(RmeLayananMaterial::class, 'id_item', 'id_item');
+    }
+
     public function baseUnit(): ?ItemUnit
     {
         $this->loadMissing('itemUnits.satuan');

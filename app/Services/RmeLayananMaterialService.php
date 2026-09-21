@@ -1,0 +1,127 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Dokter;
+use App\Models\Item;
+use App\Models\RmeLayanan;
+use App\Models\RmeLayananMaterial;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class RmeLayananMaterialService
+{
+    /**
+     * Atomically replace the clinical material collection for one service.
+     * The empty collection is valid: not every service consumes materials.
+     */
+    public function replaceMaterials(RmeLayanan $layanan, Dokter $dokter, array $rows): array
+    {
+        return DB::transaction(function () use ($layanan, $dokter, $rows) {
+            $layanan = $this->lockEditableService($layanan, $dokter);
+            $normalized = $this->normalizeRows($rows);
+
+            $itemIds = array_values(array_unique(array_column($normalized, 'id_item')));
+            $items = Item::query()
+                ->whereIn('id_item', $itemIds)
+                ->where('is_active', true)
+                ->whereIn('tipe_item', ['obat', 'lainnya'])
+                ->get(['id_item', 'nama_item'])
+                ->keyBy('id_item');
+
+            foreach ($normalized as $index => &$row) {
+                $item = $items->get($row['id_item']);
+                if (! $item) {
+                    throw ValidationException::withMessages([
+                        "materials.{$index}.id_item" => 'Material harus berupa obat atau barang fisik aktif.',
+                    ]);
+                }
+
+                $row['nama_item_snapshot'] = $item->nama_item;
+                $row['urutan'] = $index + 1;
+            }
+            unset($row);
+
+            // Delete only this service's children after every new row has been
+            // validated, so invalid input cannot leave a partial collection.
+            $layanan->materials()->delete();
+            foreach ($normalized as $row) {
+                $layanan->materials()->create($row + ['rme_layanan_id' => $layanan->id]);
+            }
+
+            return $layanan->materials()->orderBy('urutan')->orderBy('id')->get()->all();
+        });
+    }
+
+    public function delete(RmeLayananMaterial $material, Dokter $dokter): void
+    {
+        DB::transaction(function () use ($material, $dokter) {
+            $material = RmeLayananMaterial::whereKey($material->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+            $layanan = $material->rmeLayanan()->firstOrFail();
+            $this->lockEditableService($layanan, $dokter);
+            $material->delete();
+        });
+    }
+
+    private function lockEditableService(RmeLayanan $layanan, Dokter $dokter): RmeLayanan
+    {
+        $locked = RmeLayanan::whereKey($layanan->getKey())->lockForUpdate()->firstOrFail();
+        $rme = $locked->rme()->lockForUpdate()->first();
+
+        if (! $rme || $rme->status_rme !== \App\Models\Rme::STATUS_CLAIMED) {
+            throw ValidationException::withMessages([
+                'materials' => 'Material hanya dapat diubah saat pemeriksaan sedang berlangsung.',
+            ]);
+        }
+
+        if (! $rme->id_dokter || $rme->id_dokter !== $dokter->id_dokter) {
+            throw ValidationException::withMessages([
+                'materials' => 'Material layanan ini bukan milik dokter tersebut.',
+            ]);
+        }
+
+        return $locked;
+    }
+
+    private function normalizeRows(array $rows): array
+    {
+        $normalized = [];
+        foreach (array_values($rows) as $index => $row) {
+            $itemId = trim((string) ($row['id_item'] ?? ''));
+            $unit = trim((string) ($row['satuan_snapshot'] ?? ''));
+            $quantity = $row['qty'] ?? null;
+            $quantityString = trim((string) $quantity);
+
+            if ($itemId === '') {
+                throw ValidationException::withMessages([
+                    "materials.{$index}.id_item" => 'Material wajib dipilih.',
+                ]);
+            }
+            if ($unit === '' || mb_strlen($unit) > 30) {
+                throw ValidationException::withMessages([
+                    "materials.{$index}.satuan_snapshot" => 'Satuan penggunaan material wajib diisi dan maksimal 30 karakter.',
+                ]);
+            }
+            if (! preg_match('/^\d+(?:\.\d{1,3})?$/', $quantityString)
+                || (float) $quantity <= 0
+                || (float) $quantity > 999999999.999) {
+                throw ValidationException::withMessages([
+                    "materials.{$index}.qty" => 'Jumlah material harus lebih besar dari 0 dan tidak melebihi batas yang didukung.',
+                ]);
+            }
+
+            $normalized[] = [
+                'id_item' => $itemId,
+                'qty' => number_format((float) $quantity, 3, '.', ''),
+                'satuan_snapshot' => $unit,
+                'catatan' => array_key_exists('catatan', $row) && $row['catatan'] !== null
+                    ? trim((string) $row['catatan'])
+                    : null,
+            ];
+        }
+
+        return $normalized;
+    }
+}
