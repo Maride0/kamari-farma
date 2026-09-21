@@ -41,7 +41,11 @@ class PaymentService
                 ->latest('tgl_pembayaran')
                 ->first();
             if ($existingCashPayment) {
+                $trx->status_pembayaran = 'paid';
+                $trx->save();
+                app(InvoiceNumberService::class)->ensureInvoiceNumber($trx);
                 app(PaymentJournalService::class)->postCustomerPayment($existingCashPayment);
+                $this->ensurePharmacyQueueIfEligible($trx->refresh());
 
                 return $existingCashPayment->refresh();
             }
@@ -76,6 +80,7 @@ class PaymentService
             app(InvoiceNumberService::class)->ensureInvoiceNumber($trx);
 
             app(PaymentJournalService::class)->postCustomerPayment($pembayaran);
+            $this->ensurePharmacyQueueIfEligible($trx->refresh());
 
             return $pembayaran->refresh();
         });
@@ -194,6 +199,11 @@ class PaymentService
 
     public function handleMidtransSettlement(Pembayaran $pembayaran, array $payload): Pembayaran
     {
+        return DB::transaction(fn () => $this->handleMidtransSettlementInTransaction($pembayaran, $payload));
+    }
+
+    private function handleMidtransSettlementInTransaction(Pembayaran $pembayaran, array $payload): Pembayaran
+    {
         $gross = $this->parseAmount($payload['gross_amount'] ?? $pembayaran->gross_amount);
         if ($gross <= 0) {
             throw new RuntimeException('Gross amount tidak valid untuk settlement.');
@@ -239,25 +249,43 @@ class PaymentService
 
         app(PaymentJournalService::class)->postQrisSettlement($pembayaran);
 
+        if ($trx) {
+            $this->ensurePharmacyQueueIfEligible($trx->refresh());
+        }
+
         return $pembayaran->refresh();
+    }
+
+    /**
+     * Reconcile a successful payment with the pharmacy queue without making
+     * ineligible service-only payments fail. Unexpected queue/database errors
+     * still propagate and roll back the caller's payment transaction.
+     */
+    public function ensurePharmacyQueueIfEligible(TransaksiPenjualan $trx): void
+    {
+        $queueService = app(PharmacyPickupQueueService::class);
+        if ($queueService->qualifies($trx)) {
+            $queueService->ensureForPaidTransaction($trx);
+        }
     }
 
     public function syncQrisStatus(string $idTransaksi): Pembayaran
     {
         return DB::transaction(function () use ($idTransaksi) {
-            $pembayaran = Pembayaran::with('transaksiPenjualan')
-                ->where('id_transaksi', $idTransaksi)
-                ->latest('created_at')
-                ->lockForUpdate()
-                ->firstOrFail();
+            $trx = TransaksiPenjualan::whereKey($idTransaksi)->lockForUpdate()->firstOrFail();
+            $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
+                ->latest('created_at')->lockForUpdate()->firstOrFail();
 
             if ($pembayaran->metode_pembayaran !== 'qris') {
                 throw new RuntimeException('Status sinkronisasi hanya tersedia untuk pembayaran QRIS.');
             }
 
-            $trx = $pembayaran->transaksiPenjualan;
+            $pembayaran->setRelation('transaksiPenjualan', $trx);
             if (in_array($pembayaran->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true)
                 && $trx?->status_pembayaran === 'paid') {
+                if ($trx) {
+                    $this->ensurePharmacyQueueIfEligible($trx->refresh());
+                }
                 return $pembayaran;
             }
 

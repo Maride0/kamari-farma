@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
+use App\Models\TransaksiPenjualan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -33,7 +34,15 @@ class MidtransWebhookService
                 return null;
             }
 
-            $pembayaran = Pembayaran::where('order_id', $orderId)->lockForUpdate()->first();
+            // Keep the payment lock order aligned with cash/recovery paths:
+            // transaction first, then payment. This avoids a transaction/payment
+            // inversion when queue reconciliation subsequently locks the transaction.
+            $paymentKey = Pembayaran::where('order_id', $orderId)->value('id_pembayaran');
+            $unlockedPayment = $paymentKey ? Pembayaran::find($paymentKey) : null;
+            $transaction = $unlockedPayment?->transaksiPenjualan
+                ? TransaksiPenjualan::whereKey($unlockedPayment->id_transaksi)->lockForUpdate()->first()
+                : null;
+            $pembayaran = $paymentKey ? Pembayaran::whereKey($paymentKey)->lockForUpdate()->first() : null;
             if (! $pembayaran) {
                 Log::warning('midtrans.webhook', [
                     'order_id' => $orderId,
@@ -51,6 +60,9 @@ class MidtransWebhookService
                 ->where('ref_id', $pembayaran->id_pembayaran)
                 ->exists();
             if ($hasJournal) {
+                if ($pembayaran->transaksiPenjualan) {
+                    app(PaymentService::class)->ensurePharmacyQueueIfEligible($pembayaran->transaksiPenjualan);
+                }
                 Log::info('midtrans.webhook', [
                     'order_id' => $orderId,
                     'transaction_status' => $status,
@@ -67,6 +79,9 @@ class MidtransWebhookService
             $isSettlementSuccess = $status === 'settlement';
             if ($alreadySettled && ! $hasJournal && ($isSettlementSuccess || $isCaptureSuccess)) {
                 app(PaymentJournalService::class)->postQrisSettlement($pembayaran);
+                if ($pembayaran->transaksiPenjualan) {
+                    app(PaymentService::class)->ensurePharmacyQueueIfEligible($pembayaran->transaksiPenjualan);
+                }
                 Log::info('midtrans.webhook', [
                     'order_id' => $orderId,
                     'transaction_status' => $status,
@@ -79,6 +94,9 @@ class MidtransWebhookService
                 return $pembayaran;
             }
             if ($alreadySettled && ! in_array($status, ['settlement', 'capture'], true)) {
+                if ($pembayaran->transaksiPenjualan) {
+                    app(PaymentService::class)->ensurePharmacyQueueIfEligible($pembayaran->transaksiPenjualan);
+                }
                 Log::warning('midtrans.webhook', [
                     'order_id' => $orderId,
                     'transaction_status' => $status,
