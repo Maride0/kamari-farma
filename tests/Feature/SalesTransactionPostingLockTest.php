@@ -25,6 +25,7 @@ use App\Services\TransaksiPostingService;
 use App\Services\IndonesianNumberToWords;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -782,6 +783,119 @@ class SalesTransactionPostingLockTest extends TestCase
 
         $this->assertSame('unpaid', $payment->refresh()->status_pembayaran);
         $this->assertDatabaseCount('jurnal_entries', 0);
+    }
+
+    public function test_qris_status_sync_processes_remote_settlement_through_existing_lifecycle(): void
+    {
+        $fixture = $this->fixture();
+        $payment = $this->qrisPayment($fixture['trx'], 2000);
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/*/status' => Http::response([
+                'order_id' => $payment->order_id,
+                'transaction_status' => 'settlement',
+                'fraud_status' => 'accept',
+                'gross_amount' => '2000.00',
+                'settlement_time' => '2027-02-03 14:25:30',
+                'transaction_id' => 'MID-SYNC-SETTLEMENT',
+            ], 200),
+        ]);
+
+        $result = app(PaymentService::class)->syncQrisStatus($fixture['trx']->id_transaksi);
+
+        $this->assertSame('paid_by_customer', $result->status_pembayaran);
+        $this->assertSame('paid', $fixture['trx']->refresh()->status_pembayaran);
+        $this->assertSame('MID-SYNC-SETTLEMENT', $result->refresh()->midtrans_transaction_id);
+        $this->assertGreaterThan(0, JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->count());
+    }
+
+    public function test_repeated_qris_status_sync_and_later_webhook_are_idempotent(): void
+    {
+        $fixture = $this->fixture();
+        $payment = $this->qrisPayment($fixture['trx'], 2000);
+        $payload = [
+            'order_id' => $payment->order_id,
+            'transaction_status' => 'settlement',
+            'fraud_status' => 'accept',
+            'gross_amount' => '2000.00',
+            'settlement_time' => '2027-02-03 14:25:30',
+            'transaction_id' => 'MID-SYNC-REPEAT',
+        ];
+        Http::fake(['https://api.sandbox.midtrans.com/v2/*/status' => Http::response($payload, 200)]);
+
+        app(PaymentService::class)->syncQrisStatus($fixture['trx']->id_transaksi);
+        $firstCount = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->count();
+        app(PaymentService::class)->syncQrisStatus($fixture['trx']->id_transaksi);
+        app(MidtransWebhookService::class)->handle($payload);
+
+        $this->assertGreaterThan(0, $firstCount);
+        $this->assertSame($firstCount, JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->count());
+    }
+
+    public function test_qris_status_sync_keeps_pending_unpaid_without_posting(): void
+    {
+        $fixture = $this->fixture();
+        $payment = $this->qrisPayment($fixture['trx'], 2000);
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/*/status' => Http::response([
+                'order_id' => $payment->order_id,
+                'transaction_status' => 'pending',
+                'gross_amount' => '2000.00',
+            ], 200),
+        ]);
+
+        $result = app(PaymentService::class)->syncQrisStatus($fixture['trx']->id_transaksi);
+
+        $this->assertSame('unpaid', $result->status_pembayaran);
+        $this->assertSame('unpaid', $fixture['trx']->refresh()->status_pembayaran);
+        $this->assertDatabaseCount('jurnal_entries', 0);
+    }
+
+    public function test_qris_status_sync_rejects_order_and_amount_mismatches_without_mutation(): void
+    {
+        $fixture = $this->fixture();
+        $payment = $this->qrisPayment($fixture['trx'], 2000);
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/*/status' => Http::sequence()
+                ->push(['order_id' => 'OTHER-ORDER', 'transaction_status' => 'settlement', 'gross_amount' => '2000.00'], 200)
+                ->push(['order_id' => $payment->order_id, 'transaction_status' => 'settlement', 'gross_amount' => '1999.00'], 200),
+        ]);
+
+        $this->expectException(RuntimeException::class);
+        try {
+            app(PaymentService::class)->syncQrisStatus($fixture['trx']->id_transaksi);
+        } catch (RuntimeException $exception) {
+            $this->assertSame('unpaid', $payment->refresh()->status_pembayaran);
+            $this->assertSame('unpaid', $fixture['trx']->refresh()->status_pembayaran);
+            $this->assertDatabaseCount('jurnal_entries', 0);
+            throw $exception;
+        }
+    }
+
+    public function test_cashier_qris_status_route_is_authorized_and_non_qris_is_rejected(): void
+    {
+        $fixture = $this->fixture();
+        $this->qrisPayment($fixture['trx'], 2000);
+        $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]))
+            ->assertOk()
+            ->assertSee('Cek Status QRIS');
+
+        $this->actingAs($fixture['doctor']->user)
+            ->postJson(route('kasir.pos.transaksi.sync-qris-status', $fixture['trx']))
+            ->assertForbidden();
+
+        $cashFixture = $this->fixture();
+        Pembayaran::create([
+            'id_pembayaran' => 'CASH-'.$this->nextId(),
+            'id_transaksi' => $cashFixture['trx']->id_transaksi,
+            'metode_pembayaran' => 'cash',
+            'status_pembayaran' => 'unpaid',
+            'gross_amount' => 2000,
+        ]);
+        $this->actingAs($cashFixture['cashier']->user)
+            ->postJson(route('kasir.pos.transaksi.sync-qris-status', $cashFixture['trx']))
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Status sinkronisasi hanya tersedia untuk pembayaran QRIS.');
     }
 
     public function test_qris_medicine_settlement_posts_net_clearing_mdr_and_gross_revenue(): void

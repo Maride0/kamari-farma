@@ -600,6 +600,25 @@ class KasirPosController extends Controller
         return response()->json(['success' => true]);
     }
 
+    public function syncQrisStatus(string $id_transaksi): JsonResponse
+    {
+        $this->requireKasir();
+
+        try {
+            $pembayaran = app(PaymentService::class)->syncQrisStatus($id_transaksi);
+        } catch (ModelNotFoundException $exception) {
+            return response()->json(['message' => 'Pembayaran QRIS tidak ditemukan.'], 404);
+        } catch (RuntimeException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'status_pembayaran' => $pembayaran->status_pembayaran,
+            'transaksi_status' => $pembayaran->transaksiPenjualan?->status_pembayaran,
+        ]);
+    }
+
     public function addItem(Request $request, string $id_transaksi): RedirectResponse
     {
         $kasir = $this->requireKasir();

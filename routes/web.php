@@ -144,6 +144,8 @@ Route::middleware(['auth', 'verified'])
             ->name('pos.transaksi.discount');
         Route::post('/pos/transaksi/{id_transaksi}/reset-payment', [KasirPosController::class, 'resetPayment'])
             ->name('pos.transaksi.reset-payment');
+        Route::post('/pos/transaksi/{id_transaksi}/sync-qris-status', [KasirPosController::class, 'syncQrisStatus'])
+            ->name('pos.transaksi.sync-qris-status');
         Route::delete('/transaksi/{id_transaksi}', [KasirPosController::class, 'destroyTransaction'])
             ->name('pos.transaksi.destroy');
 

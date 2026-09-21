@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use RuntimeException;
 use App\Services\TransaksiPostingService;
+use App\Services\MidtransWebhookService;
 
 class PaymentService
 {
@@ -239,6 +240,69 @@ class PaymentService
         app(PaymentJournalService::class)->postQrisSettlement($pembayaran);
 
         return $pembayaran->refresh();
+    }
+
+    public function syncQrisStatus(string $idTransaksi): Pembayaran
+    {
+        return DB::transaction(function () use ($idTransaksi) {
+            $pembayaran = Pembayaran::with('transaksiPenjualan')
+                ->where('id_transaksi', $idTransaksi)
+                ->latest('created_at')
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($pembayaran->metode_pembayaran !== 'qris') {
+                throw new RuntimeException('Status sinkronisasi hanya tersedia untuk pembayaran QRIS.');
+            }
+
+            $trx = $pembayaran->transaksiPenjualan;
+            if (in_array($pembayaran->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true)
+                && $trx?->status_pembayaran === 'paid') {
+                return $pembayaran;
+            }
+
+            if (! in_array($pembayaran->status_pembayaran, ['unpaid', 'pending', 'created', 'authorize'], true)) {
+                throw new RuntimeException('Pembayaran QRIS tidak sedang menunggu status.');
+            }
+
+            if (! $trx || $trx->status_pembayaran !== 'unpaid') {
+                throw new RuntimeException('Transaksi QRIS sudah selesai atau tidak ditemukan.');
+            }
+
+            $orderId = trim((string) $pembayaran->order_id);
+            if ($orderId === '') {
+                throw new RuntimeException('Order ID Midtrans tidak tersedia.');
+            }
+
+            $remote = app(MidtransHttpClient::class)->getTransactionStatus($orderId);
+            $remoteOrderId = trim((string) ($remote['order_id'] ?? ''));
+            if ($remoteOrderId !== $orderId) {
+                throw new RuntimeException('Order ID Midtrans tidak cocok dengan pembayaran lokal.');
+            }
+
+            $remoteGross = $this->parseAmount($remote['gross_amount'] ?? null);
+            $expectedGross = (int) ($pembayaran->gross_amount ?: $trx->total);
+            if ($remoteGross <= 0 || $remoteGross !== $expectedGross) {
+                throw new RuntimeException('Nominal transaksi Midtrans tidak cocok dengan pembayaran lokal.');
+            }
+
+            $remoteStatus = strtolower(trim((string) ($remote['transaction_status'] ?? '')));
+            if (! in_array($remoteStatus, ['settlement', 'capture', 'pending', 'expire', 'cancel', 'deny', 'failure'], true)) {
+                throw new RuntimeException('Status transaksi Midtrans belum didukung untuk sinkronisasi.');
+            }
+
+            $payload = $remote;
+            $payload['order_id'] = $remoteOrderId;
+            $payload['gross_amount'] = (string) $remoteGross;
+            $payload['transaction_status'] = $remoteStatus;
+
+            $synced = app(MidtransWebhookService::class)->handle($payload);
+            if (! $synced) {
+                throw new RuntimeException('Status pembayaran Midtrans tidak dapat diproses.');
+            }
+
+            return $synced->refresh();
+        });
     }
 
     private function resolveTotalTagihan(TransaksiPenjualan $trx): int

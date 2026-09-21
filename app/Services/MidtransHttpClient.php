@@ -7,6 +7,39 @@ use RuntimeException;
 
 class MidtransHttpClient
 {
+    public function getTransactionStatus(string $orderId): array
+    {
+        $serverKey = config('midtrans.server_key');
+        if (! $serverKey) {
+            throw new RuntimeException('Midtrans server key belum dikonfigurasi.');
+        }
+
+        $baseUrl = config('midtrans.is_production')
+            ? 'https://api.midtrans.com'
+            : 'https://api.sandbox.midtrans.com';
+
+        try {
+            $response = Http::withBasicAuth($serverKey, '')
+                ->acceptJson()
+                ->connectTimeout(10)
+                ->timeout(30)
+                ->retry(2, 300)
+                ->get($baseUrl.'/v2/'.rawurlencode($orderId).'/status');
+        } catch (\Throwable $exception) {
+            throw new RuntimeException('Gagal terhubung ke layanan status Midtrans.', 0, $exception);
+        }
+
+        if (! $response->successful()) {
+            throw new RuntimeException(sprintf(
+                'Gagal mengambil status transaksi Midtrans: HTTP %s %s',
+                $response->status(),
+                $response->body()
+            ));
+        }
+
+        return $response->json() ?? [];
+    }
+
     public function createSnapTransaction(array $payload): array
     {
         if (filter_var(config('midtrans.fake', false), FILTER_VALIDATE_BOOLEAN)) {

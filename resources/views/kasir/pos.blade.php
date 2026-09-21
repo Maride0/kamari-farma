@@ -619,6 +619,14 @@
                             >
                                 Lanjutkan pembayaran
                             </button>
+                            <button
+                                type="button"
+                                id="qris-status-button"
+                                class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                                @if (! $selected || $paymentDisabled) disabled @endif
+                            >
+                                Cek Status QRIS
+                            </button>
                         @elseif ($qrisHasPayment && $qrisIsFailed)
                             <div class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-700">
                                 QRIS kadaluarsa/gagal. Silakan buat QRIS baru.
@@ -695,6 +703,7 @@
             const cashChange = document.getElementById('cash-change');
             const cashPayButton = document.getElementById('cash-pay-button');
             const qrisPayButton = document.getElementById('qris-pay-button');
+            const qrisStatusButton = document.getElementById('qris-status-button');
             const qrisResult = document.getElementById('qris-result');
             const paymentTabs = document.querySelectorAll('[data-payment-tab]');
             const paymentCash = document.getElementById('payment-cash');
@@ -870,6 +879,37 @@
                 }).then(() => window.location.reload());
             };
 
+            const syncQrisStatus = () => {
+                if (!selectedId || !qrisStatusButton) {
+                    return;
+                }
+                qrisStatusButton.disabled = true;
+                showQrisMessage('Memeriksa status QRIS...');
+                fetch(`{{ route('kasir.pos.transaksi.sync-qris-status', '__ID__') }}`.replace('__ID__', selectedId), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken || '',
+                        Accept: 'application/json',
+                    },
+                }).then(async (response) => {
+                    const payload = await response.json().catch(() => ({}));
+                    if (!response.ok || payload.success === false) {
+                        showQrisMessage(payload.message || 'Status QRIS belum dapat disinkronkan.');
+                        qrisStatusButton.disabled = false;
+                        return;
+                    }
+                    if (payload.transaksi_status === 'paid') {
+                        window.location.href = `{{ route('kasir.pos.index') }}?paid=${encodeURIComponent(selectedId)}`;
+                        return;
+                    }
+                    window.location.reload();
+                }).catch(() => {
+                    showQrisMessage('Gagal memeriksa status QRIS.');
+                    qrisStatusButton.disabled = false;
+                });
+            };
+
             openProduct?.addEventListener('click', () => openDrawer('product'));
             openPayment?.addEventListener('click', () => openDrawer('payment'));
             closeButton?.addEventListener('click', closeDrawer);
@@ -889,6 +929,7 @@
                     openCancelModal();
                 });
             }
+            qrisStatusButton?.addEventListener('click', syncQrisStatus);
             cancelClose?.addEventListener('click', closeCancelModal);
             cancelModal?.addEventListener('click', (event) => {
                 if (event.target === cancelModal) {
