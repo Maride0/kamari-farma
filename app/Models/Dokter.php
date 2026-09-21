@@ -22,6 +22,7 @@ class Dokter extends Model
         'nomor_str',
         'nomor_izin_praktik',
         'spesialisasi',
+        'standard_service_duration_minutes',
         'jadwal_praktek',
         'persentase_fee',
     ];

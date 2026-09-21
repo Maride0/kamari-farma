@@ -122,6 +122,7 @@ class DokterController extends Controller
             'nomor_str' => ['nullable', 'string', 'max:50'],
             'nomor_izin_praktik' => ['nullable', 'string', 'max:50'],
             'spesialisasi' => ['required', Rule::in(['umum', 'gigi', 'anak', 'penyakit_dalam', 'lainnya'])],
+            'standard_service_duration_minutes' => ['nullable', 'integer', 'min:1', 'max:1440'],
             'jadwal_praktek' => ['nullable', 'string', 'max:255'],
         ];
 

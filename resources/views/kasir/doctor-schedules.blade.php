@@ -20,7 +20,13 @@
                         @endphp
                         <tr class="border-t border-slate-100">
                             <td class="p-2">{{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}</td>
-                            <td class="p-2">{{ $intervalLabel }}</td>
+                            <td class="p-2">{{ $intervalLabel }}
+                                @if ($interval['capacity']['configured'])
+                                    <div class="text-xs text-slate-500">{{ $interval['capacity']['full'] ? 'Penuh' : 'Tersisa '.$interval['capacity']['remaining'] }} · {{ $interval['capacity']['used'] }}/{{ $interval['capacity']['capacity'] }} pasien</div>
+                                @else
+                                    <div class="text-xs text-amber-600">Kapasitas belum diatur</div>
+                                @endif
+                            </td>
                             <td class="p-2">{{ $interval['status'] }}</td>
                         </tr>
                     @empty

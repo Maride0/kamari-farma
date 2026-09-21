@@ -57,7 +57,15 @@
                             $doctorTodayHours = $onDuty->mapWithKeys(function ($row) {
                                 return [$row['doctor']->id_dokter => collect($row['intervals'])->map(function ($interval) {
                                     $label = $interval['start']->format('H:i').'–'.$interval['end']->format('H:i');
-                                    return $interval['start']->isSameDay($interval['end']) ? $label : $label.' (+1 hari)';
+                                    $label .= $interval['start']->isSameDay($interval['end']) ? '' : ' (+1 hari)';
+                                    if ($interval['capacity']['configured']) {
+                                        $label .= $interval['capacity']['full']
+                                            ? ' · Penuh '.$interval['capacity']['used'].'/'.$interval['capacity']['capacity']
+                                            : ' · '.$interval['capacity']['used'].'/'.$interval['capacity']['capacity'].' pasien';
+                                    } else {
+                                        $label .= ' · Kapasitas belum diatur';
+                                    }
+                                    return $label;
                                 })->values()->all()];
                             })->all();
                         @endphp
@@ -179,8 +187,9 @@
                             if (!response.ok) throw new Error();
                             const payload = await response.json();
                             session.innerHTML = '<option value="">Pilih jam praktik</option>';
-                            payload.data.forEach((item) => { const option = document.createElement('option'); option.value = item.schedule_id; option.textContent = item.label; session.appendChild(option); });
-                            session.disabled = payload.data.length === 0; submit.disabled = payload.data.length === 0;
+                            payload.data.forEach((item) => { const option = document.createElement('option'); option.value = item.schedule_id; const capacity = item.capacity; option.textContent = capacity.configured ? (capacity.full ? item.label + ' · Penuh • ' + capacity.used + ' / ' + capacity.capacity + ' pasien' : item.label + ' · ' + capacity.used + ' / ' + capacity.capacity + ' pasien · Tersisa ' + capacity.remaining) : item.label + ' · Kapasitas belum diatur'; option.disabled = capacity.full; session.appendChild(option); });
+                            const selectable = payload.data.some((item) => !item.capacity.full);
+                            session.disabled = payload.data.length === 0; submit.disabled = !selectable;
                             if (!payload.data.length) message.textContent = 'Tidak ada sesi praktik yang tersedia pada tanggal tersebut.';
                         } catch (error) { session.innerHTML = '<option value="">Sesi tidak tersedia</option>'; message.textContent = 'Sesi praktik tidak dapat dimuat.'; }
                     };

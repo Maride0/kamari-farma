@@ -159,6 +159,10 @@ class PhoneReservationTest extends TestCase
         $schedule->update(['start_time' => '10:00', 'end_time' => '13:00']);
         $this->assertSame('09:00', $registration->refresh()->session_start_at->format('H:i'));
         $this->assertSame('12:00', $registration->session_end_at->format('H:i'));
+        $this->actingAs($cashier)->getJson(route('kasir.pendaftaran.sessions', [
+            'id_dokter' => $doctor->id_dokter,
+            'service_date' => '2026-09-22',
+        ]))->assertOk()->assertJsonPath('data.0.label', '09:00–12:00');
         $schedule->delete();
 
         $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))

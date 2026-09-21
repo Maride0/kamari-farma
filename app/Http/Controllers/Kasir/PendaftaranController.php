@@ -15,13 +15,14 @@ use App\Services\DoctorScheduleService;
 use App\Services\VisitRegistrationService;
 use App\Services\VisitRegistrationRecordService;
 use App\Services\VisitRegistrationQueueService;
+use App\Services\VisitRegistrationCapacityService;
 use Carbon\CarbonImmutable;
 use Illuminate\View\View;
 use RuntimeException;
 
 class PendaftaranController extends Controller
 {
-    public function index(Request $request, DoctorScheduleService $schedules): View
+    public function index(Request $request, DoctorScheduleService $schedules, VisitRegistrationCapacityService $capacity): View
     {
         $at = $schedules->now();
         $today = $at->toDateString();
@@ -32,7 +33,7 @@ class PendaftaranController extends Controller
 
         $dokters = Dokter::query()
             ->with(['user', 'practiceSchedules'])
-            ->select('id_dokter', 'user_id', 'jadwal_praktek')
+            ->select('id_dokter', 'user_id', 'jadwal_praktek', 'standard_service_duration_minutes')
             ->orderBy('id_dokter')
             ->get();
 
@@ -59,10 +60,25 @@ class PendaftaranController extends Controller
             ->limit(50)
             ->get();
 
-        $scheduleRows = $dokters->map(fn ($doctor) => [
-            'doctor' => $doctor, 'intervals' => $schedules->today($doctor, $at),
-            'current' => $schedules->currentInterval($doctor, $at),
-        ]);
+        $scheduleRows = $dokters->map(function ($doctor) use ($schedules, $capacity, $at) {
+            $intervals = collect($schedules->today($doctor, $at))->map(function (array $interval) use ($doctor, $capacity) {
+                [$start, $end] = $capacity->occurrenceBounds($interval['schedule_id'], $interval['start'], $interval['start'], $interval['end']);
+                return $interval + [
+                    'start' => $start,
+                    'end' => $end,
+                    'capacity' => $capacity->describe($doctor, $interval['schedule_id'], $start, $end),
+                ];
+            })->all();
+            $current = $schedules->currentInterval($doctor, $at);
+            if ($current !== null) {
+                [$start, $end] = $capacity->occurrenceBounds($current['schedule_id'], $current['start'], $current['start'], $current['end']);
+                $current['start'] = $start;
+                $current['end'] = $end;
+                $current['capacity'] = $capacity->describe($doctor, $current['schedule_id'], $start, $end);
+            }
+
+            return ['doctor' => $doctor, 'intervals' => $intervals, 'current' => $current];
+        });
         $onDuty = $scheduleRows->filter(fn ($row) => $row['current'] !== null);
 
         return view('kasir.pendaftaran', compact('pasiens', 'dokters', 'drafts', 'reservations', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
@@ -83,7 +99,7 @@ class PendaftaranController extends Controller
             ->with('success', 'Pendaftaran berhasil dibuat.');
     }
 
-    public function sessions(Request $request, DoctorScheduleService $schedules): JsonResponse
+    public function sessions(Request $request, DoctorScheduleService $schedules, VisitRegistrationCapacityService $capacity): JsonResponse
     {
         $payload = $request->validate([
             'id_dokter' => ['required', 'string', 'exists:dokters,id_dokter'],
@@ -93,10 +109,20 @@ class PendaftaranController extends Controller
         $sessions = $schedules->sessionsForDate($doctor, $payload['service_date']);
 
         return response()->json([
-            'data' => collect($sessions)->map(fn (array $session) => [
-                'schedule_id' => $session['schedule_id'],
-                'label' => $session['label'],
-            ])->values(),
+            'data' => collect($sessions)->map(function (array $session) use ($doctor, $capacity) {
+                [$start, $end] = $capacity->occurrenceBounds($session['schedule_id'], $session['start'], $session['start'], $session['end']);
+                $availability = $capacity->describe($doctor, $session['schedule_id'], $start, $end);
+                $label = $start->format('H:i').'–'.$end->format('H:i');
+                if (! $start->isSameDay($end)) {
+                    $label .= ' (+1 hari)';
+                }
+
+                return [
+                    'schedule_id' => $session['schedule_id'],
+                    'label' => $label,
+                    'capacity' => $availability,
+                ];
+            })->values(),
         ]);
     }
 

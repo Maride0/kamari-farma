@@ -19,6 +19,13 @@ use Illuminate\Validation\ValidationException;
  */
 class VisitRegistrationRecordService
 {
+    private ?VisitRegistrationCapacityService $capacity = null;
+
+    public function __construct(?VisitRegistrationCapacityService $capacity = null)
+    {
+        $this->capacity = $capacity;
+    }
+
     public function create(
         Pasien|string $pasien,
         Dokter|string $dokter,
@@ -64,10 +71,13 @@ class VisitRegistrationRecordService
             }
 
             [$start, $end] = $this->sessionBounds($date, $schedule->start_time, $schedule->end_time);
+            [$start, $end] = ($this->capacity ??= app(VisitRegistrationCapacityService::class))
+                ->occurrenceBounds($schedule->getKey(), $date, $start, $end);
             if ($source === VisitRegistration::SOURCE_RESERVATION
                 && $end <= CarbonImmutable::now(config('app.timezone'))) {
                 throw ValidationException::withMessages(['service_date' => 'Sesi praktik yang dipilih sudah selesai.']);
             }
+            ($this->capacity ??= app(VisitRegistrationCapacityService::class))->assertAvailable($doctor, $schedule, $start, $end);
             $nextQueue = ((int) VisitRegistration::query()
                 ->where('doctor_practice_schedule_id', $schedule->getKey())
                 ->whereDate('service_date', $date->toDateString())
