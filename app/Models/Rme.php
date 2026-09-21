@@ -101,4 +101,9 @@ class Rme extends Model
     {
         return $this->hasMany(TransaksiPenjualan::class, 'id_rme', 'id_rme');
     }
+
+    public function visitRegistration(): HasOne
+    {
+        return $this->hasOne(VisitRegistration::class, 'id_rme', 'id_rme');
+    }
 }

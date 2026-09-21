@@ -69,6 +69,11 @@ class Dokter extends Model
         return $this->hasMany(Rme::class, 'id_dokter', 'id_dokter');
     }
 
+    public function visitRegistrations(): HasMany
+    {
+        return $this->hasMany(VisitRegistration::class, 'id_dokter', 'id_dokter');
+    }
+
     public function transaksiPenjualans(): HasMany
     {
         return $this->hasMany(TransaksiPenjualan::class, 'id_dokter', 'id_dokter');
