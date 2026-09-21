@@ -32,6 +32,7 @@ use App\Http\Controllers\DokterUi\EresepIndexPageController;
 use App\Http\Controllers\DokterUi\EResepPageController;
 use App\Http\Controllers\DokterUi\ItemJasaController;
 use App\Http\Controllers\DokterUi\ItemSearchController;
+use App\Http\Controllers\DokterUi\ItemMaterialController;
 use App\Http\Controllers\DokterUi\PasienPageController;
 use App\Http\Controllers\DokterUi\PasienSearchController;
 use App\Http\Controllers\DokterUi\RmeIndexPageController;
@@ -228,6 +229,7 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
 
         Route::get('/items/search', ItemSearchController::class)->name('items.search');
         Route::get('/items/jasa', ItemJasaController::class)->name('items.jasa');
+        Route::get('/items/materials', ItemMaterialController::class)->name('items.materials');
 
         Route::get('/eresep', [EresepIndexPageController::class, 'index'])->name('eresep.index');
         Route::get('/eresep/create', [EresepCreatePageController::class, 'create'])->name('eresep.create');
@@ -246,6 +248,7 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
         Route::get('/rme/{rme}', [RmePageController::class, 'show'])->name('rme.show');
         Route::post('/rme/{rme}/claim', [RmePageController::class, 'claim'])->name('rme.claim');
         Route::put('/rme/{rme}', [RmePageController::class, 'update'])->name('rme.update');
+        Route::put('/rme/{rme}/layanan/{layanan}/materials', [RmePageController::class, 'updateMaterials'])->name('rme.layanan.materials.update');
         Route::post('/rme/{rme}/finalize', [RmePageController::class, 'finalize'])->name('rme.finalize');
         Route::post('/rme/{rme}/cancel', [RmePageController::class, 'cancel'])->name('rme.cancel');
     });

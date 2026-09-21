@@ -10,14 +10,18 @@ use App\Models\EResep;
 use App\Models\Icd10Code;
 use App\Models\Item;
 use App\Models\Rme;
+use App\Models\RmeLayanan;
+use App\Services\RmeLayananMaterialService;
 use App\Services\RmeService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class RmePageController extends Controller
@@ -33,7 +37,7 @@ class RmePageController extends Controller
             abort(403, 'RME aktif bukan milik dokter ini.');
         }
 
-        $rme->load('pasien', 'eResep', 'dokter.user', 'layanan', 'icd10Code');
+        $rme->load('pasien', 'eResep', 'dokter.user', 'layanan.materials.item', 'icd10Code');
         $icd10Codes = Icd10Code::orderBy('code')->get();
         $medicalHistory = Rme::query()
             ->with(['dokter.user', 'icd10Code'])
@@ -144,6 +148,49 @@ class RmePageController extends Controller
         }
 
         return back()->with('success', 'RME difinalkan.');
+    }
+
+    public function updateMaterials(
+        Request $request,
+        Rme $rme,
+        RmeLayanan $layanan,
+        RmeLayananMaterialService $service
+    ): RedirectResponse {
+        $dokter = $this->currentDokter();
+        if (! $dokter) {
+            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
+        }
+
+        if ($layanan->id_rme !== $rme->id_rme) {
+            abort(404);
+        }
+
+        $itemIds = (array) $request->input('material_item_id', []);
+        $quantities = (array) $request->input('material_qty', []);
+        $units = (array) $request->input('material_unit', []);
+        $notes = (array) $request->input('material_note', []);
+        $count = max(count($itemIds), count($quantities), count($units), count($notes));
+        $rows = [];
+        for ($index = 0; $index < $count; $index++) {
+            $rows[] = [
+                'id_item' => $itemIds[$index] ?? '',
+                'qty' => $quantities[$index] ?? null,
+                'satuan_snapshot' => $units[$index] ?? '',
+                'catatan' => $notes[$index] ?? null,
+            ];
+        }
+
+        try {
+            $service->replaceMaterials($layanan, $dokter, $rows);
+        } catch (ValidationException $exception) {
+            $messages = collect($exception->errors())
+                ->map(fn (array $errors): string => (string) ($errors[0] ?? 'Data bahan tidak valid.'))
+                ->all();
+
+            return back()->withInput()->withErrors($messages);
+        }
+
+        return back()->with('success', 'Bahan/alat habis pakai layanan diperbarui.');
     }
 
     public function createEResep(Rme $rme): RedirectResponse
