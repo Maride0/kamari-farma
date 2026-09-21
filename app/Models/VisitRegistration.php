@@ -62,6 +62,7 @@ class VisitRegistration extends Model
         'source',
         'attendance_status',
         'queue_status',
+        'queue_positioned_at',
         'reserved_at',
         'checked_in_at',
         'called_at',
@@ -86,6 +87,7 @@ class VisitRegistration extends Model
             'completed_at' => ApplicationDateTime::class,
             'cancelled_at' => ApplicationDateTime::class,
             'no_show_at' => ApplicationDateTime::class,
+            'queue_positioned_at' => ApplicationDateTime::class,
             'queue_number' => 'integer',
         ];
     }

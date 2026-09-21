@@ -197,7 +197,7 @@ class PhoneReservationTest extends TestCase
         ])->assertRedirect();
 
         $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))
-            ->assertOk()->assertSee('Reservasi mendatang')->assertSee('Belum Hadir')->assertSee('Menunggu');
+            ->assertOk()->assertSee('Antrean operasional')->assertSee('Belum Hadir')->assertSee('Menunggu');
         $this->actingAs($this->user('dokter'))->post(route('kasir.pendaftaran.reservasi.store'), [
             'reservation_id_pasien' => $patient->id_pasien, 'reservation_id_dokter' => $doctor->id_dokter,
             'service_date' => '2026-09-22', 'doctor_practice_schedule_id' => $schedule->id,

@@ -86,6 +86,7 @@ class VisitRegistrationRecordService
                 'source' => $source,
                 'attendance_status' => VisitRegistration::ATTENDANCE_NOT_ARRIVED,
                 'queue_status' => VisitRegistration::QUEUE_WAITING,
+                'queue_positioned_at' => $reservedAt ?? $now,
                 'reserved_at' => $reservedAt ?? $now,
             ]);
             $registration->save();

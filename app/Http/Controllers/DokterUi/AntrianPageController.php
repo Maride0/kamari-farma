@@ -5,6 +5,7 @@ namespace App\Http\Controllers\DokterUi;
 use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\Rme;
+use App\Models\VisitRegistration;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -19,9 +20,20 @@ class AntrianPageController extends Controller
 
         $pendingStatuses = [Rme::STATUS_DRAFT, Rme::STATUS_CLAIMED];
 
-        $query = Rme::with('pasien')
+        $query = Rme::with(['pasien', 'visitRegistration'])
             ->whereIn('status_rme', $pendingStatuses)
-            ->where('id_dokter', $dokter->id_dokter);
+            ->where('id_dokter', $dokter->id_dokter)
+            ->where(function ($query) {
+                $query->whereDoesntHave('visitRegistration')
+                    ->orWhereHas('visitRegistration', function ($registration) {
+                        $registration->where('attendance_status', VisitRegistration::ATTENDANCE_ARRIVED)
+                            ->whereIn('queue_status', [
+                                VisitRegistration::QUEUE_WAITING,
+                                VisitRegistration::QUEUE_CALLED,
+                                VisitRegistration::QUEUE_IN_SERVICE,
+                            ]);
+                    });
+            });
 
         $dateFrom = $request->query('date_from');
         $dateTo = $request->query('date_to');
@@ -37,7 +49,20 @@ class AntrianPageController extends Controller
         $rmes = $query
             ->orderByDesc('tgl_kunjungan')
             ->orderBy('created_at')
-            ->get();
+            ->get()
+            ->sortBy(function (Rme $rme) {
+                $registration = $rme->visitRegistration;
+                $positionedAt = $registration?->queue_positioned_at
+                    ?? $registration?->reserved_at
+                    ?? $registration?->checked_in_at
+                    ?? $rme->created_at;
+                return [
+                    $positionedAt?->timestamp ?? 0,
+                    $registration?->queue_number ?? PHP_INT_MAX,
+                    $rme->id_rme,
+                ];
+            })
+            ->values();
 
         $today = now()->toDateString();
         $overdueQuery = Rme::whereIn('status_rme', $pendingStatuses)

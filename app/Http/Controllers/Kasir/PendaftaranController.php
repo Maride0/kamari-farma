@@ -14,6 +14,7 @@ use Illuminate\Http\Request;
 use App\Services\DoctorScheduleService;
 use App\Services\VisitRegistrationService;
 use App\Services\VisitRegistrationRecordService;
+use App\Services\VisitRegistrationQueueService;
 use Carbon\CarbonImmutable;
 use Illuminate\View\View;
 use RuntimeException;
@@ -45,7 +46,6 @@ class PendaftaranController extends Controller
 
         $reservations = VisitRegistration::query()
             ->with(['pasien', 'dokter.user'])
-            ->where('source', VisitRegistration::SOURCE_RESERVATION)
             ->whereIn('queue_status', VisitRegistration::ACTIVE_QUEUE_STATUSES)
             ->where(function ($query) use ($today, $at) {
                 $query->whereDate('service_date', '>=', $today)
@@ -53,7 +53,9 @@ class PendaftaranController extends Controller
             })
             ->orderBy('service_date')
             ->orderBy('session_start_at')
+            ->orderByRaw('COALESCE(queue_positioned_at, reserved_at, checked_in_at, created_at) asc')
             ->orderBy('queue_number')
+            ->orderBy('id_registrasi')
             ->limit(50)
             ->get();
 
@@ -126,6 +128,30 @@ class PendaftaranController extends Controller
                 'service_date' => $registration->service_date->format('d-m-Y'),
                 'session' => $registration->session_start_at->format('H:i').'–'.$registration->session_end_at->format('H:i'),
             ]);
+    }
+
+    public function checkIn(VisitRegistration $registration, VisitRegistrationQueueService $queue): RedirectResponse
+    {
+        $queue->checkIn($registration);
+        return back()->with('success', 'Pasien berhasil ditandai hadir dan RME dibuat.');
+    }
+
+    public function callRegistration(VisitRegistration $registration, VisitRegistrationQueueService $queue): RedirectResponse
+    {
+        $queue->call($registration);
+        return back()->with('success', 'Pasien dipanggil.');
+    }
+
+    public function skipRegistration(VisitRegistration $registration, VisitRegistrationQueueService $queue): RedirectResponse
+    {
+        $queue->skip($registration);
+        return back()->with('success', 'Pasien dilewati sementara.');
+    }
+
+    public function requeueRegistration(VisitRegistration $registration, VisitRegistrationQueueService $queue): RedirectResponse
+    {
+        $queue->requeue($registration);
+        return back()->with('success', 'Pasien dimasukkan kembali ke antrean.');
     }
 
     public function cancel(Rme $rme, RmeService $service): RedirectResponse
