@@ -20,7 +20,7 @@ class EResepController extends Controller
         }
 
         $eresep->load('rme', 'items.item');
-        if ($eresep->rme?->id_dokter && $eresep->rme->id_dokter !== $dokter->id_dokter) {
+        if (! $eresep->rme || ! $eresep->rme->id_dokter || $eresep->rme->id_dokter !== $dokter->id_dokter) {
             return response()->json(['message' => 'e-Resep bukan milik dokter ini.'], 403);
         }
 

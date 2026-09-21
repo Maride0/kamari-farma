@@ -19,6 +19,7 @@ class EResep extends Model
         'id_pasien',
         'id_rme',
         'tgl_eresep',
+        'catatan',
     ];
 
     public function rme(): BelongsTo

@@ -58,13 +58,13 @@ class EResepService
                     throw new RuntimeException('e-Resep tanpa RME tidak dapat dihapus.');
                 }
 
-                if ($rme->id_dokter !== $dokter->id_dokter) {
-                    throw new AuthorizationException('e-Resep bukan milik dokter ini.');
-                }
+                $this->ensureDoctorOwnsRme($rme, $dokter);
 
                 if ($eresep->status_eresep !== 'draft') {
                     throw new RuntimeException('e-Resep final tidak dapat dihapus.');
                 }
+
+                $this->ensureRmeAllowsPrescriptionChanges($rme);
 
                 if (TransaksiPenjualan::where('id_eresep', $eresep->id_eresep)->exists()) {
                     throw new RuntimeException('e-Resep tidak dapat dihapus karena sudah terhubung ke transaksi penjualan.');
@@ -95,12 +95,19 @@ class EResepService
 
             $existing = $rme->eResep()->first();
             if ($existing) {
+                if ($existing->status_eresep === 'final') {
+                    return $existing->refresh();
+                }
+
+                $this->ensureRmeAllowsPrescriptionChanges($rme);
                 if (! $existing->id_pasien && $rme->id_pasien) {
                     $existing->id_pasien = $rme->id_pasien;
                     $existing->save();
                 }
                 return $existing->refresh();
             }
+
+            $this->ensureRmeAllowsPrescriptionChanges($rme);
 
             $eresep = new EResep([
                 'id_eresep' => $this->generateId('ERSP'),
@@ -122,6 +129,7 @@ class EResepService
             $rme = $eresep->rme()->firstOrFail();
 
             $this->ensureDoctorOwnsRme($rme, $dokter);
+            $this->ensureRmeAllowsPrescriptionChanges($rme);
 
             if ($eresep->status_eresep === 'final') {
                 throw new RuntimeException('e-Resep sudah final, tidak bisa diubah.');
@@ -184,6 +192,7 @@ class EResepService
             $rme = $eresep->rme()->firstOrFail();
 
             $this->ensureDoctorOwnsRme($rme, $dokter);
+            $this->ensureRmeAllowsPrescriptionChanges($rme);
 
             if ($eresep->status_eresep === 'final') {
                 throw new RuntimeException('e-Resep sudah final.');
@@ -202,8 +211,15 @@ class EResepService
 
     private function ensureDoctorOwnsRme(Rme $rme, Dokter $dokter): void
     {
-        if ($rme->id_dokter && $rme->id_dokter !== $dokter->id_dokter) {
-            throw new RuntimeException('Akses dokter tidak sesuai.');
+        if (! $rme->id_dokter || $rme->id_dokter !== $dokter->id_dokter) {
+            throw new AuthorizationException('e-Resep bukan milik dokter ini.');
+        }
+    }
+
+    private function ensureRmeAllowsPrescriptionChanges(Rme $rme): void
+    {
+        if ($rme->status_rme !== Rme::STATUS_CLAIMED) {
+            throw new RuntimeException('RME harus sudah diklaim dokter sebelum e-Resep dapat dibuat atau diubah.');
         }
     }
 

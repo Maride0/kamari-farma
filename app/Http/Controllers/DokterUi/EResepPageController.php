@@ -22,7 +22,7 @@ class EResepPageController extends Controller
 
         $eresep->load('rme.pasien', 'items.item.itemUnits.satuan');
 
-        if ($eresep->rme?->id_dokter && $eresep->rme->id_dokter !== $dokter->id_dokter) {
+        if (! $eresep->rme || ! $eresep->rme->id_dokter || $eresep->rme->id_dokter !== $dokter->id_dokter) {
             abort(403, 'e-Resep bukan milik dokter ini.');
         }
 

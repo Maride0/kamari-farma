@@ -55,6 +55,10 @@ class RmeWorkflowTest extends TestCase
             'id_dokter' => $doctor->id_dokter,
             'status_rme' => Rme::STATUS_CLAIMED,
         ]);
+        $this->assertDatabaseHas('e_reseps', [
+            'id_pasien' => $patient->id_pasien,
+            'status_eresep' => 'draft',
+        ]);
     }
 
     public function test_get_show_never_claims_a_draft(): void

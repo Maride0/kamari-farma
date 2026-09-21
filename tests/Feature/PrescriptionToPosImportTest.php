@@ -140,6 +140,7 @@ class PrescriptionToPosImportTest extends TestCase
         $this->addSalesUnits($fixture['item']);
         $line = $fixture['prescriptionItems']->sole();
         $fixture['eresep']->forceFill(['status_eresep' => 'draft'])->save();
+        $fixture['rme']->update(['status_rme' => Rme::STATUS_CLAIMED]);
 
         app(\App\Services\EResepService::class)->updateDraft(
             $fixture['eresep'],

@@ -8,7 +8,7 @@
     <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
             <h1 class="text-2xl font-bold text-slate-900">Buat e-Resep</h1>
-            <p class="mt-1 text-sm text-slate-600">e-Resep internal dapat dibuat tanpa RME.</p>
+            <p class="mt-1 text-sm text-slate-600">e-Resep internal harus terkait dengan RME pasien.</p>
         </div>
         <a
             class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
@@ -60,16 +60,6 @@
                     <p class="mt-2 text-sm text-slate-700">{{ $pasien->nama_pasien }}</p>
                     <p class="text-xs text-slate-500">No RM: {{ $pasien->no_rm ?? '-' }}</p>
                 </div>
-                <form method="POST" action="{{ route('dokter.ui.eresep.store-standalone') }}">
-                    @csrf
-                    <input type="hidden" name="pasien_id" value="{{ $pasien->id_pasien }}" />
-                    <button
-                        type="submit"
-                        class="inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
-                    >
-                        Buat e-Resep (tanpa RME)
-                    </button>
-                </form>
             </div>
 
             <div class="mt-4">

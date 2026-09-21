@@ -234,7 +234,6 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
         Route::post('/eresep/bulk-delete', [EresepIndexPageController::class, 'bulkDelete'])->name('eresep.bulkDelete');
         Route::post('/eresep/from-rme', [EresepCreatePageController::class, 'storeFromRme'])->name('eresep.store-from-rme');
         Route::post('/eresep/from-pasien', [EresepCreatePageController::class, 'storeFromPasien'])->name('eresep.store-from-pasien');
-        Route::post('/eresep/standalone', [EresepCreatePageController::class, 'storeStandalone'])->name('eresep.store-standalone');
         Route::get('/eresep/{eresep}', [EResepPageController::class, 'show'])->name('eresep.show');
         Route::put('/eresep/{eresep}', [EResepPageController::class, 'update'])->name('eresep.update');
         Route::post('/eresep/{eresep}/finalize', [EResepPageController::class, 'finalize'])->name('eresep.finalize');
