@@ -259,7 +259,7 @@ class RmePageController extends Controller
             [
                 'rows.*.id' => ['nullable', 'integer', 'exists:rme_layanans,id'],
                 'rows.*.jenis' => ['required', 'in:tindakan,lab,imunisasi'],
-                'rows.*.item_id' => ['required', Rule::exists('items', 'id_item')->where('tipe_item', 'jasa')],
+                'rows.*.item_id' => ['nullable', Rule::exists('items', 'id_item')->where('tipe_item', 'jasa')->where('is_active', true)],
                 'rows.*.qty' => ['required', 'integer', 'min:1'],
                 'rows.*.catatan' => ['nullable', 'string'],
             ],
@@ -289,20 +289,45 @@ class RmePageController extends Controller
 
         $validator->validate();
 
+        $existingMap = $rme->layanan()
+            ->whereIn('id', array_filter(array_column($rows, 'id')))
+            ->get()
+            ->keyBy('id');
+        $itemIds = array_values(array_unique(array_filter(array_column($rows, 'item_id'))));
         $itemMap = Item::query()
-            ->whereIn('id_item', array_unique(array_column($rows, 'item_id')))
-            ->get(['id_item', 'nama_item', 'harga_default'])
+            ->whereIn('id_item', $itemIds)
+            ->get(['id_item', 'nama_item', 'harga_default', 'kode_akun_pendapatan'])
             ->keyBy('id_item');
 
-        return collect($rows)->map(function ($row) use ($itemMap) {
+        return collect($rows)->map(function ($row) use ($itemMap, $existingMap) {
+            $existing = ! empty($row['id']) ? $existingMap->get((int) $row['id']) : null;
             $item = $itemMap->get($row['item_id']);
+
+            if (! $item && $existing && ! $existing->id_item) {
+                return [
+                    'id' => $existing->id,
+                    'item_id' => null,
+                    'jenis' => $row['jenis'],
+                    'nama' => $existing->nama_layanan,
+                    'qty' => (int) $row['qty'],
+                    'tarif' => (int) $existing->tarif,
+                    'kode_akun_pendapatan' => $existing->kode_akun_pendapatan_snapshot,
+                    'catatan' => $row['catatan'],
+                ];
+            }
+
+            if (! $item) {
+                throw new RuntimeException('Pilih layanan jasa yang aktif.');
+            }
 
             return [
                 'id' => $row['id'],
+                'item_id' => $item->id_item,
                 'jenis' => $row['jenis'],
-                'nama' => $item?->nama_item ?? $row['item_id'],
+                'nama' => $item->nama_item,
                 'qty' => (int) $row['qty'],
-                'tarif' => (int) ($item?->harga_default ?? 0),
+                'tarif' => (int) $item->harga_default,
+                'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
                 'catatan' => $row['catatan'],
             ];
         })->all();

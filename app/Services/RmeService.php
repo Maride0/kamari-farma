@@ -251,10 +251,12 @@ class RmeService
 
         foreach ($rows as $row) {
             $payload = [
+                'id_item' => $row['item_id'] ?? null,
                 'jenis_layanan' => $row['jenis'],
                 'nama_layanan' => $row['nama'],
                 'qty' => (int) $row['qty'],
                 'tarif' => (int) $row['tarif'],
+                'kode_akun_pendapatan_snapshot' => $row['kode_akun_pendapatan'] ?? null,
                 'catatan' => $row['catatan'] ?? null,
             ];
 

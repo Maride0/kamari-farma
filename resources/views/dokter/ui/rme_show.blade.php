@@ -382,7 +382,7 @@
                                     'id' => $row->id,
                                     'jenis' => $row->jenis_layanan,
                                     'nama' => $row->nama_layanan,
-                                    'item_id' => '',
+                                    'item_id' => $row->id_item,
                                     'qty' => $row->qty,
                                     'tarif' => $row->tarif,
                                     'catatan' => $row->catatan,

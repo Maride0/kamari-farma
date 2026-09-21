@@ -1112,18 +1112,17 @@ class KasirPosController extends Controller
         app(TransactionIdentityService::class)->inherit($trx, $rme, $rme->eResep()->first());
         $trx->save();
         $jasaItem = $this->resolveJasaItem();
-        $rme->loadMissing('layanan');
+        $rme->loadMissing('layanan.item');
         $missingItems = [];
 
+        $hasConsultationService = $rme->layanan->contains(fn ($layanan) => $layanan->id_item === $jasaItem->id_item);
         $existingJasa = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
             ->where('id_item', $jasaItem->id_item)
-            ->where(function ($query) {
-                $query->whereNull('nama_item_snapshot')
-                    ->orWhere('nama_item_snapshot', 'not like', 'Layanan:%');
-            })
+            ->whereNull('rme_layanan_id')
+            ->where('source', 'manual')
             ->first();
 
-        if (! $existingJasa) {
+        if (! $hasConsultationService && ! $existingJasa) {
             DetailTransaksi::create([
                 'id_transaksi' => $trx->id_transaksi,
                 'id_item' => $jasaItem->id_item,
@@ -1137,65 +1136,63 @@ class KasirPosController extends Controller
             ]);
         }
 
-        $eResep = EResep::where('id_rme', $rme->id_rme)
-            ->orderByDesc('id_eresep')
-            ->first();
-
-        $totalLayanan = 0;
-        $names = [];
+        $serviceIds = [];
         foreach ($rme->layanan as $layanan) {
             $qty = (int) ($layanan->qty ?? 1);
             $tarif = (int) ($layanan->tarif ?? 0);
             if ($qty < 1 || $tarif < 1) {
                 continue;
             }
-            $totalLayanan += $qty * $tarif;
-            if ($layanan->nama_layanan) {
-                $names[] = trim((string) $layanan->nama_layanan);
-            }
-        }
 
-        $names = array_values(array_unique(array_filter($names)));
-        if ($totalLayanan > 0 && $names !== []) {
-            $label = 'Layanan ('.count($names).'): '.implode('; ', $names);
-            if (strlen($label) > 180) {
-                $label = substr($label, 0, 177).'...';
+            if (! $layanan->id_item) {
+                if (strtoupper(trim((string) $layanan->nama_layanan)) === strtoupper((string) $jasaItem->nama_item)) {
+                    continue;
+                }
+                $missingItems[] = 'Layanan '.$layanan->nama_layanan.' tidak memiliki identitas jasa tersimpan dan belum disinkronkan.';
+                continue;
             }
 
-            $layananDetail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
-                ->where('id_item', $jasaItem->id_item)
-                ->where('source', 'manual')
-                ->where('nama_item_snapshot', 'like', 'Layanan%')
+            $item = $layanan->item ?: Item::whereKey($layanan->id_item)->first();
+            if (! $item) {
+                $missingItems[] = 'Layanan '.$layanan->nama_layanan.' tidak dapat ditemukan pada master jasa.';
+                continue;
+            }
+
+            $serviceIds[] = $layanan->id;
+            $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+                ->where('rme_layanan_id', $layanan->id)
+                ->lockForUpdate()
                 ->first();
+            $payload = [
+                'id_transaksi' => $trx->id_transaksi,
+                'id_item' => $layanan->id_item,
+                'rme_layanan_id' => $layanan->id,
+                'nama_item_snapshot' => $layanan->nama_layanan,
+                'satuan_snapshot' => $item->satuan ?? 'layanan',
+                'qty' => $qty,
+                'harga_satuan' => $tarif,
+                'subtotal' => $qty * $tarif,
+                'kode_akun_pendapatan' => $layanan->kode_akun_pendapatan_snapshot ?: $item->kode_akun_pendapatan,
+                'source' => 'manual',
+            ];
 
-            if ($layananDetail) {
-                $layananDetail->nama_item_snapshot = $label;
-                $layananDetail->satuan_snapshot = $jasaItem->satuan ?? '-';
-                $layananDetail->qty = 1;
-                $layananDetail->harga_satuan = $totalLayanan;
-                $layananDetail->subtotal = $totalLayanan;
-                $layananDetail->kode_akun_pendapatan = $jasaItem->kode_akun_pendapatan;
-                $layananDetail->save();
+            if ($detail) {
+                $detail->fill($payload)->save();
             } else {
-                DetailTransaksi::create([
-                    'id_transaksi' => $trx->id_transaksi,
-                    'id_item' => $jasaItem->id_item,
-                    'nama_item_snapshot' => $label,
-                    'satuan_snapshot' => $jasaItem->satuan ?? '-',
-                    'qty' => 1,
-                    'harga_satuan' => $totalLayanan,
-                    'subtotal' => $totalLayanan,
-                    'kode_akun_pendapatan' => $jasaItem->kode_akun_pendapatan,
-                    'source' => 'manual',
-                ]);
+                DetailTransaksi::create($payload);
             }
-        } else {
-            DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
-                ->where('id_item', $jasaItem->id_item)
-                ->where('source', 'manual')
-                ->where('nama_item_snapshot', 'like', 'Layanan%')
-                ->delete();
         }
+
+        $staleGenerated = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
+            ->whereNotNull('rme_layanan_id');
+        if ($serviceIds !== []) {
+            $staleGenerated->whereNotIn('rme_layanan_id', $serviceIds);
+        }
+        $staleGenerated->delete();
+
+        $eResep = EResep::where('id_rme', $rme->id_rme)
+            ->orderByDesc('id_eresep')
+            ->first();
 
         if ($eResep && $eResep->status_eresep === 'final') {
             $this->importPrescriptionOnce($trx, $eResep);

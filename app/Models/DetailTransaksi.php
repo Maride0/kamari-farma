@@ -16,6 +16,7 @@ class DetailTransaksi extends Model
         'id_transaksi',
         'id_item',
         'eresep_item_id',
+        'rme_layanan_id',
         'nama_item_snapshot',
         'satuan_snapshot',
         'qty',
@@ -47,6 +48,11 @@ class DetailTransaksi extends Model
     public function eResepItem(): BelongsTo
     {
         return $this->belongsTo(EResepItem::class, 'eresep_item_id');
+    }
+
+    public function rmeLayanan(): BelongsTo
+    {
+        return $this->belongsTo(RmeLayanan::class, 'rme_layanan_id');
     }
 
     public function akunPendapatan(): BelongsTo
