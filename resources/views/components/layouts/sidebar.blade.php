@@ -63,6 +63,11 @@
                 ['label' => 'Settings', 'route' => 'admin.settings.index', 'active' => 'admin.settings.*', 'icon' => 'gear'],
             ],
         ],
+        'apoteker' => [
+            'Operasional' => [
+                ['label' => 'Antrean Obat', 'route' => 'apoteker.queue.index', 'active' => 'apoteker.queue.*', 'icon' => 'queue'],
+            ],
+        ],
     ];
 
     $sections = $nav[$role] ?? [];

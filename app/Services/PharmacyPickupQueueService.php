@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\PharmacyQueueSequence;
 use App\Models\PrescriptionPickupQueue;
 use App\Models\TransaksiPenjualan;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
@@ -58,9 +59,9 @@ class PharmacyPickupQueueService
             && $this->hasFinalPrescriptionDetails($transaction);
     }
 
-    public function transition(PrescriptionPickupQueue|string $queue, string $status): PrescriptionPickupQueue
+    public function transition(PrescriptionPickupQueue|string $queue, string $status, ?int $actorId = null): PrescriptionPickupQueue
     {
-        return DB::transaction(function () use ($queue, $status) {
+        return DB::transaction(function () use ($queue, $status, $actorId) {
             $locked = PrescriptionPickupQueue::whereKey($queue instanceof PrescriptionPickupQueue ? $queue->getKey() : $queue)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -74,6 +75,9 @@ class PharmacyPickupQueueService
             if (! in_array($status, $allowed[$locked->status] ?? [], true)) {
                 throw ValidationException::withMessages(['status' => 'Perubahan status antrean obat tidak valid.']);
             }
+            if ($actorId !== null && ! User::whereKey($actorId)->where('role', User::ROLE_APOTEKER)->where('status', 'active')->exists()) {
+                throw ValidationException::withMessages(['status' => 'Aktor antrean tidak memiliki kewenangan apoteker.']);
+            }
 
             $locked->status = $status;
             $now = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
@@ -81,6 +85,8 @@ class PharmacyPickupQueueService
             if ($status === PrescriptionPickupQueue::STATUS_READY) $locked->ready_at ??= $now;
             if ($status === PrescriptionPickupQueue::STATUS_COMPLETED) $locked->completed_at ??= $now;
             if ($status === PrescriptionPickupQueue::STATUS_CANCELLED) $locked->cancelled_at ??= $now;
+            if ($status === PrescriptionPickupQueue::STATUS_PREPARING && $actorId !== null) $locked->preparing_by ??= $actorId;
+            if ($status === PrescriptionPickupQueue::STATUS_COMPLETED && $actorId !== null) $locked->completed_by ??= $actorId;
             $locked->save();
 
             return $locked->refresh();

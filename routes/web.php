@@ -50,6 +50,7 @@ Route::get('/dashboard', function () {
         'admin'  => redirect()->route('admin.dashboard'),
         'kasir'  => redirect()->route('kasir.dashboard'),
         'dokter' => redirect()->route('dokter.dashboard'),
+        'apoteker' => redirect()->route('apoteker.dashboard'),
         default  => abort(403),
     };
 })->middleware(['auth', 'verified'])->name('dashboard');
@@ -251,6 +252,16 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
         Route::put('/rme/{rme}/layanan/{layanan}/materials', [RmePageController::class, 'updateMaterials'])->name('rme.layanan.materials.update');
         Route::post('/rme/{rme}/finalize', [RmePageController::class, 'finalize'])->name('rme.finalize');
         Route::post('/rme/{rme}/cancel', [RmePageController::class, 'cancel'])->name('rme.cancel');
+    });
+
+Route::middleware(['auth', 'verified', 'role:apoteker'])
+    ->prefix('apoteker')
+    ->name('apoteker.')
+    ->group(function () {
+        Route::get('/', fn () => redirect()->route('apoteker.queue.index'))->name('dashboard');
+        Route::get('/antrian', [\App\Http\Controllers\Apoteker\PharmacyQueueController::class, 'index'])->name('queue.index');
+        Route::get('/antrian/{queue}', [\App\Http\Controllers\Apoteker\PharmacyQueueController::class, 'show'])->name('queue.show');
+        Route::post('/antrian/{queue}/status', [\App\Http\Controllers\Apoteker\PharmacyQueueController::class, 'transition'])->name('queue.transition');
     });
 
 // profile (all roles)

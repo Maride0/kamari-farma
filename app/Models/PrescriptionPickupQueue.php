@@ -42,6 +42,8 @@ class PrescriptionPickupQueue extends Model
         'ready_at',
         'completed_at',
         'cancelled_at',
+        'preparing_by',
+        'completed_by',
     ];
 
     protected function casts(): array
@@ -65,6 +67,16 @@ class PrescriptionPickupQueue extends Model
     public function eResep(): BelongsTo
     {
         return $this->belongsTo(EResep::class, 'id_eresep', 'id_eresep');
+    }
+
+    public function preparingBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'preparing_by');
+    }
+
+    public function completedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'completed_by');
     }
 
     public static function statuses(): array
