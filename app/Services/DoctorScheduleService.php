@@ -113,6 +113,44 @@ class DoctorScheduleService
         return null;
     }
 
+    /** Recurring practice intervals for a selected dated occurrence. */
+    public function sessionsForDate(Dokter $doctor, CarbonInterface|string $date, ?CarbonInterface $at = null): array
+    {
+        $day = $date instanceof CarbonInterface
+            ? CarbonImmutable::instance($date)->setTimezone(config('app.timezone'))->startOfDay()
+            : CarbonImmutable::parse($date, config('app.timezone'))->startOfDay();
+        $now = CarbonImmutable::instance($at ?? $this->now())->setTimezone(config('app.timezone'));
+        $sessions = [];
+
+        if (! $this->isActive($doctor)) {
+            return [];
+        }
+
+        foreach ($doctor->practiceSchedules as $schedule) {
+            if ((int) $schedule->weekday !== $day->dayOfWeekIso) {
+                continue;
+            }
+            $start = $day->setTimeFromTimeString($schedule->start_time);
+            $end = $day->setTimeFromTimeString($schedule->end_time);
+            if ($end <= $start) {
+                $end = $end->addDay();
+            }
+            if ($end <= $now) {
+                continue;
+            }
+            $sessions[] = [
+                'schedule_id' => $schedule->id,
+                'start' => $start,
+                'end' => $end,
+                'label' => $start->format('H:i').'–'.$end->format('H:i'),
+            ];
+        }
+
+        usort($sessions, fn ($a, $b) => $a['start'] <=> $b['start']);
+
+        return $sessions;
+    }
+
     public function isActive(Dokter $doctor): bool
     {
         return $doctor->user?->status === 'active' && $doctor->user?->role === 'dokter';

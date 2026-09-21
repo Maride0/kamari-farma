@@ -6,11 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\Pasien;
 use App\Models\Rme;
+use App\Models\VisitRegistration;
 use App\Services\RmeService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use App\Services\DoctorScheduleService;
 use App\Services\VisitRegistrationService;
+use App\Services\VisitRegistrationRecordService;
+use Carbon\CarbonImmutable;
 use Illuminate\View\View;
 use RuntimeException;
 
@@ -39,13 +43,27 @@ class PendaftaranController extends Controller
             ->orderBy('id_rme')
             ->get();
 
+        $reservations = VisitRegistration::query()
+            ->with(['pasien', 'dokter.user'])
+            ->where('source', VisitRegistration::SOURCE_RESERVATION)
+            ->whereIn('queue_status', VisitRegistration::ACTIVE_QUEUE_STATUSES)
+            ->where(function ($query) use ($today, $at) {
+                $query->whereDate('service_date', '>=', $today)
+                    ->orWhere('session_end_at', '>', $at);
+            })
+            ->orderBy('service_date')
+            ->orderBy('session_start_at')
+            ->orderBy('queue_number')
+            ->limit(50)
+            ->get();
+
         $scheduleRows = $dokters->map(fn ($doctor) => [
             'doctor' => $doctor, 'intervals' => $schedules->today($doctor, $at),
             'current' => $schedules->currentInterval($doctor, $at),
         ]);
         $onDuty = $scheduleRows->filter(fn ($row) => $row['current'] !== null);
 
-        return view('kasir.pendaftaran', compact('pasiens', 'dokters', 'drafts', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
+        return view('kasir.pendaftaran', compact('pasiens', 'dokters', 'drafts', 'reservations', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
     }
 
     public function store(Request $request, VisitRegistrationService $registration): RedirectResponse
@@ -61,6 +79,53 @@ class PendaftaranController extends Controller
         return redirect()
             ->route('kasir.pendaftaran.index')
             ->with('success', 'Pendaftaran berhasil dibuat.');
+    }
+
+    public function sessions(Request $request, DoctorScheduleService $schedules): JsonResponse
+    {
+        $payload = $request->validate([
+            'id_dokter' => ['required', 'string', 'exists:dokters,id_dokter'],
+            'service_date' => ['required', 'date'],
+        ]);
+        $doctor = Dokter::with(['user', 'practiceSchedules'])->whereKey($payload['id_dokter'])->firstOrFail();
+        $sessions = $schedules->sessionsForDate($doctor, $payload['service_date']);
+
+        return response()->json([
+            'data' => collect($sessions)->map(fn (array $session) => [
+                'schedule_id' => $session['schedule_id'],
+                'label' => $session['label'],
+            ])->values(),
+        ]);
+    }
+
+    public function storeReservation(Request $request, VisitRegistrationRecordService $registrations): RedirectResponse
+    {
+        $payload = $request->validate([
+            'id_pasien' => ['sometimes', 'string', 'exists:pasiens,id_pasien'],
+            'id_dokter' => ['sometimes', 'string', 'exists:dokters,id_dokter'],
+            'reservation_id_pasien' => ['required_without:id_pasien', 'string', 'exists:pasiens,id_pasien'],
+            'reservation_id_dokter' => ['required_without:id_dokter', 'string', 'exists:dokters,id_dokter'],
+            'service_date' => ['required', 'date'],
+            'doctor_practice_schedule_id' => ['required', 'integer', 'exists:doctor_practice_schedules,id'],
+        ]);
+        $registration = $registrations->create(
+            $payload['reservation_id_pasien'] ?? $payload['id_pasien'],
+            $payload['reservation_id_dokter'] ?? $payload['id_dokter'],
+            (int) $payload['doctor_practice_schedule_id'],
+            $payload['service_date'],
+            VisitRegistration::SOURCE_RESERVATION,
+            CarbonImmutable::now(config('app.timezone')),
+        );
+
+        return redirect()
+            ->route('kasir.pendaftaran.index')
+            ->with('reservation_success', [
+                'id_registrasi' => $registration->id_registrasi,
+                'queue_number' => $registration->queue_number,
+                'doctor' => $registration->dokter?->user?->name ?? $registration->id_dokter,
+                'service_date' => $registration->service_date->format('d-m-Y'),
+                'session' => $registration->session_start_at->format('H:i').'–'.$registration->session_end_at->format('H:i'),
+            ]);
     }
 
     public function cancel(Rme $rme, RmeService $service): RedirectResponse

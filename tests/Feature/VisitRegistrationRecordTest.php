@@ -24,6 +24,7 @@ class VisitRegistrationRecordTest extends TestCase
     {
         parent::setUp();
         config(['app.timezone' => 'Asia/Jakarta']);
+        $this->travelTo(CarbonImmutable::parse('2026-09-21 10:00:00', 'Asia/Jakarta'));
     }
 
     public function test_registration_has_stable_identity_and_session_snapshot(): void

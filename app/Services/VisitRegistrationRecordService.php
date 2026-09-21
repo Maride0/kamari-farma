@@ -64,6 +64,10 @@ class VisitRegistrationRecordService
             }
 
             [$start, $end] = $this->sessionBounds($date, $schedule->start_time, $schedule->end_time);
+            if ($source === VisitRegistration::SOURCE_RESERVATION
+                && $end <= CarbonImmutable::now(config('app.timezone'))) {
+                throw ValidationException::withMessages(['service_date' => 'Sesi praktik yang dipilih sudah selesai.']);
+            }
             $nextQueue = ((int) VisitRegistration::query()
                 ->where('doctor_practice_schedule_id', $schedule->getKey())
                 ->whereDate('service_date', $date->toDateString())
