@@ -35,6 +35,7 @@
                             <option value="admin" @selected($role === 'admin')>Admin</option>
                             <option value="kasir" @selected($role === 'kasir')>Kasir</option>
                             <option value="dokter" @selected($role === 'dokter')>Dokter</option>
+                            <option value="apoteker" @selected($role === 'apoteker')>Apoteker</option>
                         </select>
                     </div>
                     <div>

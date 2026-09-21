@@ -28,7 +28,7 @@ class UserController extends Controller
             });
         }
 
-        if (in_array($role, ['admin', 'kasir', 'dokter'], true)) {
+        if (in_array($role, ['admin', 'kasir', 'dokter', 'apoteker'], true)) {
             $query->where('role', $role);
         }
 
@@ -56,7 +56,7 @@ class UserController extends Controller
             'username' => ['nullable', 'string', 'max:255', 'unique:users,username'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:6', 'confirmed'],
-            'role' => ['required', 'in:admin,kasir,dokter'],
+            'role' => ['required', 'in:admin,kasir,dokter,apoteker'],
             'status' => ['required', 'in:active,inactive'],
         ]);
 
@@ -81,7 +81,7 @@ class UserController extends Controller
             'username' => ['nullable', 'string', 'max:255', 'unique:users,username,'.$user->id],
             'email' => ['required', 'email', 'max:255', 'unique:users,email,'.$user->id],
             'password' => ['nullable', 'string', 'min:6', 'confirmed'],
-            'role' => ['required', 'in:admin,kasir,dokter'],
+            'role' => ['required', 'in:admin,kasir,dokter,apoteker'],
             'status' => ['required', 'in:active,inactive'],
         ]);
 

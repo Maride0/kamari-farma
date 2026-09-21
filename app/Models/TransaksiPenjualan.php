@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Schema;
 
 class TransaksiPenjualan extends Model
@@ -76,6 +77,11 @@ class TransaksiPenjualan extends Model
     public function pembayarans(): HasMany
     {
         return $this->hasMany(Pembayaran::class, 'id_transaksi', 'id_transaksi');
+    }
+
+    public function pharmacyQueue(): HasOne
+    {
+        return $this->hasOne(PrescriptionPickupQueue::class, 'id_transaksi', 'id_transaksi');
     }
 
     public static function invoiceColumn(): ?string

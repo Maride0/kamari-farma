@@ -3,7 +3,7 @@
         <div class="flex flex-wrap items-center justify-between gap-4">
             <div>
                 <h2 class="text-xl font-semibold text-slate-800">{{ $user->exists ? 'Edit Pengguna' : 'Tambah Pengguna' }}</h2>
-                <p class="text-xs text-slate-500">Kelola akun admin, kasir, dan dokter.</p>
+                <p class="text-xs text-slate-500">Kelola akun admin, kasir, dokter, dan apoteker.</p>
             </div>
             <a
                 href="{{ route('admin.users.index') }}"
@@ -63,6 +63,7 @@
                                 <option value="admin" @selected(old('role', $user->role) === 'admin')>Admin</option>
                                 <option value="kasir" @selected(old('role', $user->role) === 'kasir')>Kasir</option>
                                 <option value="dokter" @selected(old('role', $user->role) === 'dokter')>Dokter</option>
+                                <option value="apoteker" @selected(old('role', $user->role) === 'apoteker')>Apoteker</option>
                             </select>
                         </div>
                         <div>

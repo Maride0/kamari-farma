@@ -43,4 +43,9 @@ class EResep extends Model
             ->orderBy('urutan')
             ->orderBy('id_racikan');
     }
+
+    public function pharmacyQueues(): HasMany
+    {
+        return $this->hasMany(PrescriptionPickupQueue::class, 'id_eresep', 'id_eresep');
+    }
 }
