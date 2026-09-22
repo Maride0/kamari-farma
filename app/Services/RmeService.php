@@ -140,9 +140,9 @@ class RmeService
         });
     }
 
-    public function cancel(Rme $rme, User $actor): void
+    public function cancel(Rme $rme, User $actor, bool $requireWaitingRegistration = false): void
     {
-        DB::transaction(function () use ($rme, $actor) {
+        DB::transaction(function () use ($rme, $actor, $requireWaitingRegistration) {
             $rme = Rme::whereKey($rme->getKey())->lockForUpdate()->firstOrFail();
 
             if ($actor->status !== 'active') {
@@ -180,6 +180,9 @@ class RmeService
 
             $registration = $rme->visitRegistration()->first();
             if ($registration) {
+                if ($requireWaitingRegistration && $registration->queue_status !== VisitRegistration::QUEUE_WAITING) {
+                    throw new RuntimeException('Kunjungan hanya dapat dibatalkan saat masih menunggu.');
+                }
                 $registration->forceFill([
                     'queue_status' => VisitRegistration::QUEUE_CANCELLED,
                     'cancelled_at' => now(config('app.timezone')),

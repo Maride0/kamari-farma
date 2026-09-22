@@ -49,6 +49,9 @@ class VisitRegistrationQueueService
         return DB::transaction(function () use ($registration) {
             $locked = $this->lock($registration);
             $this->ensureOperational($locked);
+            if ($locked->attendance_status !== VisitRegistration::ATTENDANCE_ARRIVED) {
+                throw ValidationException::withMessages(['registration' => 'Pasien harus ditandai hadir sebelum dipanggil.']);
+            }
             if ($locked->queue_status !== VisitRegistration::QUEUE_WAITING) {
                 throw ValidationException::withMessages(['registration' => 'Pendaftaran ini tidak sedang menunggu untuk dipanggil.']);
             }
@@ -71,9 +74,6 @@ class VisitRegistrationQueueService
             if ($locked->queue_status !== VisitRegistration::QUEUE_CALLED) {
                 throw ValidationException::withMessages(['registration' => 'Pendaftaran hanya dapat dilewati setelah dipanggil.']);
             }
-            if ($locked->attendance_status === VisitRegistration::ATTENDANCE_ARRIVED) {
-                throw ValidationException::withMessages(['registration' => 'Pasien yang sudah hadir tidak dapat dilewati.']);
-            }
             $locked->queue_status = VisitRegistration::QUEUE_SKIPPED;
             $locked->skipped_at ??= CarbonImmutable::now(config('app.timezone'));
             $locked->save();
@@ -93,6 +93,25 @@ class VisitRegistrationQueueService
             $locked->queue_status = VisitRegistration::QUEUE_WAITING;
             $locked->queue_positioned_at = CarbonImmutable::now(config('app.timezone'));
             $locked->save();
+            return $locked->refresh();
+        });
+    }
+
+    public function cancel(VisitRegistration $registration): VisitRegistration
+    {
+        return DB::transaction(function () use ($registration) {
+            $locked = $this->lock($registration);
+
+            if ($locked->queue_status !== VisitRegistration::QUEUE_WAITING) {
+                throw ValidationException::withMessages([
+                    'registration' => 'Kunjungan hanya dapat dibatalkan saat masih menunggu.',
+                ]);
+            }
+
+            $locked->queue_status = VisitRegistration::QUEUE_CANCELLED;
+            $locked->cancelled_at ??= CarbonImmutable::now(config('app.timezone'));
+            $locked->save();
+
             return $locked->refresh();
         });
     }

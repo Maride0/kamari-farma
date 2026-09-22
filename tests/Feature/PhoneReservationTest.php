@@ -9,6 +9,8 @@ use App\Models\Rme;
 use App\Models\VisitRegistration;
 use App\Models\User;
 use App\Services\DoctorScheduleService;
+use App\Services\VisitRegistrationQueueService;
+use App\Services\VisitRegistrationRecordService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -200,12 +202,70 @@ class PhoneReservationTest extends TestCase
             'service_date' => '2026-09-22', 'doctor_practice_schedule_id' => $schedule->id,
         ])->assertRedirect();
 
+        $registration = VisitRegistration::latest('created_at')->firstOrFail();
         $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))
-            ->assertOk()->assertSee('Antrean operasional')->assertSee('Belum Hadir')->assertSee('Menunggu');
+            ->assertOk()
+            ->assertSee('Antrean')->assertSee('Belum Hadir')->assertSee('Menunggu')
+            ->assertSee('Tandai Hadir')->assertDontSee('Panggil')
+            ->assertSee('Konfirmasi Kehadiran')
+            ->assertSee($patient->nama_pasien)
+            ->assertSee($doctor->user->name)
+            ->assertSee($registration->id_registrasi)
+            ->assertSee('data-open-cancellation-modal', false)
+            ->assertSee('data-cancel-url="'.route('kasir.pendaftaran.registration.cancel', $registration).'"', false)
+            ->assertSee('data-patient="'.$patient->nama_pasien.'"', false)
+            ->assertSee('data-doctor="'.$doctor->user->name.'"', false)
+            ->assertSee('data-queue="'.$registration->queue_number.'"', false)
+            ->assertSee('Batalkan Kunjungan?')
+            ->assertSee('Pastikan data reservasi sesuai dengan pasien yang datang.')
+            ->assertSee('data-check-in-url="'.route('kasir.pendaftaran.registration.check-in', $registration).'"', false);
+
+        $this->travelTo(CarbonImmutable::parse('2026-09-22 10:00:00', 'Asia/Jakarta'));
+        app(VisitRegistrationQueueService::class)->checkIn($registration);
+        $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))
+            ->assertOk()->assertSee('Hadir')->assertSee('Panggil')->assertDontSee('Tandai Hadir');
+        app(VisitRegistrationQueueService::class)->call($registration);
+        $calledHtml = $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))->assertOk()->getContent();
+        $this->assertStringContainsString('Lewati', $calledHtml);
+        $this->assertSame(0, substr_count($calledHtml, 'data-cancel-url='));
         $this->actingAs($this->user('dokter'))->post(route('kasir.pendaftaran.reservasi.store'), [
             'reservation_id_pasien' => $patient->id_pasien, 'reservation_id_dokter' => $doctor->id_dokter,
             'service_date' => '2026-09-22', 'doctor_practice_schedule_id' => $schedule->id,
         ])->assertForbidden();
+    }
+
+    public function test_cashier_queue_groups_by_doctor_and_exact_session_occurrence(): void
+    {
+        $cashier = $this->user('kasir');
+        $doctorA = $this->doctor('D-A');
+        $doctorA->user->update(['name' => 'dr. Ario']);
+        $doctorB = $this->doctor('D-B');
+        $doctorB->user->update(['name' => 'dr. Raka']);
+        $morning = $this->schedule($doctorA, 2, '08:00', '11:00');
+        $afternoon = $this->schedule($doctorA, 2, '15:00', '18:00');
+        $otherDoctorSession = $this->schedule($doctorB, 2, '08:00', '11:00');
+        $patient = $this->patient('MARYAM');
+        $records = app(VisitRegistrationRecordService::class);
+
+        $first = $records->create($patient, $doctorA, $morning, '2026-09-22');
+        $second = $records->create($patient, $doctorA, $afternoon, '2026-09-22');
+        $third = $records->create($patient, $doctorB, $otherDoctorSession, '2026-09-22');
+
+        $html = $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))->assertOk()->getContent();
+
+        $this->assertSame(3, substr_count($html, 'data-queue-group'));
+        $this->assertSame(3, substr_count($html, '>'.$patient->nama_pasien.'</td>'));
+        $this->assertSame(3, substr_count($html, '>1</td>'));
+        $this->assertStringContainsString('dr. Ario', $html);
+        $this->assertStringContainsString('dr. Raka', $html);
+        $this->assertGreaterThanOrEqual(2, substr_count($html, '08:00–11:00'));
+        $this->assertGreaterThanOrEqual(1, substr_count($html, '15:00–18:00'));
+        $this->assertStringContainsString('22-09-2026', $html);
+        $this->assertStringContainsString('data-registration-id="'.$first->id_registrasi.'"', $html);
+        $this->assertStringContainsString('data-registration-id="'.$second->id_registrasi.'"', $html);
+        $this->assertStringContainsString('data-registration-id="'.$third->id_registrasi.'"', $html);
+        $this->assertStringNotContainsString('Tanggal / Jam</th>', $html);
+        $this->assertStringNotContainsString('Pasien / Dokter</th>', $html);
     }
 
     private function user(string $role): User

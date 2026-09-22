@@ -2,7 +2,7 @@
     <x-slot name="header">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="text-xl font-semibold text-slate-800">Pendaftaran Pasien</h2>
-            <div class="text-xs text-slate-500">Buat kunjungan draft untuk dokter</div>
+            <div class="text-xs text-slate-500">Daftarkan pasien untuk kunjungan langsung atau reservasi.</div>
         </div>
     </x-slot>
 
@@ -22,102 +22,90 @@
 
             @include('kasir.doctor-schedules')
 
-            <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <form method="POST" action="{{ route('kasir.pendaftaran.store') }}" class="grid gap-4 lg:grid-cols-2">
-                    @csrf
+            @php
+                $doctorTodayHours = $onDuty->mapWithKeys(function ($row) {
+                    return [$row['doctor']->id_dokter => collect($row['intervals'])->map(function ($interval) {
+                        $label = $interval['start']->format('H:i').'–'.$interval['end']->format('H:i');
+                        $label .= $interval['start']->isSameDay($interval['end']) ? '' : ' (+1 hari)';
+                        if ($interval['capacity']['configured']) {
+                            $label .= $interval['capacity']['full'] ? ' · Penuh '.$interval['capacity']['used'].'/'.$interval['capacity']['capacity'] : ' · '.$interval['capacity']['used'].'/'.$interval['capacity']['capacity'].' pasien';
+                        } else { $label .= ' · Kapasitas belum diatur'; }
+                        return $label;
+                    })->values()->all()];
+                })->all();
+                $initialMode = old('mode', session('registration_mode', session('reservation_success') ? 'reservation' : 'walk_in'));
+                $sharedPatient = old('id_pasien', old('reservation_id_pasien'));
+                $sharedDoctor = old('id_dokter', old('reservation_id_dokter'));
+            @endphp
+            <div id="patient-registration-card" class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm" x-data="{ mode: @js($initialMode === 'reservation' ? 'reservation' : 'walk_in') }">
+                <div class="mb-5 flex flex-wrap items-center gap-2" role="tablist" aria-label="Mode pendaftaran">
+                    <button type="button" data-mode="walk_in" role="tab" :aria-selected="mode === 'walk_in'" @click="mode = 'walk_in'" :class="mode === 'walk_in' ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600'" class="rounded-lg px-4 py-2 text-sm font-semibold">Datang Langsung</button>
+                    <button type="button" data-mode="reservation" role="tab" :aria-selected="mode === 'reservation'" @click="mode = 'reservation'" :class="mode === 'reservation' ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600'" class="rounded-lg px-4 py-2 text-sm font-semibold">Reservasi</button>
+                </div>
+
+                <div class="grid gap-4 lg:grid-cols-2">
                     <div class="lg:col-span-2">
-                        <div class="flex items-center justify-between">
-                            <label class="text-sm font-semibold text-slate-700">Pasien</label>
-                            <a href="{{ route('kasir.pasien.create') }}" class="text-xs font-semibold text-teal-600 hover:text-teal-700">
-                                + Pasien Baru
-                            </a>
-                        </div>
-                        <select
-                            name="id_pasien"
-                            class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
-                        >
+                        <div class="flex items-center justify-between"><label for="registration-patient" class="text-sm font-semibold text-slate-700">Pasien</label><a href="{{ route('kasir.pasien.create') }}" class="text-xs font-semibold text-teal-600 hover:text-teal-700">+ Pasien Baru</a></div>
+                        <select id="registration-patient" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
                             <option value="">Pilih pasien</option>
-                            @foreach ($pasiens as $pasien)
-                                <option value="{{ $pasien->id_pasien }}" @selected(old('id_pasien') === $pasien->id_pasien)>
-                                    {{ $pasien->nama_pasien }} ({{ $pasien->no_rm ?? $pasien->id_pasien }})
-                                </option>
-                            @endforeach
+                            @foreach ($pasiens as $pasien)<option value="{{ $pasien->id_pasien }}" @selected($sharedPatient === $pasien->id_pasien)>{{ $pasien->nama_pasien }} ({{ $pasien->no_rm ?? $pasien->id_pasien }})</option>@endforeach
                         </select>
-                        @error('id_pasien')
-                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
-                        @enderror
-                        @if ($pasiens->isEmpty())
-                            <p class="mt-2 text-xs text-amber-600">Belum ada pasien. Tambahkan pasien terlebih dahulu.</p>
-                        @endif
+                        @error('id_pasien')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror @error('reservation_id_pasien')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
+                        @if ($pasiens->isEmpty())<p class="mt-2 text-xs text-amber-600">Belum ada pasien. Tambahkan pasien terlebih dahulu.</p>@endif
                     </div>
-
-                    <div>
-                        <label class="text-sm font-semibold text-slate-700">Dokter</label>
-                        @php
-                            $doctorTodayHours = $onDuty->mapWithKeys(function ($row) {
-                                return [$row['doctor']->id_dokter => collect($row['intervals'])->map(function ($interval) {
-                                    $label = $interval['start']->format('H:i').'–'.$interval['end']->format('H:i');
-                                    $label .= $interval['start']->isSameDay($interval['end']) ? '' : ' (+1 hari)';
-                                    if ($interval['capacity']['configured']) {
-                                        $label .= $interval['capacity']['full']
-                                            ? ' · Penuh '.$interval['capacity']['used'].'/'.$interval['capacity']['capacity']
-                                            : ' · '.$interval['capacity']['used'].'/'.$interval['capacity']['capacity'].' pasien';
-                                    } else {
-                                        $label .= ' · Kapasitas belum diatur';
-                                    }
-                                    return $label;
-                                })->values()->all()];
-                            })->all();
-                        @endphp
-                        <select
-                            id="registration-doctor"
-                            name="id_dokter" required @disabled($onDuty->isEmpty())
-                            class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
-                        >
+                    <div id="shared-doctor-field" :class="mode === 'reservation' ? 'lg:col-span-2' : ''">
+                        <label for="registration-doctor" class="text-sm font-semibold text-slate-700">Dokter</label>
+                        <select id="registration-doctor" name="id_dokter" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700" @disabled($onDuty->isEmpty())>
                             <option value="">Pilih dokter</option>
-                            @foreach ($onDuty as $row)
-                                <option value="{{ $row['doctor']->id_dokter }}" @selected(old('id_dokter') === $row['doctor']->id_dokter)>
-                                    {{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}
-                                </option>
-                            @endforeach
+                            @foreach ($onDuty as $row)<option value="{{ $row['doctor']->id_dokter }}" @selected($sharedDoctor === $row['doctor']->id_dokter)>{{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}</option>@endforeach
                         </select>
-                        <p id="registration-doctor-hours" class="mt-2 text-xs text-slate-500" @if ($onDuty->isEmpty()) hidden @endif>
-                            Jam praktik hari ini: <span data-doctor-hours></span>
-                        </p>
-                        @error('id_dokter')
-                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
-                        @enderror
+                        <p id="registration-doctor-hours" class="mt-2 text-xs text-slate-500" @if ($onDuty->isEmpty()) hidden @endif>Jam praktik hari ini: <span data-doctor-hours></span></p>
+                        @error('id_dokter')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror @error('reservation_id_dokter')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                     </div>
 
-                    <div>
-                        <label class="text-sm font-semibold text-slate-700">Waktu Pendaftaran</label>
-                        <p class="mt-2 text-sm text-slate-700">Dicatat otomatis saat disimpan ({{ config('app.timezone') }}).</p>
-                        <p class="text-xs text-slate-500">Tanggal saat ini: {{ $at->format('d-m-Y') }}</p>
-                    </div>
+                    <form method="POST" action="{{ route('kasir.pendaftaran.store') }}" class="contents" x-show="mode === 'walk_in'" x-cloak>
+                        @csrf <input type="hidden" name="mode" value="walk_in"><input type="hidden" name="id_pasien" data-shared-patient><input type="hidden" name="id_dokter" data-shared-doctor>
+                        <div id="walk-in-registration-time" class="mt-5 border-t border-slate-100 pt-5"><label class="text-sm font-semibold text-slate-700">Waktu Pendaftaran</label><p class="mt-2 text-sm text-slate-700">Dicatat otomatis saat disimpan.</p><p class="text-xs text-slate-500">Tanggal saat ini: {{ $at->format('d-m-Y') }}</p></div>
+                        <div id="walk-in-complaint" class="lg:col-span-2"><label for="walk-in-keluhan" class="text-sm font-semibold text-slate-700">Keluhan (opsional)</label><textarea id="walk-in-keluhan" name="keluhan" rows="3" class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">{{ old('keluhan') }}</textarea>@error('keluhan')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror</div>
+                        <div class="lg:col-span-2 flex justify-end"><button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white" @disabled($pasiens->isEmpty() || $onDuty->isEmpty())>Simpan Pendaftaran</button></div>
+                    </form>
 
-                    <div class="lg:col-span-2">
-                        <label class="text-sm font-semibold text-slate-700">Keluhan (opsional)</label>
-                        <textarea
-                            name="keluhan"
-                            rows="3"
-                            class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
-                        >{{ old('keluhan') }}</textarea>
-                        @error('keluhan')
-                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                    <div class="lg:col-span-2 flex items-center justify-end">
-                        <button
-                            type="submit"
-                            class="inline-flex items-center rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"
-                            @disabled($pasiens->isEmpty() || $onDuty->isEmpty())
-                        >
-                            Simpan Pendaftaran
-                        </button>
-                    </div>
-                </form>
+                    <form method="POST" action="{{ route('kasir.pendaftaran.reservasi.store') }}" data-unified-reservation-form class="contents" x-show="mode === 'reservation'" x-cloak>
+                        @csrf <input type="hidden" name="mode" value="reservation"><input type="hidden" name="id_pasien" data-shared-patient><input type="hidden" name="id_dokter" data-shared-doctor>
+                        <div id="reservation-date-field"><label for="reservation-date" class="text-sm font-semibold text-slate-700">Tanggal Kunjungan</label><input id="reservation-date" type="date" name="service_date" min="{{ $today }}" value="{{ old('service_date', $today) }}" required class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">@error('service_date')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror</div>
+                        <div id="reservation-session-field"><label for="reservation-session" class="text-sm font-semibold text-slate-700">Jam Praktik</label><select id="reservation-session" name="doctor_practice_schedule_id" required disabled class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="">Pilih dokter dan tanggal terlebih dahulu</option></select>@error('doctor_practice_schedule_id')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror<p id="reservation-session-message" class="mt-1 text-xs text-slate-500"></p></div>
+                        <div class="lg:col-span-2 flex justify-end"><button type="submit" id="reservation-submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white">Simpan Reservasi</button></div>
+                    </form>
+                </div>
             </div>
+
+            <script>
+                (() => {
+                    const patient = document.getElementById('registration-patient');
+                    const doctor = document.getElementById('registration-doctor');
+                    const allDoctors = @json($dokters->map(fn ($doctor) => ['id' => $doctor->id_dokter, 'name' => $doctor->user?->name ?? $doctor->id_dokter])->values());
+                    const onDutyDoctors = @json($onDuty->map(fn ($row) => ['id' => $row['doctor']->id_dokter, 'name' => $row['doctor']->user?->name ?? $row['doctor']->id_dokter])->values());
+                    function setDoctorMode(mode) {
+                        const source = mode === 'reservation' ? allDoctors : onDutyDoctors;
+                        const selected = doctor.value;
+                        doctor.innerHTML = '<option value="">Pilih dokter</option>';
+                        source.forEach((item) => { const option = document.createElement('option'); option.value = item.id; option.textContent = item.name; option.selected = item.id === selected; doctor.appendChild(option); });
+                        doctor.disabled = source.length === 0;
+                        document.querySelectorAll('[data-shared-doctor]').forEach((input) => input.value = doctor.value);
+                        renderHours();
+                    }
+                    document.querySelectorAll('[data-mode]').forEach((button) => button.addEventListener('click', () => setDoctorMode(button.dataset.mode)));
+                    document.querySelectorAll('[data-shared-patient]').forEach((input) => input.value = patient?.value || '');
+                    document.querySelectorAll('[data-shared-doctor]').forEach((input) => input.value = doctor?.value || '');
+                    patient?.addEventListener('change', () => document.querySelectorAll('[data-shared-patient]').forEach((input) => input.value = patient.value));
+                    doctor?.addEventListener('change', () => { document.querySelectorAll('[data-shared-doctor]').forEach((input) => input.value = doctor.value); renderHours(); loadSessions(); });
+                    const hours = document.querySelector('[data-doctor-hours]'); const helper = document.getElementById('registration-doctor-hours'); const doctorHours = @json($doctorTodayHours);
+                    function renderHours() { const labels = doctorHours[doctor?.value] || []; if (hours) hours.textContent = labels.join(', '); if (helper) helper.hidden = labels.length === 0; }
+                    const date = document.getElementById('reservation-date'); const session = document.getElementById('reservation-session'); const submit = document.getElementById('reservation-submit'); const message = document.getElementById('reservation-session-message'); const endpoint = @json(route('kasir.pendaftaran.sessions'));
+                    async function loadSessions() { session.innerHTML = '<option value="">Memuat sesi praktik...</option>'; session.disabled = true; submit.disabled = true; message.textContent = ''; if (!doctor?.value || !date?.value) { session.innerHTML = '<option value="">Pilih dokter dan tanggal terlebih dahulu</option>'; return; } try { const response = await fetch(endpoint + '?id_dokter=' + encodeURIComponent(doctor.value) + '&service_date=' + encodeURIComponent(date.value), {headers: {'Accept':'application/json'}}); if (!response.ok) throw new Error(); const payload = await response.json(); session.innerHTML = '<option value="">Pilih jam praktik</option>'; payload.data.forEach((item) => { const option = document.createElement('option'); option.value = item.schedule_id; option.textContent = item.label; option.disabled = item.capacity.full; session.appendChild(option); }); session.disabled = payload.data.length === 0; submit.disabled = !payload.data.some((item) => !item.capacity.full); if (!payload.data.length) message.textContent = 'Tidak ada sesi praktik yang tersedia pada tanggal tersebut.'; } catch (e) { session.innerHTML = '<option value="">Sesi tidak tersedia</option>'; message.textContent = 'Sesi praktik tidak dapat dimuat.'; } }
+                    date?.addEventListener('change', loadSessions); setDoctorMode(@js($initialMode === 'reservation' ? 'reservation' : 'walk_in')); loadSessions();
+                })();
+            </script>
 
             @if (session('reservation_success'))
                 @php
@@ -130,106 +118,151 @@
                 </div>
             @endif
 
-            <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <h3 class="text-sm font-semibold text-slate-800">Reservasi</h3>
-                <p class="mt-1 text-xs text-slate-500">Buat reservasi telepon untuk sesi praktik yang tersedia. Pasien belum dianggap hadir.</p>
-                <form method="POST" action="{{ route('kasir.pendaftaran.reservasi.store') }}" class="mt-4 grid gap-4 lg:grid-cols-2">
-                    @csrf
-                    <div>
-                        <label for="reservation-patient" class="text-sm font-semibold text-slate-700">Pasien</label>
-                        <select id="reservation-patient" name="reservation_id_pasien" required class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
-                            <option value="">Pilih pasien</option>
-                            @foreach ($pasiens as $pasien)
-                                <option value="{{ $pasien->id_pasien }}">{{ $pasien->nama_pasien }} ({{ $pasien->no_rm ?? $pasien->id_pasien }})</option>
-                            @endforeach
-                        </select>
-                        @error('reservation_id_pasien')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
+            <div id="queue-section" class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex items-center justify-between"><div><h3 class="text-sm font-semibold text-slate-800">Antrean</h3><p class="text-xs text-slate-500">Daftar pasien pada sesi yang sedang aktif.</p></div><span class="text-xs text-slate-500">{{ $reservations->count() }} data</span></div>
+                @if ($reservationGroups->isEmpty())
+                    <div class="mt-4 rounded-lg border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">Belum ada antrean pada sesi yang sedang aktif.</div>
+                @else
+                    <div class="mt-4 space-y-5">
+                        @foreach ($reservationGroups as $group)
+                            @php
+                                $session = $group->first();
+                            @endphp
+                            <section class="overflow-hidden rounded-lg border border-slate-200" data-queue-group>
+                                <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-4 py-3">
+                                    <div>
+                                        <h4 class="font-semibold text-slate-800">{{ $session->dokter?->user?->name ?? $session->id_dokter }}</h4>
+                                        <p class="mt-1 text-xs text-slate-500">{{ $session->service_date->format('d-m-Y') }} · {{ $session->session_start_at->format('H:i') }}–{{ $session->session_end_at->format('H:i') }}</p>
+                                    </div>
+                                    <span class="text-xs text-slate-500">{{ $group->count() }} pasien</span>
+                                </div>
+                                <div class="overflow-x-auto"><table class="min-w-full divide-y divide-slate-200 text-sm"><thead class="bg-white"><tr><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Antrean</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Pasien</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Status</th><th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Aksi</th></tr></thead><tbody class="divide-y divide-slate-100 bg-white">
+                                    @foreach ($group as $registration)
+                                        @php
+                                            $attendanceLabel = $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED ? 'Hadir' : 'Belum Hadir';
+                                            $queueLabel = match ($registration->queue_status) {
+                                                \App\Models\VisitRegistration::QUEUE_WAITING => 'Menunggu',
+                                                \App\Models\VisitRegistration::QUEUE_CALLED => 'Dipanggil',
+                                                \App\Models\VisitRegistration::QUEUE_SKIPPED => 'Dilewati',
+                                                \App\Models\VisitRegistration::QUEUE_IN_SERVICE => 'Sedang Diperiksa',
+                                                default => 'Tidak Aktif',
+                                            };
+                                        @endphp
+                                        <tr data-registration-id="{{ $registration->id_registrasi }}"><td class="px-4 py-3 font-semibold text-slate-700">{{ $registration->queue_number }}</td><td class="px-4 py-3 text-slate-700">{{ $registration->pasien?->nama_pasien ?? '-' }}</td><td class="px-4 py-3 text-slate-700">{{ $attendanceLabel }} · {{ $queueLabel }}</td><td class="px-4 py-3 text-right"><div class="flex flex-wrap justify-end gap-2">
+                                            <?php if ($registration->source === \App\Models\VisitRegistration::SOURCE_RESERVATION && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_NOT_ARRIVED && in_array($registration->queue_status, \App\Models\VisitRegistration::ACTIVE_QUEUE_STATUSES, true)): ?>
+                                                <button type="button" data-open-attendance-modal data-check-in-url="{{ route('kasir.pendaftaran.registration.check-in', $registration) }}" data-registration-id="{{ $registration->id_registrasi }}" data-patient="{{ $registration->pasien?->nama_pasien ?? '-' }}" data-doctor="{{ $registration->dokter?->user?->name ?? $registration->id_dokter }}" data-session="{{ $registration->service_date->format('d-m-Y').' · '.$registration->session_start_at->format('H:i').'–'.$registration->session_end_at->format('H:i') }}" data-queue="{{ $registration->queue_number }}" class="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white">Tandai Hadir</button>
+                                            <?php endif; ?>
+                                            <?php if ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_WAITING && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED): ?>
+                                                <form method="POST" action="{{ route('kasir.pendaftaran.registration.call', $registration) }}">@csrf<button type="submit" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Panggil</button></form>
+                                            <?php elseif ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_CALLED && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED): ?>
+                                                <form method="POST" action="{{ route('kasir.pendaftaran.registration.skip', $registration) }}">@csrf<button type="submit" class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">Lewati</button></form>
+                                            <?php elseif ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_SKIPPED && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED): ?>
+                                                <form method="POST" action="{{ route('kasir.pendaftaran.registration.requeue', $registration) }}">@csrf<button type="submit" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Masukkan Kembali</button></form>
+                                            <?php endif; ?>
+                                            <?php if ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_WAITING && (! $registration->rme || $registration->rme->status_rme === \App\Models\Rme::STATUS_DRAFT)): ?>
+                                                @php
+                                                    $cancelUrl = $registration->rme
+                                                        ? route('kasir.pendaftaran.cancel', $registration->rme)
+                                                        : route('kasir.pendaftaran.registration.cancel', $registration);
+                                                @endphp
+                                                <button type="button" data-open-cancellation-modal data-cancel-url="{{ $cancelUrl }}" data-registration-id="{{ $registration->id_registrasi }}" data-patient="{{ $registration->pasien?->nama_pasien ?? '-' }}" data-doctor="{{ $registration->dokter?->user?->name ?? $registration->id_dokter }}" data-session="{{ $registration->service_date->format('d-m-Y').' · '.$registration->session_start_at->format('H:i').'–'.$registration->session_end_at->format('H:i') }}" data-queue="{{ $registration->queue_number }}" class="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50">Batalkan Kunjungan</button>
+                                            <?php endif; ?>
+                                        </div></td></tr>
+                                    @endforeach
+                                </tbody></table></div>
+                            </section>
+                        @endforeach
                     </div>
-                    <div>
-                        <label for="reservation-doctor" class="text-sm font-semibold text-slate-700">Dokter</label>
-                        <select id="reservation-doctor" name="reservation_id_dokter" required class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
-                            <option value="">Pilih dokter</option>
-                            @foreach ($dokters as $dokter)
-                                <option value="{{ $dokter->id_dokter }}">{{ $dokter->user?->name ?? $dokter->id_dokter }}</option>
-                            @endforeach
-                        </select>
-                        @error('reservation_id_dokter')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
+                @endif
+            </div>
+
+            <div id="cancellation-confirmation-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 px-4" role="dialog" aria-modal="true" aria-labelledby="cancellation-modal-title">
+                <div class="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <h3 id="cancellation-modal-title" class="text-lg font-semibold text-slate-800">Batalkan Kunjungan?</h3>
+                            <p class="mt-1 text-sm text-slate-500">Kunjungan akan ditandai sebagai dibatalkan. Data registrasi tetap tersimpan.</p>
+                        </div>
+                        <button type="button" data-close-cancellation-modal class="text-2xl leading-none text-slate-400 hover:text-slate-600" aria-label="Tutup">&times;</button>
                     </div>
-                    <div>
-                        <label for="reservation-date" class="text-sm font-semibold text-slate-700">Tanggal Kunjungan</label>
-                        <input id="reservation-date" type="date" name="service_date" min="{{ $today }}" value="{{ old('service_date', $today) }}" required class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
-                        @error('service_date')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
+                    <dl class="mt-5 grid gap-3 text-sm sm:grid-cols-2">
+                        <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Pasien</dt><dd data-cancellation-patient class="mt-1 text-slate-800"></dd></div>
+                        <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Dokter</dt><dd data-cancellation-doctor class="mt-1 text-slate-800"></dd></div>
+                        <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tanggal / Jam Praktik</dt><dd data-cancellation-session class="mt-1 text-slate-800"></dd></div>
+                        <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Nomor Antrean</dt><dd data-cancellation-queue class="mt-1 text-slate-800"></dd></div>
+                        <div class="sm:col-span-2"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">ID Registrasi</dt><dd data-cancellation-registration class="mt-1 font-mono text-slate-800"></dd></div>
+                    </dl>
+                    <div class="mt-6 flex justify-end gap-2">
+                        <button type="button" data-close-cancellation-modal class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600">Kembali</button>
+                        <form method="POST" data-cancellation-form>@csrf<button type="submit" class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white">Batalkan Kunjungan</button></form>
                     </div>
-                    <div>
-                        <label for="reservation-session" class="text-sm font-semibold text-slate-700">Jam Praktik</label>
-                        <select id="reservation-session" name="doctor_practice_schedule_id" required disabled class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="">Pilih dokter dan tanggal terlebih dahulu</option></select>
-                        @error('doctor_practice_schedule_id')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
-                        <p id="reservation-session-message" class="mt-1 text-xs text-slate-500"></p>
+                </div>
+            </div>
+
+            <div id="attendance-confirmation-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 px-4" role="dialog" aria-modal="true" aria-labelledby="attendance-modal-title">
+                <div class="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <h3 id="attendance-modal-title" class="text-lg font-semibold text-slate-800">Konfirmasi Kehadiran</h3>
+                            <p class="mt-1 text-sm text-slate-500">Pastikan data reservasi sesuai dengan pasien yang datang.</p>
+                        </div>
+                        <button type="button" data-close-attendance-modal class="text-2xl leading-none text-slate-400 hover:text-slate-600" aria-label="Tutup">&times;</button>
                     </div>
-                    <div class="lg:col-span-2 flex justify-end"><button type="submit" id="reservation-submit" class="inline-flex items-center rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700">Simpan Reservasi</button></div>
-                </form>
+                    <dl class="mt-5 grid gap-3 text-sm sm:grid-cols-2">
+                        <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Pasien</dt><dd data-attendance-patient class="mt-1 text-slate-800"></dd></div>
+                        <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Dokter</dt><dd data-attendance-doctor class="mt-1 text-slate-800"></dd></div>
+                        <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tanggal / Jam Praktik</dt><dd data-attendance-session class="mt-1 text-slate-800"></dd></div>
+                        <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Nomor Antrean</dt><dd data-attendance-queue class="mt-1 text-slate-800"></dd></div>
+                        <div class="sm:col-span-2"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">ID Reservasi</dt><dd data-attendance-registration class="mt-1 font-mono text-slate-800"></dd></div>
+                    </dl>
+                    <div class="mt-6 flex justify-end gap-2">
+                        <button type="button" data-close-attendance-modal class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600">Batal</button>
+                        <form method="POST" data-attendance-form>@csrf<button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white">Konfirmasi Hadir</button></form>
+                    </div>
+                </div>
             </div>
 
             <script>
                 (() => {
-                    const doctor = document.getElementById('reservation-doctor');
-                    const date = document.getElementById('reservation-date');
-                    const session = document.getElementById('reservation-session');
-                    const submit = document.getElementById('reservation-submit');
-                    const message = document.getElementById('reservation-session-message');
-                    const endpoint = @json(route('kasir.pendaftaran.sessions'));
-                    const load = async () => {
-                        session.innerHTML = '<option value="">Memuat sesi praktik...</option>';
-                        session.disabled = true; submit.disabled = true; message.textContent = '';
-                        if (!doctor.value || !date.value) { session.innerHTML = '<option value="">Pilih dokter dan tanggal terlebih dahulu</option>'; return; }
-                        try {
-                            const response = await fetch(endpoint + '?id_dokter=' + encodeURIComponent(doctor.value) + '&service_date=' + encodeURIComponent(date.value), { headers: { 'Accept': 'application/json' } });
-                            if (!response.ok) throw new Error();
-                            const payload = await response.json();
-                            session.innerHTML = '<option value="">Pilih jam praktik</option>';
-                            payload.data.forEach((item) => { const option = document.createElement('option'); option.value = item.schedule_id; const capacity = item.capacity; option.textContent = capacity.configured ? (capacity.full ? item.label + ' · Penuh • ' + capacity.used + ' / ' + capacity.capacity + ' pasien' : item.label + ' · ' + capacity.used + ' / ' + capacity.capacity + ' pasien · Tersisa ' + capacity.remaining) : item.label + ' · Kapasitas belum diatur'; option.disabled = capacity.full; session.appendChild(option); });
-                            const selectable = payload.data.some((item) => !item.capacity.full);
-                            session.disabled = payload.data.length === 0; submit.disabled = !selectable;
-                            if (!payload.data.length) message.textContent = 'Tidak ada sesi praktik yang tersedia pada tanggal tersebut.';
-                        } catch (error) { session.innerHTML = '<option value="">Sesi tidak tersedia</option>'; message.textContent = 'Sesi praktik tidak dapat dimuat.'; }
-                    };
-                    doctor.addEventListener('change', load); date.addEventListener('change', load); load();
+                    const modal = document.getElementById('attendance-confirmation-modal');
+                    const form = modal?.querySelector('[data-attendance-form]');
+                    if (!modal || !form) return;
+                    const close = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
+                    document.querySelectorAll('[data-open-attendance-modal]').forEach((button) => button.addEventListener('click', () => {
+                        form.action = button.dataset.checkInUrl;
+                        modal.querySelector('[data-attendance-patient]').textContent = button.dataset.patient || '-';
+                        modal.querySelector('[data-attendance-doctor]').textContent = button.dataset.doctor || '-';
+                        modal.querySelector('[data-attendance-session]').textContent = button.dataset.session || '-';
+                        modal.querySelector('[data-attendance-queue]').textContent = button.dataset.queue || '-';
+                        modal.querySelector('[data-attendance-registration]').textContent = button.dataset.registrationId || '-';
+                        modal.classList.remove('hidden'); modal.classList.add('flex');
+                    }));
+                    modal.querySelectorAll('[data-close-attendance-modal]').forEach((button) => button.addEventListener('click', close));
+                    modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+                    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !modal.classList.contains('hidden')) close(); });
                 })();
             </script>
 
-            <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div class="flex items-center justify-between"><div><h3 class="text-sm font-semibold text-slate-800">Antrean operasional</h3><p class="text-xs text-slate-500">Reservasi dan walk-in pada sesi yang masih aktif.</p></div><span class="text-xs text-slate-500">{{ $reservations->count() }} data</span></div>
-                <div class="mt-4 overflow-x-auto"><table class="min-w-full divide-y divide-slate-200 text-sm"><thead class="bg-slate-50"><tr><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">ID Registrasi</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Antrean</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Pasien / Dokter</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Tanggal / Jam</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Status</th><th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Aksi</th></tr></thead><tbody class="divide-y divide-slate-100 bg-white">
-                    <?php if ($reservations->isEmpty()): ?>
-                        <tr><td colspan="6" class="px-4 py-8 text-center text-sm text-slate-500">Belum ada antrean operasional.</td></tr>
-                    <?php else: ?>
-                    <?php foreach ($reservations as $registration): ?>
-                        @php
-                            $attendanceLabel = $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED ? 'Hadir' : 'Belum Hadir';
-                            $queueLabel = match ($registration->queue_status) {
-                                \App\Models\VisitRegistration::QUEUE_WAITING => 'Menunggu',
-                                \App\Models\VisitRegistration::QUEUE_CALLED => 'Dipanggil',
-                                \App\Models\VisitRegistration::QUEUE_SKIPPED => 'Dilewati',
-                                \App\Models\VisitRegistration::QUEUE_IN_SERVICE => 'Sedang Diperiksa',
-                                default => 'Tidak Aktif',
-                            };
-                        @endphp
-                        <tr><td class="px-4 py-3 font-mono text-xs text-slate-600">{{ $registration->id_registrasi }}</td><td class="px-4 py-3 font-semibold text-slate-700">{{ $registration->queue_number }}</td><td class="px-4 py-3 text-slate-700"><div>{{ $registration->pasien?->nama_pasien ?? '-' }}</div><div class="text-xs text-slate-500">{{ $registration->dokter?->user?->name ?? $registration->id_dokter }}</div></td><td class="px-4 py-3 text-slate-700">{{ $registration->service_date->format('d-m-Y') }} · {{ $registration->session_start_at->format('H:i') }}–{{ $registration->session_end_at->format('H:i') }}</td><td class="px-4 py-3 text-slate-700">{{ $attendanceLabel }} · {{ $queueLabel }}</td><td class="px-4 py-3 text-right"><div class="flex flex-wrap justify-end gap-2">
-                            <?php if ($registration->source === \App\Models\VisitRegistration::SOURCE_RESERVATION && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_NOT_ARRIVED && in_array($registration->queue_status, \App\Models\VisitRegistration::ACTIVE_QUEUE_STATUSES, true)): ?>
-                                <form method="POST" action="{{ route('kasir.pendaftaran.registration.check-in', $registration) }}">@csrf<button class="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white">Tandai Hadir</button></form>
-                            <?php endif; ?>
-                            <?php if ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_WAITING): ?>
-                                <form method="POST" action="{{ route('kasir.pendaftaran.registration.call', $registration) }}">@csrf<button class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Panggil</button></form>
-                            <?php elseif ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_CALLED && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_NOT_ARRIVED): ?>
-                                <form method="POST" action="{{ route('kasir.pendaftaran.registration.skip', $registration) }}">@csrf<button class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">Lewati</button></form>
-                            <?php elseif ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_SKIPPED && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED): ?>
-                                <form method="POST" action="{{ route('kasir.pendaftaran.registration.requeue', $registration) }}">@csrf<button class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Masukkan Kembali</button></form>
-                            <?php endif; ?>
-                        </div></td></tr>
-                    <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody></table></div>
-            </div>
+            <script>
+                (() => {
+                    const modal = document.getElementById('cancellation-confirmation-modal');
+                    const form = modal?.querySelector('[data-cancellation-form]');
+                    if (!modal || !form) return;
+                    const close = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
+                    document.querySelectorAll('[data-open-cancellation-modal]').forEach((button) => button.addEventListener('click', () => {
+                        form.action = button.dataset.cancelUrl;
+                        modal.querySelector('[data-cancellation-patient]').textContent = button.dataset.patient || '-';
+                        modal.querySelector('[data-cancellation-doctor]').textContent = button.dataset.doctor || '-';
+                        modal.querySelector('[data-cancellation-session]').textContent = button.dataset.session || '-';
+                        modal.querySelector('[data-cancellation-queue]').textContent = button.dataset.queue || '-';
+                        modal.querySelector('[data-cancellation-registration]').textContent = button.dataset.registrationId || '-';
+                        modal.classList.remove('hidden'); modal.classList.add('flex');
+                    }));
+                    modal.querySelectorAll('[data-close-cancellation-modal]').forEach((button) => button.addEventListener('click', close));
+                    modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+                    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !modal.classList.contains('hidden')) close(); });
+                })();
+            </script>
 
             <script>
                 (() => {
@@ -248,64 +281,6 @@
                 })();
             </script>
 
-            <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <h3 class="text-sm font-semibold text-slate-800">Kunjungan hari ini (draft)</h3>
-                        <p class="text-xs text-slate-500">Daftar kunjungan draft hari ini untuk antrian dokter.</p>
-                    </div>
-                    <span class="text-xs text-slate-500">{{ $drafts->count() }} data</span>
-                </div>
-
-                <div class="mt-4 overflow-x-auto">
-                    <table class="min-w-full divide-y divide-slate-200 text-sm">
-                        <thead class="bg-slate-50">
-                            <tr>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">ID RME</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Pasien</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Dokter</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Tanggal</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Status</th>
-                                <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100 bg-white">
-                            @forelse ($drafts as $draft)
-                                <tr>
-                                    <td class="px-4 py-3 text-xs font-mono text-slate-600">{{ $draft->id_rme }}</td>
-                                    <td class="px-4 py-3 text-sm text-slate-700">
-                                        {{ $draft->pasien?->nama_pasien ?? '-' }}
-                                        ({{ $draft->pasien?->no_rm ?? $draft->id_pasien }})
-                                    </td>
-                                    <td class="px-4 py-3 text-sm text-slate-700">
-                                        {{ $draft->dokter?->user?->name ?? $draft->id_dokter }}
-                                    </td>
-                                    <td class="px-4 py-3 text-sm text-slate-700">{{ $draft->registered_at?->format('d-m-Y H:i:s') ?? $draft->tgl_kunjungan?->format('d-m-Y').' (jam tidak tercatat)' }}</td>
-                                    <td class="px-4 py-3 text-sm text-slate-700">{{ $draft->status_rme }}</td>
-                                    <td class="px-4 py-3 text-right">
-                                        <form
-                                            method="POST"
-                                            action="{{ route('kasir.pendaftaran.cancel', $draft) }}"
-                                            onsubmit="return confirm('Batalkan kunjungan ini? RME yang belum digunakan akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.')"
-                                        >
-                                            @csrf
-                                            <button type="submit" class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 shadow-sm hover:bg-red-100">
-                                                Batalkan Kunjungan
-                                            </button>
-                                        </form>
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="6" class="px-4 py-8 text-center text-sm text-slate-500">
-                                        Belum ada draft hari ini.
-                                    </td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
-            </div>
         </div>
     </div>
 </x-app-layout>

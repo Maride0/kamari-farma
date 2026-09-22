@@ -9,6 +9,7 @@ use App\Models\Rme;
 use App\Models\User;
 use App\Models\VisitRegistration;
 use App\Services\DoctorScheduleService;
+use App\Services\RmeService;
 use App\Services\VisitRegistrationQueueService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -50,9 +51,17 @@ class VisitRegistrationQueueTest extends TestCase
         $cashier = $this->user('kasir');
         [$registration] = $this->reservation();
         $originalNumber = $registration->queue_number;
+        app(VisitRegistrationQueueService::class)->checkIn($registration);
         $this->actingAs($cashier)->post(route('kasir.pendaftaran.registration.call', $registration))->assertRedirect();
         $this->assertSame(VisitRegistration::QUEUE_CALLED, $registration->refresh()->queue_status);
         $this->assertNotNull($registration->called_at);
+
+        // Keep the existing late-arrival skip/requeue coverage without allowing
+        // the normal call path to bypass the attendance guard.
+        $registration->forceFill([
+            'attendance_status' => VisitRegistration::ATTENDANCE_NOT_ARRIVED,
+            'queue_status' => VisitRegistration::QUEUE_CALLED,
+        ])->save();
         $this->actingAs($cashier)->post(route('kasir.pendaftaran.registration.skip', $registration))->assertRedirect();
         $this->assertSame(VisitRegistration::QUEUE_SKIPPED, $registration->refresh()->queue_status);
         $this->assertNotNull($registration->skipped_at);
@@ -72,6 +81,7 @@ class VisitRegistrationQueueTest extends TestCase
         $records = app(\App\Services\VisitRegistrationRecordService::class);
         $first = $records->create($this->patient('HEAD1'), $doctor, $schedule, '2026-09-21');
         $second = $records->create($this->patient('HEAD2'), $doctor, $schedule, '2026-09-21');
+        app(VisitRegistrationQueueService::class)->checkIn($first);
 
         try {
             app(VisitRegistrationQueueService::class)->call($second);
@@ -85,20 +95,140 @@ class VisitRegistrationQueueTest extends TestCase
         $this->assertSame(VisitRegistration::QUEUE_CALLED, $first->refresh()->queue_status);
     }
 
-    public function test_arrived_patient_cannot_be_skipped_without_an_explicit_arrival_override(): void
+    public function test_absent_reservation_cannot_be_called_before_check_in(): void
+    {
+        [$registration] = $this->reservation('ABSENT-CALL');
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('Pasien harus ditandai hadir sebelum dipanggil.');
+
+        app(VisitRegistrationQueueService::class)->call($registration);
+    }
+
+    public function test_cancellation_preserves_registration_identity_and_queue_number(): void
+    {
+        $cashier = $this->user('kasir');
+        [$registration] = $this->reservation('CANCEL');
+        $identity = [
+            'id_registrasi' => $registration->id_registrasi,
+            'id_pasien' => $registration->id_pasien,
+            'id_dokter' => $registration->id_dokter,
+            'queue_number' => $registration->queue_number,
+            'service_date' => $registration->service_date->toDateString(),
+        ];
+
+        $this->actingAs($cashier)
+            ->post(route('kasir.pendaftaran.registration.cancel', $registration))
+            ->assertRedirect(route('kasir.pendaftaran.index'))
+            ->assertSessionHasNoErrors();
+
+        $registration->refresh();
+        $this->assertSame(VisitRegistration::QUEUE_CANCELLED, $registration->queue_status);
+        $this->assertNotNull($registration->cancelled_at);
+        $this->assertSame($identity['id_registrasi'], $registration->id_registrasi);
+        $this->assertSame($identity['id_pasien'], $registration->id_pasien);
+        $this->assertSame($identity['id_dokter'], $registration->id_dokter);
+        $this->assertSame($identity['queue_number'], $registration->queue_number);
+        $this->assertSame($identity['service_date'], $registration->service_date->toDateString());
+        $this->assertDatabaseHas('visit_registrations', ['id_registrasi' => $registration->id_registrasi]);
+    }
+
+    public function test_cancellation_rejects_called_completed_and_cancelled_registrations(): void
+    {
+        $service = app(VisitRegistrationQueueService::class);
+
+        foreach ([VisitRegistration::QUEUE_CALLED, VisitRegistration::QUEUE_COMPLETED, VisitRegistration::QUEUE_CANCELLED] as $index => $status) {
+            [$registration] = $this->reservation('C'.$index);
+            $registration->update(['queue_status' => $status]);
+
+            try {
+                $service->cancel($registration);
+                $this->fail('A non-waiting registration must not be cancelled.');
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey('registration', $e->errors());
+            }
+
+            $this->assertSame($status, $registration->refresh()->queue_status);
+        }
+    }
+
+    public function test_cancelling_checked_in_draft_removes_only_unused_rme_and_keeps_registration(): void
+    {
+        $cashier = $this->user('kasir');
+        [$registration] = $this->reservation('RME-CANCEL');
+        app(VisitRegistrationQueueService::class)->checkIn($registration);
+        $rme = $registration->refresh()->rme;
+        $id = $registration->id_registrasi;
+        $rmeId = $rme->id_rme;
+
+        $this->actingAs($cashier)
+            ->post(route('kasir.pendaftaran.registration.cancel', $registration))
+            ->assertRedirect(route('kasir.pendaftaran.index'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('visit_registrations', [
+            'id_registrasi' => $id,
+            'queue_status' => VisitRegistration::QUEUE_CANCELLED,
+        ]);
+        $this->assertDatabaseMissing('rmes', ['id_rme' => $rmeId]);
+        $this->assertSame(1, VisitRegistration::whereKey($id)->count());
+    }
+
+    public function test_cashier_cannot_bypass_rme_lifecycle_through_registration_cancel_route(): void
+    {
+        $cashier = $this->user('kasir');
+        [$registration, $doctor] = $this->reservation('CLAIMED-CANCEL');
+        app(VisitRegistrationQueueService::class)->checkIn($registration);
+        $rme = $registration->refresh()->rme;
+        app(RmeService::class)->claim($rme, $doctor);
+        $registration->refresh()->forceFill(['queue_status' => VisitRegistration::QUEUE_WAITING])->save();
+
+        $this->actingAs($cashier)
+            ->post(route('kasir.pendaftaran.registration.cancel', $registration))
+            ->assertRedirect()
+            ->assertSessionHasErrors('registration');
+
+        $this->assertSame(VisitRegistration::QUEUE_WAITING, $registration->refresh()->queue_status);
+        $this->assertDatabaseHas('rmes', ['id_rme' => $rme->id_rme, 'status_rme' => Rme::STATUS_CLAIMED]);
+    }
+
+    public function test_called_arrived_patient_can_be_skipped_and_requeued(): void
     {
         [$registration] = $this->reservation('ARRIVED');
         $queue = app(VisitRegistrationQueueService::class);
         $queue->checkIn($registration);
         $queue->call($registration);
 
-        try {
-            $queue->skip($registration);
-            $this->fail('An arrived patient must not be skipped by the normal action.');
-        } catch (ValidationException) {
-            // Expected arrival safety protection.
+        $queue->skip($registration);
+        $this->assertSame(VisitRegistration::QUEUE_SKIPPED, $registration->refresh()->queue_status);
+        $this->assertSame(VisitRegistration::ATTENDANCE_ARRIVED, $registration->attendance_status);
+        $queue->requeue($registration);
+        $this->assertSame(VisitRegistration::QUEUE_WAITING, $registration->refresh()->queue_status);
+    }
+
+    public function test_skip_accepts_only_called_state(): void
+    {
+        $service = app(VisitRegistrationQueueService::class);
+
+        foreach ([
+            VisitRegistration::QUEUE_WAITING,
+            VisitRegistration::QUEUE_IN_SERVICE,
+            VisitRegistration::QUEUE_COMPLETED,
+            VisitRegistration::QUEUE_CANCELLED,
+            VisitRegistration::QUEUE_NO_SHOW,
+        ] as $index => $status) {
+            [$registration] = $this->reservation('SKIP'.$index);
+            $registration->update(['queue_status' => $status]);
+
+            try {
+                $service->skip($registration);
+                $this->fail('Only called registrations may be skipped.');
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey('registration', $e->errors());
+            }
+
+            $this->assertSame($status, $registration->refresh()->queue_status);
         }
-        $this->assertSame(VisitRegistration::QUEUE_CALLED, $registration->refresh()->queue_status);
     }
 
     public function test_requeue_moves_registration_after_current_waiting_queue(): void
@@ -106,7 +236,9 @@ class VisitRegistrationQueueTest extends TestCase
         $service = app(VisitRegistrationQueueService::class);
         [$first] = $this->reservation('P1');
         [$second] = $this->reservation('P2');
+        $service->checkIn($first);
         $service->call($first);
+        $first->refresh()->forceFill(['attendance_status' => VisitRegistration::ATTENDANCE_NOT_ARRIVED])->save();
         $service->skip($first);
         $service->checkIn($first);
         $this->travelTo(CarbonImmutable::parse('2026-09-21 10:01:00', 'Asia/Jakarta'));

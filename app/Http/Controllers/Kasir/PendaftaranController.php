@@ -37,16 +37,8 @@ class PendaftaranController extends Controller
             ->orderBy('id_dokter')
             ->get();
 
-        $drafts = Rme::query()
-            ->with(['pasien', 'dokter.user'])
-            ->where('status_rme', 'draft')
-            ->whereDate('tgl_kunjungan', $today)
-            ->orderBy('registered_at')
-            ->orderBy('id_rme')
-            ->get();
-
         $reservations = VisitRegistration::query()
-            ->with(['pasien', 'dokter.user'])
+            ->with(['pasien', 'dokter.user', 'rme'])
             ->whereIn('queue_status', VisitRegistration::ACTIVE_QUEUE_STATUSES)
             ->where(function ($query) use ($today, $at) {
                 $query->whereDate('service_date', '>=', $today)
@@ -59,6 +51,27 @@ class PendaftaranController extends Controller
             ->orderBy('id_registrasi')
             ->limit(50)
             ->get();
+
+        // Queue numbers are scoped to this exact doctor/date/session occurrence;
+        // grouping uses the same stored snapshot identity and never renumbers rows.
+        $reservationGroups = $reservations
+            ->groupBy(function (VisitRegistration $registration): string {
+                return implode('|', [
+                    $registration->id_dokter,
+                    $registration->service_date->toDateString(),
+                    $registration->session_start_at->format('Y-m-d H:i:s'),
+                    $registration->session_end_at->format('Y-m-d H:i:s'),
+                ]);
+            })
+            ->sortBy(function ($group): string {
+                $registration = $group->first();
+                return implode('|', [
+                    $registration->service_date->toDateString(),
+                    $registration->session_start_at->format('Y-m-d H:i:s'),
+                    $registration->dokter?->user?->name ?? $registration->id_dokter,
+                    $registration->id_dokter,
+                ]);
+            });
 
         $scheduleRows = $dokters->map(function ($doctor) use ($schedules, $capacity, $at) {
             $intervals = collect($schedules->today($doctor, $at))->map(function (array $interval) use ($doctor, $capacity) {
@@ -81,7 +94,7 @@ class PendaftaranController extends Controller
         });
         $onDuty = $scheduleRows->filter(fn ($row) => $row['current'] !== null);
 
-        return view('kasir.pendaftaran', compact('pasiens', 'dokters', 'drafts', 'reservations', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
+        return view('kasir.pendaftaran', compact('pasiens', 'dokters', 'reservations', 'reservationGroups', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
     }
 
     public function store(Request $request, VisitRegistrationService $registration): RedirectResponse
@@ -180,10 +193,36 @@ class PendaftaranController extends Controller
         return back()->with('success', 'Pasien dimasukkan kembali ke antrean.');
     }
 
+    public function cancelRegistration(
+        VisitRegistration $registration,
+        VisitRegistrationQueueService $queue,
+        RmeService $rmeService,
+    ): RedirectResponse {
+        try {
+            $registration->load('rme');
+            if ($registration->rme) {
+                if ($registration->rme->status_rme !== Rme::STATUS_DRAFT) {
+                    throw new RuntimeException('Kunjungan dengan RME yang sudah dimulai tidak dapat dibatalkan oleh kasir.');
+                }
+                $rmeService->cancel($registration->rme, request()->user(), true);
+            } else {
+                $queue->cancel($registration);
+            }
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['registration' => $e->getMessage()]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->withErrors($e->errors());
+        }
+
+        return redirect()
+            ->route('kasir.pendaftaran.index')
+            ->with('success', 'Kunjungan berhasil dibatalkan.');
+    }
+
     public function cancel(Rme $rme, RmeService $service): RedirectResponse
     {
         try {
-            $service->cancel($rme, request()->user());
+            $service->cancel($rme, request()->user(), true);
         } catch (RuntimeException $e) {
             return back()->withErrors(['rme' => $e->getMessage()]);
         }

@@ -340,10 +340,9 @@ class RmeCancellationTest extends TestCase
         $draft = $this->rme($doctor, Rme::STATUS_DRAFT);
         $claimed = $this->rme($doctor, Rme::STATUS_CLAIMED);
 
-        $this->actingAs($cashier)
-            ->get(route('kasir.pendaftaran.index'))
-            ->assertOk()
-            ->assertSee('Batalkan Kunjungan');
+        // Cashier cancellation remains available through the existing POST route;
+        // the registration page now exposes it only on a linked queue row.
+        $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))->assertOk();
 
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.rme.show', $draft))

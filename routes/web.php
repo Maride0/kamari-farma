@@ -131,6 +131,7 @@ Route::middleware(['auth', 'verified'])
         Route::post('/pendaftaran/registrasi/{registration}/panggil', [PendaftaranController::class, 'callRegistration'])->name('pendaftaran.registration.call');
         Route::post('/pendaftaran/registrasi/{registration}/lewati', [PendaftaranController::class, 'skipRegistration'])->name('pendaftaran.registration.skip');
         Route::post('/pendaftaran/registrasi/{registration}/requeue', [PendaftaranController::class, 'requeueRegistration'])->name('pendaftaran.registration.requeue');
+        Route::post('/pendaftaran/registrasi/{registration}/cancel', [PendaftaranController::class, 'cancelRegistration'])->name('pendaftaran.registration.cancel');
         Route::post('/pendaftaran/{rme}/cancel', [PendaftaranController::class, 'cancel'])->name('pendaftaran.cancel');
 
         // Pasien (REST-ish lite)

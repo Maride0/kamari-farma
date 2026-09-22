@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Dokter;
 use App\Models\Pasien;
 use App\Models\Rme;
+use App\Models\VisitRegistration;
 use App\Models\User;
 use App\Services\DoctorScheduleService;
 use Carbon\CarbonImmutable;
@@ -243,7 +244,7 @@ class DoctorScheduleRegistrationTest extends TestCase
             ->assertSee('Jadwal Lengkap Dokter')->assertSee('Senin')->assertSee('Minggu')
             ->assertSee('Sedang Praktik')->assertSee('Belum Praktik')->assertSee('Selesai')->assertSee('Tidak Praktik')
             ->assertSee('08:00–12:00')->assertSee('22:00–02:00 (+1 hari)')
-            ->assertSee('Kunjungan hari ini')->assertDontSee('Simpan Interval');
+            ->assertSee('Antrean')->assertDontSee('Simpan Interval')->assertDontSee('Kunjungan hari ini (draft)');
         $xpath = $this->xpath($response->getContent());
         $options = $xpath->query('//select[@name="id_dokter"]/option[@value!=""]');
         $this->assertCount(1, $options);
@@ -309,7 +310,7 @@ class DoctorScheduleRegistrationTest extends TestCase
         $this->assertSame('Asia/Jakarta', $rme->registered_at->timezoneName);
         $this->assertTrue($rme->registered_at->equalTo(CarbonImmutable::parse('2026-09-13 19:34:56', 'UTC')));
         $this->assertSame('2026-09-14', $rme->tgl_kunjungan->toDateString());
-        $this->get(route('kasir.pendaftaran.index'))->assertOk()->assertSee('14-09-2026 02:34:56');
+        $this->get(route('kasir.pendaftaran.index'))->assertOk()->assertSee('14-09-2026')->assertSee('22:00');
         $this->actingAs($doctor->user)->get(route('dokter.ui.rme.show', $rme))->assertOk()->assertSee('02:34:56 Asia/Jakarta');
     }
 
@@ -360,7 +361,9 @@ class DoctorScheduleRegistrationTest extends TestCase
 
         $response = $this->get(route('kasir.pendaftaran.index'))->assertOk();
         $content = $response->getContent();
-        $this->assertLessThan(strpos($content, $later->id_rme), strpos($content, $earlier->id_rme));
+        $earlierRegistration = VisitRegistration::where('id_rme', $earlier->id_rme)->firstOrFail();
+        $laterRegistration = VisitRegistration::where('id_rme', $later->id_rme)->firstOrFail();
+        $this->assertLessThan(strpos($content, 'data-registration-id="'.$laterRegistration->id_registrasi.'"'), strpos($content, 'data-registration-id="'.$earlierRegistration->id_registrasi.'"'));
 
         $sameTime = CarbonImmutable::parse('2026-09-14 09:03:00', 'Asia/Jakarta');
         $this->travelTo($sameTime);
@@ -370,10 +373,10 @@ class DoctorScheduleRegistrationTest extends TestCase
         $existingIds[] = $sameFirst->id_rme;
         $this->register($doctor)->assertSessionHasNoErrors();
         $sameSecond = Rme::whereNotIn('id_rme', $existingIds)->firstOrFail();
-        $expectedFirst = min($sameFirst->id_rme, $sameSecond->id_rme);
-        $expectedSecond = max($sameFirst->id_rme, $sameSecond->id_rme);
         $content = $this->get(route('kasir.pendaftaran.index'))->getContent();
-        $this->assertLessThan(strpos($content, $expectedSecond), strpos($content, $expectedFirst));
+        $firstRegistration = VisitRegistration::where('id_rme', $sameFirst->id_rme)->firstOrFail();
+        $secondRegistration = VisitRegistration::where('id_rme', $sameSecond->id_rme)->firstOrFail();
+        $this->assertLessThan(strpos($content, 'data-registration-id="'.$secondRegistration->id_registrasi.'"'), strpos($content, 'data-registration-id="'.$firstRegistration->id_registrasi.'"'));
     }
 
     public function test_doctor_created_visit_requires_own_on_duty_identity_and_uses_actual_time(): void
@@ -450,7 +453,7 @@ class DoctorScheduleRegistrationTest extends TestCase
         $this->assertNull(Rme::findOrFail('LEGACY')->registered_at);
         $this->assertSame('Setiap hari 24 jam (teks lama)', $doctor->refresh()->jadwal_praktek);
         $this->actingAs($this->user('kasir'))->get(route('kasir.pendaftaran.index'))
-            ->assertOk()->assertSee('jam tidak tercatat');
+            ->assertOk()->assertDontSee('jam tidak tercatat');
         $this->actingAs($doctor->user)->get(route('dokter.ui.rme.show', 'LEGACY'))
             ->assertOk()->assertSee('Jam pendaftaran tidak tercatat');
     }
