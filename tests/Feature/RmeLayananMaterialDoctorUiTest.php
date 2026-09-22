@@ -25,10 +25,33 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.rme.show', $rme))
             ->assertOk()
+            ->assertSee('id="planning-section"', false)
+            ->assertSee('data-structured-services', false)
             ->assertSee('Bahan/Alat Habis Pakai')
             ->assertSee('Tambah Bahan')
             ->assertSee('Simpan Bahan')
             ->assertSee(route('dokter.ui.rme.layanan.materials.update', [$rme, $layanan]), false);
+    }
+
+    public function test_structured_services_are_rendered_once_inside_the_planning_section(): void
+    {
+        [$doctor, $rme] = $this->fixture('RME-UI-PLANNING');
+        $rme->update(['tindakan' => 'Kontrol 3 hari dan observasi keluhan.']);
+
+        $html = $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->getContent();
+
+        $planningPosition = strpos($html, 'id="planning-section"');
+        $servicesPosition = strpos($html, 'data-structured-services');
+
+        $this->assertNotFalse($planningPosition);
+        $this->assertNotFalse($servicesPosition);
+        $this->assertGreaterThan($planningPosition, $servicesPosition);
+        $this->assertSame(1, substr_count($html, 'Tindakan & Layanan Medis'));
+        $this->assertStringContainsString('Rencana tindakan', $html);
+        $this->assertStringContainsString('Kontrol 3 hari dan observasi keluhan.', $html);
     }
 
     public function test_materials_are_saved_from_the_doctor_flow_with_server_snapshots(): void
@@ -60,6 +83,80 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         $this->assertSame(20, (int) $material->fresh()->stok);
         $this->assertSame($detailCount, DB::table('detail_transaksis')->count());
         $this->assertSame($journalCount, DB::table('jurnal_entries')->count());
+    }
+
+    public function test_material_save_supports_json_without_redirecting_or_replacing_the_rme_form(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-UI-ASYNC');
+        $material = $this->item('MAT-ASYNC', 'Kasa Async', 'lainnya', true, 'pcs');
+
+        $this->actingAs($doctor->user)
+            ->putJson(route('dokter.ui.rme.layanan.materials.update', [$rme, $layanan]), [
+                'material_item_id' => [$material->id_item],
+                'material_qty' => ['1.5'],
+                'material_note' => ['Tetap di halaman'],
+            ])
+            ->assertOk()
+            ->assertJson([
+                'success' => true,
+                'message' => 'Bahan/alat habis pakai layanan diperbarui.',
+            ]);
+
+        $this->assertDatabaseHas('rme_layanan_materials', [
+            'rme_layanan_id' => $layanan->id,
+            'id_item' => $material->id_item,
+            'qty' => '1.500',
+        ]);
+
+        $html = $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('data-material-save', $html);
+        $this->assertStringContainsString('data-material-feedback', $html);
+        $this->assertStringContainsString("fetch(form.action", $html);
+        $this->assertStringNotContainsString('location.reload', $html);
+    }
+
+    public function test_invalid_json_material_save_returns_controlled_validation_without_redirect(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-UI-ASYNC-INVALID');
+        $invalid = $this->item('MAT-ASYNC-JASA', 'Bukan Bahan', 'jasa');
+
+        $this->actingAs($doctor->user)
+            ->putJson(route('dokter.ui.rme.layanan.materials.update', [$rme, $layanan]), [
+                'material_item_id' => [$invalid->id_item],
+                'material_qty' => ['1'],
+            ])
+            ->assertStatus(422)
+            ->assertJsonStructure(['message', 'errors']);
+
+        $this->assertSame(0, $layanan->materials()->count());
+    }
+
+    public function test_each_material_editor_targets_its_own_service_form(): void
+    {
+        [$doctor, $rme, $first] = $this->fixture('RME-UI-ASYNC-MULTI');
+        $second = RmeLayanan::create([
+            'id_rme' => $rme->id_rme,
+            'id_item' => 'JSA001',
+            'jenis_layanan' => 'tindakan',
+            'nama_layanan' => 'Layanan Kedua',
+            'qty' => 1,
+            'tarif' => 1000,
+        ]);
+
+        $html = $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->getContent();
+
+        foreach ([$first, $second] as $service) {
+            $this->assertStringContainsString('id="material-form-'.$service->id.'"', $html);
+            $this->assertStringContainsString('data-material-form-id="material-form-'.$service->id.'"', $html);
+            $this->assertStringContainsString('form="material-form-'.$service->id.'"', $html);
+            $this->assertStringContainsString(route('dokter.ui.rme.layanan.materials.update', [$rme, $service]), $html);
+        }
     }
 
     public function test_material_selector_returns_master_unit_and_ui_does_not_offer_editable_unit_input(): void
@@ -291,6 +388,8 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.rme.show', $rme))
             ->assertOk()
+            ->assertSee('id="planning-section"', false)
+            ->assertSee('data-structured-services', false)
             ->assertSee('Bahan/Alat Habis Pakai')
             ->assertSee('NaCl')
             ->assertSee('5')

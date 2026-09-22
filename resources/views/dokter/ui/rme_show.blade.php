@@ -347,7 +347,23 @@
                     >
                 </div>
 
-                <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div id="planning-section" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <p class="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-500">Planning</p>
+                    <label class="mb-2 block text-sm font-semibold text-slate-900">Rencana tindakan</label>
+                    <textarea
+                        name="tindakan"
+                        class="{{ $textareaClass }} {{ $mutedClass }}"
+                        rows="4"
+                        placeholder="Rencana tindakan medis..."
+                        @if (! $editable) readonly @endif
+                    >{{ old('tindakan', $rme->tindakan) }}</textarea>
+                    @error('tindakan')
+                        <p class="mt-2 text-xs font-medium text-red-600">{{ $message }}</p>
+                    @enderror
+
+
+                    <div class="mt-8 border-t border-slate-100 pt-6">
+                <div data-structured-services>
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <p class="text-xs font-semibold uppercase tracking-widest text-slate-500">Tindakan & Layanan Medis</p>
@@ -491,6 +507,7 @@
                                                                 @if ($errors->has('materials') || $errors->has('materials.*'))
                                                                     <p class="mt-2 text-xs font-semibold text-rose-600">Periksa kembali bahan/alat habis pakai yang diinput.</p>
                                                                 @endif
+                                                                <p class="mt-2 hidden text-xs font-semibold" data-material-feedback role="status"></p>
                                                             </div>
                                                             @if ($editable)
                                                                 <button type="button" class="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50" data-material-add>+ Tambah Bahan</button>
@@ -516,7 +533,7 @@
                                                             @endif
                                                         </div>
                                                         @if ($editable)
-                                                            <button type="submit" form="material-form-{{ $materialLayanan->id }}" class="mt-3 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">Simpan Bahan</button>
+                                                            <button type="submit" form="material-form-{{ $materialLayanan->id }}" data-material-save class="mt-3 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">Simpan Bahan</button>
                                                         @endif
                                                     </div>
                                                 </td>
@@ -539,19 +556,7 @@
                     </div>
                 </div>
 
-                <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <p class="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-500">Planning</p>
-                    <label class="mb-2 block text-sm font-semibold text-slate-900">Rencana tindakan</label>
-                    <textarea
-                        name="tindakan"
-                        class="{{ $textareaClass }} {{ $mutedClass }}"
-                        rows="4"
-                        placeholder="Rencana tindakan medis..."
-                        @if (! $editable) readonly @endif
-                    >{{ old('tindakan', $rme->tindakan) }}</textarea>
-                    @error('tindakan')
-                        <p class="mt-2 text-xs font-medium text-red-600">{{ $message }}</p>
-                    @enderror
+                    </div>
                 </div>
             </form>
         </div>
@@ -795,8 +800,61 @@
                 var formId = editor.getAttribute('data-material-form-id');
                 var rows = editor.querySelector('[data-material-rows]');
                 var add = editor.querySelector('[data-material-add]');
+                var form = document.getElementById(formId);
+                var save = editor.querySelector('[data-material-save]');
+                var feedback = editor.querySelector('[data-material-feedback]');
                 if (!rows || !formId) {
                     return;
+                }
+
+                function showFeedback(message, isError) {
+                    if (!feedback) {
+                        return;
+                    }
+                    feedback.textContent = message || '';
+                    feedback.classList.toggle('hidden', !message);
+                    feedback.classList.toggle('text-rose-600', !!isError);
+                    feedback.classList.toggle('text-emerald-600', !isError);
+                }
+
+                if (form) {
+                    form.addEventListener('submit', function (event) {
+                        event.preventDefault();
+                        if (form.dataset.submitting === '1') {
+                            return;
+                        }
+                        form.dataset.submitting = '1';
+                        if (save) {
+                            save.disabled = true;
+                        }
+                        showFeedback('Menyimpan bahan...', false);
+                        fetch(form.action, {
+                            method: form.method || 'POST',
+                            headers: {
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'X-CSRF-TOKEN': form.querySelector('input[name="_token"]')?.value || '',
+                            },
+                            body: new FormData(form),
+                        }).then(function (response) {
+                            return response.json().catch(function () { return {}; }).then(function (payload) {
+                                if (!response.ok) {
+                                    var firstError = payload.errors ? Object.values(payload.errors).flat()[0] : null;
+                                    throw new Error(firstError || payload.message || 'Bahan/alat tidak dapat disimpan.');
+                                }
+                                return payload;
+                            });
+                        }).then(function (payload) {
+                            showFeedback(payload.message || 'Bahan berhasil disimpan.', false);
+                        }).catch(function (error) {
+                            showFeedback(error.message || 'Bahan/alat tidak dapat disimpan.', true);
+                        }).finally(function () {
+                            form.dataset.submitting = '0';
+                            if (save) {
+                                save.disabled = false;
+                            }
+                        });
+                    });
                 }
 
                 editor.querySelectorAll('[data-material-item]').forEach(loadMaterialItems);

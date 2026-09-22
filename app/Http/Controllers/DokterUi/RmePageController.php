@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
 use Illuminate\View\View;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -155,7 +156,7 @@ class RmePageController extends Controller
         Rme $rme,
         RmeLayanan $layanan,
         RmeLayananMaterialService $service
-    ): RedirectResponse {
+    ): RedirectResponse|JsonResponse {
         $dokter = $this->currentDokter();
         if (! $dokter) {
             abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
@@ -181,11 +182,25 @@ class RmePageController extends Controller
         try {
             $service->replaceMaterials($layanan, $dokter, $rows);
         } catch (ValidationException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => 'Data bahan/alat habis pakai tidak valid.',
+                    'errors' => $exception->errors(),
+                ], 422);
+            }
+
             $messages = collect($exception->errors())
                 ->map(fn (array $errors): string => (string) ($errors[0] ?? 'Data bahan tidak valid.'))
                 ->all();
 
             return back()->withInput()->withErrors($messages);
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Bahan/alat habis pakai layanan diperbarui.',
+            ]);
         }
 
         return back()->with('success', 'Bahan/alat habis pakai layanan diperbarui.');
