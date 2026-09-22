@@ -25,19 +25,27 @@ class RmeLayananMaterialService
             $items = Item::query()
                 ->whereIn('id_item', $itemIds)
                 ->where('is_active', true)
-                ->whereIn('tipe_item', ['obat', 'lainnya'])
+                ->where('tipe_item', 'lainnya')
                 ->get(['id_item', 'nama_item'])
                 ->keyBy('id_item');
+            $existingMaterials = $layanan->materials()
+                ->whereIn('id_item', $itemIds)
+                ->get()
+                ->groupBy('id_item');
 
             foreach ($normalized as $index => &$row) {
                 $item = $items->get($row['id_item']);
-                if (! $item) {
+                $historical = $existingMaterials->get($row['id_item'])?->first();
+                if (! $item && ! $historical) {
                     throw ValidationException::withMessages([
-                        "materials.{$index}.id_item" => 'Material harus berupa obat atau barang fisik aktif.',
+                        "materials.{$index}.id_item" => 'Bahan/alat habis pakai harus berupa barang aktif (tipe lainnya).',
                     ]);
                 }
 
-                $row['nama_item_snapshot'] = $item->nama_item;
+                // Existing legacy rows (for example, a historical obat row)
+                // remain editable/readable without being silently rewritten by
+                // the tightened classifier. New selections must be lainnya.
+                $row['nama_item_snapshot'] = $item?->nama_item ?? $historical->nama_item_snapshot;
                 $row['urutan'] = $index + 1;
             }
             unset($row);

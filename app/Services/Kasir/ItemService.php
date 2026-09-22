@@ -125,9 +125,9 @@ class ItemService
     private function resolveKodeAkunPendapatan(?string $tipeItem): string
     {
         $mapping = [
-            'obat' => '4101',
-            'jasa' => '4102',
-            'lainnya' => '4101',
+            'obat' => '411',
+            'jasa' => '412',
+            'lainnya' => '411',
         ];
 
         $kodeAkun = $mapping[$tipeItem] ?? '4101';

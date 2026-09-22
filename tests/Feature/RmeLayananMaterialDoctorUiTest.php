@@ -53,6 +53,36 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         ]);
     }
 
+    public function test_material_search_returns_only_active_lainnya_items(): void
+    {
+        [$doctor] = $this->fixture();
+        $lainnya = $this->item('MAT-SEARCH-OTHER', 'Kasa Steril', 'lainnya');
+        $this->item('MAT-SEARCH-OBAT', 'Amoxicillin', 'obat');
+        $this->item('MAT-SEARCH-JASA', 'Jasa Salah', 'jasa');
+        $this->item('MAT-SEARCH-INACTIVE', 'Kasa Lama', 'lainnya', false);
+
+        $response = $this->actingAs($doctor->user)
+            ->getJson(route('dokter.ui.items.materials'))
+            ->assertOk();
+
+        $this->assertSame([$lainnya->id_item], collect($response->json())->pluck('id_item')->all());
+    }
+
+    public function test_active_obat_is_rejected_by_doctor_material_flow(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-UI-OBAT-REJECT');
+        $obat = $this->item('MAT-UI-OBAT', 'Domperidone', 'obat');
+
+        $this->actingAs($doctor->user)
+            ->put(route('dokter.ui.rme.layanan.materials.update', [$rme, $layanan]), [
+                'material_item_id' => [$obat->id_item],
+                'material_qty' => ['1'],
+                'material_unit' => ['tablet'],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasErrors('materials.0.id_item');
+    }
+
     public function test_invalid_material_submission_keeps_existing_rows_and_normal_rme_save_does_not_clear_them(): void
     {
         [$doctor, $rme, $layanan] = $this->fixture();
@@ -142,11 +172,14 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
     {
         [$doctor, $rme, $layanan] = $this->fixture('RME-UI-FINAL');
         $material = $this->item('MAT-FINAL-UI', 'NaCl', 'obat');
-        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.layanan.materials.update', [$rme, $layanan]), [
-            'material_item_id' => [$material->id_item],
-            'material_qty' => ['5'],
-            'material_unit' => ['mL'],
-            'material_note' => ['Inhalasi'],
+        \App\Models\RmeLayananMaterial::create([
+            'rme_layanan_id' => $layanan->id,
+            'id_item' => $material->id_item,
+            'nama_item_snapshot' => 'NaCl',
+            'qty' => '5',
+            'satuan_snapshot' => 'mL',
+            'catatan' => 'Inhalasi',
+            'urutan' => 1,
         ]);
         $rme->update(['status_rme' => Rme::STATUS_FINAL]);
         $material->update(['nama_item' => 'NaCl Updated']);
@@ -202,7 +235,7 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         return Dokter::create(['id_dokter' => 'DR-'.$suffix, 'user_id' => $user->id, 'spesialisasi' => 'umum']);
     }
 
-    private function item(string $id, string $name, string $type): Item
+    private function item(string $id, string $name, string $type, bool $active = true): Item
     {
         DB::table('coas')->insertOrIgnore([
             'kode_akun' => '411',
@@ -219,7 +252,7 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
             'satuan' => 'unit',
             'harga_default' => 1000,
             'kode_akun_pendapatan' => '411',
-            'is_active' => true,
+            'is_active' => $active,
         ]);
     }
 }

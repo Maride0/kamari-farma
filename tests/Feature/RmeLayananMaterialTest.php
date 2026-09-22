@@ -26,7 +26,7 @@ class RmeLayananMaterialTest extends TestCase
         $service = app(RmeLayananMaterialService::class);
 
         $this->assertCount(0, $service->replaceMaterials($layanan, $doctor, []));
-        $syringe = $this->item('MAT-SYRINGE', 'Syringe', 'obat');
+        $syringe = $this->item('MAT-SYRINGE', 'Syringe', 'lainnya');
         $solution = $this->item('MAT-SOLUTION', 'Solution', 'lainnya');
 
         $rows = $service->replaceMaterials($layanan, $doctor, [
@@ -56,6 +56,7 @@ class RmeLayananMaterialTest extends TestCase
         $service = app(RmeLayananMaterialService::class);
 
         foreach ([
+            $this->item('MAT-OBAT', 'Medicine', 'obat'),
             $this->item('MAT-JASA', 'Jasa', 'jasa'),
             $this->item('MAT-INACTIVE', 'Inactive', 'obat', false),
         ] as $item) {
@@ -70,6 +71,30 @@ class RmeLayananMaterialTest extends TestCase
                 $this->assertArrayHasKey('materials.0.id_item', $exception->errors());
             }
         }
+    }
+
+    public function test_existing_legacy_obat_material_is_preserved_when_collection_is_replaced(): void
+    {
+        [$doctor, $layanan] = $this->fixture('RME-LEGACY-MATERIAL');
+        $legacy = $this->item('MAT-LEGACY-OBAT', 'Legacy Medicine', 'obat');
+        RmeLayananMaterial::create([
+            'rme_layanan_id' => $layanan->id,
+            'id_item' => $legacy->id_item,
+            'nama_item_snapshot' => 'Legacy Snapshot',
+            'qty' => '1.000',
+            'satuan_snapshot' => 'tablet',
+            'urutan' => 1,
+        ]);
+
+        $rows = app(RmeLayananMaterialService::class)->replaceMaterials($layanan, $doctor, [[
+            'id_item' => $legacy->id_item,
+            'qty' => '0.500',
+            'satuan_snapshot' => 'tablet',
+        ]]);
+
+        $this->assertCount(1, $rows);
+        $this->assertSame('Legacy Snapshot', $rows[0]->nama_item_snapshot);
+        $this->assertSame('0.500', (string) $rows[0]->qty);
     }
 
     public function test_material_collections_are_isolated_and_snapshots_survive_item_edits(): void
@@ -105,7 +130,7 @@ class RmeLayananMaterialTest extends TestCase
     public function test_invalid_replacement_is_atomic_and_service_field_update_preserves_materials(): void
     {
         [$doctor, $layanan] = $this->fixture();
-        $item = $this->item('MAT-NEEDLE', 'Needle', 'obat');
+        $item = $this->item('MAT-NEEDLE', 'Needle', 'lainnya');
         $service = app(RmeLayananMaterialService::class);
         $service->replaceMaterials($layanan, $doctor, [[
             'id_item' => $item->id_item,
@@ -250,7 +275,7 @@ class RmeLayananMaterialTest extends TestCase
     public function test_final_rme_freezes_materials_and_cancellation_rule_remains_intact(): void
     {
         [$doctor, $layanan] = $this->fixture();
-        $item = $this->item('MAT-FINAL', 'Needle', 'obat');
+        $item = $this->item('MAT-FINAL', 'Needle', 'lainnya');
         $service = app(RmeLayananMaterialService::class);
         $service->replaceMaterials($layanan, $doctor, [[
             'id_item' => $item->id_item,

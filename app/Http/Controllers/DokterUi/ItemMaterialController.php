@@ -15,7 +15,7 @@ class ItemMaterialController extends Controller
 
         $items = Item::query()
             ->where('is_active', true)
-            ->whereIn('tipe_item', ['obat', 'lainnya'])
+            ->where('tipe_item', 'lainnya')
             ->when($query !== '', fn ($builder) => $builder->where('nama_item', 'like', '%'.$query.'%'))
             ->orderBy('nama_item')
             ->limit(50)
