@@ -375,6 +375,16 @@
                         $oldItemIds = old('layanan_item_id', []);
                         $oldCatatan = old('layanan_catatan', []);
                         $oldIds = old('layanan_id', []);
+                        $formatClinicalQty = static function ($value): string {
+                            if (! is_numeric($value)) {
+                                return (string) $value;
+                            }
+
+                            $formatted = number_format((float) $value, 3, '.', '');
+                            $formatted = rtrim(rtrim($formatted, '0'), '.');
+
+                            return $formatted !== '' ? $formatted : '0';
+                        };
                         $layananRows = [];
 
                         if (! empty($oldJenis)) {
@@ -402,14 +412,6 @@
                                 ];
                             }
                         }
-                        $totalJasa = 0;
-                        foreach ($layananRows as $row) {
-                            $qtyRaw = preg_replace('/\D/', '', (string) ($row['qty'] ?? ''));
-                            $tarifRaw = preg_replace('/\D/', '', (string) ($row['tarif'] ?? ''));
-                            $qty = (int) ($qtyRaw !== '' ? $qtyRaw : 0);
-                            $tarif = (int) ($tarifRaw !== '' ? $tarifRaw : 0);
-                            $totalJasa += max($qty, 0) * max($tarif, 0);
-                        }
                     @endphp
 
                     <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200">
@@ -418,8 +420,6 @@
                                 <col class="w-24">
                                 <col class="w-auto max-w-[320px]">
                                 <col class="w-20">
-                                <col class="w-28">
-                                <col class="w-28">
                                 <col class="w-56">
                                 @if ($editable)
                                     <col class="w-20">
@@ -430,8 +430,6 @@
                                     <th class="px-3 py-2">Jenis</th>
                                     <th class="px-3 py-2 w-[280px]">Layanan</th>
                                     <th class="px-3 py-2 text-center">Qty</th>
-                                    <th class="px-3 py-2 text-right">Tarif</th>
-                                    <th class="px-3 py-2 text-right">Subtotal</th>
                                     <th class="px-3 py-2">Catatan</th>
                                     @if ($editable)
                                         <th class="px-3 py-2 text-right">Aksi</th>
@@ -463,13 +461,7 @@
                                                 </div>
                                             </td>
                                             <td class="px-3 py-2 text-center">
-                                                <input type="number" name="layanan_qty[]" min="1" value="{{ $row['qty'] }}" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 text-center">
-                                            </td>
-                                            <td class="px-3 py-2 text-right">
-                                                <span class="min-w-[120px] whitespace-nowrap text-xs font-semibold text-slate-900" data-tarif-display>Rp 0</span>
-                                            </td>
-                                            <td class="px-3 py-2 text-right font-semibold text-slate-900 whitespace-nowrap">
-                                                Rp <span data-subtotal>0</span>
+                                                <input type="number" name="layanan_qty[]" min="1" step="0.001" value="{{ $formatClinicalQty($row['qty']) }}" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 text-center">
                                             </td>
                                             <td class="px-3 py-2">
                                                 <input type="text" name="layanan_catatan[]" value="{{ $row['catatan'] }}" class="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700" placeholder="Catatan (opsional)">
@@ -480,9 +472,7 @@
                                         @else
                                             <td class="px-3 py-2 uppercase text-xs font-semibold text-slate-600">{{ $row['jenis'] }}</td>
                                             <td class="px-3 py-2 text-slate-900">{{ $row['nama'] }}</td>
-                                            <td class="px-3 py-2 text-center text-slate-700">{{ $row['qty'] }}</td>
-                                            <td class="px-3 py-2 text-right text-slate-700">Rp {{ number_format((int) $row['tarif'], 0, ',', '.') }}</td>
-                                            <td class="px-3 py-2 text-right font-semibold text-slate-900">Rp {{ number_format((int) $row['tarif'] * (int) $row['qty'], 0, ',', '.') }}</td>
+                                            <td class="px-3 py-2 text-center text-slate-700">{{ $formatClinicalQty($row['qty']) }}</td>
                                             <td class="px-3 py-2 text-slate-600">{{ $row['catatan'] ?: '-' }}</td>
                                         @endif
                                     </tr>
@@ -492,7 +482,7 @@
                                         @endphp
                                         @if ($materialLayanan)
                                             <tr class="bg-slate-50/70">
-                                                <td colspan="{{ $editable ? 7 : 6 }}" class="px-6 py-3">
+                                                <td colspan="{{ $editable ? 5 : 4 }}" class="px-6 py-3">
                                                     <div class="rounded-lg border border-slate-200 bg-white p-3" data-material-editor data-material-form-id="material-form-{{ $materialLayanan->id }}">
                                                         <div class="flex flex-wrap items-start justify-between gap-2">
                                                             <div>
@@ -511,12 +501,12 @@
                                                                 <p class="text-xs text-slate-500" data-material-empty>Belum ada bahan/alat habis pakai.</p>
                                                             @else
                                                                 @foreach ($materialLayanan->materials as $material)
-                                                                <div class="grid gap-2 sm:grid-cols-[minmax(0,2fr)_90px_minmax(0,1fr)_minmax(0,2fr)_auto]" data-material-row>
-                                                                    <select name="material_item_id[]" form="material-form-{{ $materialLayanan->id }}" data-material-item data-current-id="{{ $material->id_item }}" data-current-name="{{ $material->nama_item_snapshot }}" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs" @disabled(! $editable)>
+                                                                <div class="grid gap-2 sm:grid-cols-[minmax(0,2fr)_110px_minmax(0,2fr)_auto]" data-material-row>
+                                                                    <select name="material_item_id[]" form="material-form-{{ $materialLayanan->id }}" data-material-item data-current-id="{{ $material->id_item }}" data-current-name="{{ $material->nama_item_snapshot }}" data-current-unit="{{ $material->satuan_snapshot }}" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs" @disabled(! $editable)>
                                                                         <option value="{{ $material->id_item }}" selected>{{ $material->nama_item_snapshot }}</option>
                                                                     </select>
-                                                                    <input type="number" name="material_qty[]" form="material-form-{{ $materialLayanan->id }}" value="{{ $material->qty }}" min="0.001" step="0.001" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs" @readonly(! $editable)>
-                                                                    <input type="text" name="material_unit[]" form="material-form-{{ $materialLayanan->id }}" value="{{ $material->satuan_snapshot }}" maxlength="30" placeholder="Satuan" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs" @readonly(! $editable)>
+                                                                    <input type="number" name="material_qty[]" form="material-form-{{ $materialLayanan->id }}" value="{{ $formatClinicalQty($material->qty) }}" min="0.001" step="0.001" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs" @readonly(! $editable)>
+                                                                    <span class="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold uppercase text-slate-600" data-material-unit>{{ $material->satuan_snapshot }}</span>
                                                                     <input type="text" name="material_note[]" form="material-form-{{ $materialLayanan->id }}" value="{{ $material->catatan }}" placeholder="Catatan (opsional)" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs" @readonly(! $editable)>
                                                                     @if ($editable)
                                                                         <button type="button" class="rounded-md border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50" data-material-remove>Hapus</button>
@@ -534,26 +524,17 @@
                                         @endif
                                     @else
                                         <tr class="bg-slate-50/70">
-                                            <td colspan="{{ $editable ? 7 : 6 }}" class="px-6 py-3 text-xs text-slate-500">Simpan layanan terlebih dahulu untuk mencatat bahan/alat habis pakai.</td>
+                                            <td colspan="{{ $editable ? 5 : 4 }}" class="px-6 py-3 text-xs text-slate-500">Simpan layanan terlebih dahulu untuk mencatat bahan/alat habis pakai.</td>
                                         </tr>
                                     @endif
                                 @empty
                                     @if (! $editable)
                                         <tr>
-                                            <td colspan="6" class="px-3 py-6 text-center text-xs text-slate-500">Belum ada layanan.</td>
+                                            <td colspan="4" class="px-3 py-6 text-center text-xs text-slate-500">Belum ada layanan.</td>
                                         </tr>
                                     @endif
                                 @endforelse
                             </tbody>
-                            <tfoot class="bg-slate-50">
-                                <tr>
-                                    <td colspan="{{ $editable ? 4 : 3 }}" class="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Total Jasa</td>
-                                    <td class="px-3 py-2 text-right font-semibold text-slate-900">
-                                        <span class="whitespace-nowrap tabular-nums" data-layanan-total-display>Rp {{ number_format($totalJasa, 0, ',', '.') }}</span>
-                                    </td>
-                                    <td colspan="{{ $editable ? 2 : 2 }}" class="px-3 py-2"></td>
-                                </tr>
-                            </tfoot>
                         </table>
                     </div>
                 </div>
@@ -784,6 +765,7 @@
                 }
                 var currentId = select.getAttribute('data-current-id') || select.value;
                 var currentName = select.getAttribute('data-current-name') || '';
+                var currentUnit = select.getAttribute('data-current-unit') || '';
                 fetch(materialEndpoint, { headers: { 'Accept': 'application/json' } })
                     .then(function (response) { return response.ok ? response.json() : []; })
                     .then(function (items) {
@@ -794,12 +776,13 @@
                             if (selected) {
                                 found = true;
                             }
-                            options += '<option value="' + escapeHtml(item.id_item) + '"' + selected + '>' + escapeHtml(item.nama_item) + '</option>';
+                            options += '<option value="' + escapeHtml(item.id_item) + '" data-unit="' + escapeHtml(item.satuan || '') + '"' + selected + '>' + escapeHtml(item.nama_item) + '</option>';
                         });
                         if (currentId && !found && currentName) {
-                            options += '<option value="' + escapeHtml(currentId) + '" selected>' + escapeHtml(currentName) + '</option>';
+                            options += '<option value="' + escapeHtml(currentId) + '" data-unit="' + escapeHtml(currentUnit) + '" selected>' + escapeHtml(currentName) + '</option>';
                         }
                         select.innerHTML = options;
+                        updateMaterialUnit(select);
                     })
                     .catch(function () {
                         if (!select.options.length) {
@@ -821,6 +804,9 @@
                 function bindRow(row) {
                     var select = row.querySelector('[data-material-item]');
                     if (select) {
+                        select.addEventListener('change', function () {
+                            updateMaterialUnit(select);
+                        });
                         loadMaterialItems(select);
                     }
                     var remove = row.querySelector('[data-material-remove]');
@@ -844,12 +830,12 @@
                             empty.remove();
                         }
                         var row = document.createElement('div');
-                        row.className = 'grid gap-2 sm:grid-cols-[minmax(0,2fr)_90px_minmax(0,1fr)_minmax(0,2fr)_auto]';
+                        row.className = 'grid gap-2 sm:grid-cols-[minmax(0,2fr)_110px_minmax(0,2fr)_auto]';
                         row.setAttribute('data-material-row', '');
                         row.innerHTML = ''
                             + '<select name="material_item_id[]" form="' + formId + '" data-material-item class="rounded-md border border-slate-200 px-2 py-1.5 text-xs"><option value="">Memuat bahan/barang...</option></select>'
                             + '<input type="number" name="material_qty[]" form="' + formId + '" min="0.001" step="0.001" placeholder="Jumlah" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs">'
-                            + '<input type="text" name="material_unit[]" form="' + formId + '" maxlength="30" placeholder="Satuan" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs">'
+                            + '<span class="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold uppercase text-slate-600" data-material-unit></span>'
                             + '<input type="text" name="material_note[]" form="' + formId + '" placeholder="Catatan (opsional)" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs">'
                             + '<button type="button" class="rounded-md border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50" data-material-remove>Hapus</button>';
                         rows.appendChild(row);
@@ -857,6 +843,16 @@
                     });
                 }
             });
+
+            function updateMaterialUnit(select) {
+                var row = select && select.closest('[data-material-row]');
+                var display = row && row.querySelector('[data-material-unit]');
+                if (!display) {
+                    return;
+                }
+                var option = select.options[select.selectedIndex];
+                display.textContent = option ? (option.getAttribute('data-unit') || '') : '';
+            }
         })();
     </script>
 
@@ -896,7 +892,6 @@
         (function () {
             var rowsContainer = document.getElementById('layananRows');
             var addButton = document.getElementById('btnAddLayanan');
-            var totalDisplay = document.querySelector('[data-layanan-total-display]');
             var jasaEndpoint = "{{ route('dokter.ui.items.jasa') }}";
             if (!rowsContainer) {
                 if (!rowsContainer) {
@@ -906,15 +901,6 @@
             }
 
             var jasaCache = {};
-
-            function formatNumber(value) {
-                return Number(value || 0).toLocaleString('id-ID');
-            }
-
-            function parseNumber(value) {
-                var raw = String(value || '').replace(/[^0-9]/g, '');
-                return raw ? parseInt(raw, 10) : 0;
-            }
 
             function fetchJasaItems(jenis) {
                 if (!jenis) {
@@ -961,34 +947,7 @@
                 });
             }
 
-            function computeTotals() {
-                var total = 0;
-                rowsContainer.querySelectorAll('.layanan-row').forEach(function (row) {
-                    var qtyInput = row.querySelector('input[name="layanan_qty[]"]');
-                    var tarifInput = row.querySelector('input[name="layanan_tarif[]"]');
-                    var subtotalEl = row.querySelector('[data-subtotal]');
-                    var tarifDisplay = row.querySelector('[data-tarif-display]');
-                    if (!qtyInput || !tarifInput || !subtotalEl) {
-                        return;
-                    }
-                    var qty = parseNumber(qtyInput.value);
-                    var tarif = parseNumber(tarifInput.value);
-                    var subtotal = Math.max(qty, 0) * Math.max(tarif, 0);
-                    subtotalEl.textContent = formatNumber(subtotal);
-                    if (tarifDisplay) {
-                        tarifDisplay.textContent = 'Rp ' + formatNumber(tarif);
-                    }
-                    total += subtotal;
-                });
-                if (totalDisplay) {
-                    totalDisplay.textContent = 'Rp ' + formatNumber(total);
-                }
-            }
-
             function bindRow(row) {
-                row.querySelectorAll('input[name="layanan_qty[]"]').forEach(function (input) {
-                    input.addEventListener('input', computeTotals);
-                });
                 var jenisSelect = row.querySelector('select[name="layanan_jenis[]"]');
                 var presetSelect = row.querySelector('[data-layanan-preset]');
                 var namaInput = row.querySelector('input[name="layanan_nama[]"]');
@@ -1008,11 +967,6 @@
                         if (tarifInput) {
                             tarifInput.value = '';
                         }
-                        var subtotalEl = row.querySelector('[data-subtotal]');
-                        if (subtotalEl) {
-                            subtotalEl.textContent = '0';
-                        }
-                        computeTotals();
                     });
                     presetSelect.addEventListener('change', function () {
                         if (!presetSelect.value) {
@@ -1022,7 +976,6 @@
                             if (tarifInput) {
                                 tarifInput.value = '';
                             }
-                            computeTotals();
                             return;
                         }
                         var selected = presetSelect.options[presetSelect.selectedIndex];
@@ -1036,7 +989,6 @@
                         }
                         if (tarif && tarifInput) {
                             tarifInput.value = tarif;
-                            computeTotals();
                         }
                     });
                 }
@@ -1051,7 +1003,6 @@
                             }
                         }
                         row.remove();
-                        computeTotals();
                     });
                 }
             }
@@ -1090,10 +1041,6 @@
                         '<td class="px-3 py-2 text-center">' +
                         '  <input type="number" name="layanan_qty[]" min="1" value="1" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 text-center">' +
                         '</td>' +
-                        '<td class="px-3 py-2 text-right">' +
-                        '  <span class="min-w-[120px] whitespace-nowrap text-xs font-semibold text-slate-900" data-tarif-display>Rp 0</span>' +
-                        '</td>' +
-                        '<td class="px-3 py-2 text-right font-semibold text-slate-900 whitespace-nowrap">Rp <span data-subtotal>0</span></td>' +
                         '<td class="px-3 py-2">' +
                         '  <input type="text" name="layanan_catatan[]" class="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700" placeholder="Catatan (opsional)">' +
                         '</td>' +
@@ -1102,10 +1049,8 @@
                         '</td>';
                 rowsContainer.appendChild(row);
                 bindRow(row);
-                computeTotals();
             });
 
-            computeTotals();
         })();
     </script>
 

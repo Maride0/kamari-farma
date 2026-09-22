@@ -7,6 +7,9 @@ use App\Models\Item;
 use App\Models\Pasien;
 use App\Models\Rme;
 use App\Models\RmeLayanan;
+use App\Models\RmeLayananMaterial;
+use App\Models\ItemUnit;
+use App\Models\Satuan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -31,13 +34,16 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
     public function test_materials_are_saved_from_the_doctor_flow_with_server_snapshots(): void
     {
         [$doctor, $rme, $layanan] = $this->fixture();
-        $material = $this->item('MAT-UI', 'Masker Nebulizer', 'lainnya');
+        $material = $this->item('MAT-UI', 'Masker Nebulizer', 'lainnya', true, 'pcs');
+        $material->update(['stok' => 20]);
+        $detailCount = DB::table('detail_transaksis')->count();
+        $journalCount = DB::table('jurnal_entries')->count();
 
         $this->actingAs($doctor->user)
             ->put(route('dokter.ui.rme.layanan.materials.update', [$rme, $layanan]), [
                 'material_item_id' => [$material->id_item],
                 'material_qty' => ['0.5'],
-                'material_unit' => ['pcs'],
+                'material_unit' => ['spoofed'],
                 'material_note' => ['sekali pakai'],
                 'nama_item_snapshot' => ['Nama palsu'],
             ])
@@ -51,6 +57,103 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
             'qty' => '0.500',
             'satuan_snapshot' => 'pcs',
         ]);
+        $this->assertSame(20, (int) $material->fresh()->stok);
+        $this->assertSame($detailCount, DB::table('detail_transaksis')->count());
+        $this->assertSame($journalCount, DB::table('jurnal_entries')->count());
+    }
+
+    public function test_material_selector_returns_master_unit_and_ui_does_not_offer_editable_unit_input(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-UI-UNIT');
+        $material = $this->item('MAT-UNIT', 'Masker Unit', 'lainnya', true, 'pcs');
+
+        $this->actingAs($doctor->user)
+            ->getJson(route('dokter.ui.items.materials'))
+            ->assertOk()
+            ->assertJsonFragment(['id_item' => $material->id_item, 'nama_item' => $material->nama_item, 'satuan' => 'pcs']);
+
+        $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->assertSee('data-material-unit', false)
+            ->assertDontSee('name="material_unit[]"', false);
+    }
+
+    public function test_item_without_master_unit_is_rejected_cleanly(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-UI-NO-UNIT');
+        $material = $this->itemWithoutUnit('MAT-NO-UNIT', 'No Unit', 'lainnya');
+
+        $this->actingAs($doctor->user)
+            ->put(route('dokter.ui.rme.layanan.materials.update', [$rme, $layanan]), [
+                'material_item_id' => [$material->id_item],
+                'material_qty' => ['1'],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasErrors('materials.0.id_item');
+    }
+
+    public function test_material_quantity_inputs_use_human_decimal_format_without_rounding(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-UI-QTY-FORMAT');
+        foreach ([
+            ['MAT-QTY-ONE', 'Masker Satu', '1.000'],
+            ['MAT-QTY-HALF', 'Masker Setengah', '0.500'],
+            ['MAT-QTY-FRACTION', 'Cairan', '0.125'],
+        ] as [$id, $name, $qty]) {
+            $item = $this->item($id, $name, 'lainnya', true, 'pcs');
+            RmeLayananMaterial::create([
+                'rme_layanan_id' => $layanan->id,
+                'id_item' => $item->id_item,
+                'nama_item_snapshot' => $name,
+                'qty' => $qty,
+                'satuan_snapshot' => 'pcs',
+                'urutan' => RmeLayananMaterial::where('rme_layanan_id', $layanan->id)->count() + 1,
+            ]);
+        }
+
+        $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->assertSee('value="1"', false)
+            ->assertSee('value="0.5"', false)
+            ->assertSee('value="0.125"', false)
+            ->assertDontSee('value="1.000"', false)
+            ->assertDontSee('value="0.500"', false);
+    }
+
+    public function test_doctor_service_and_material_presentation_hides_pricing(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-UI-CLINICAL-ONLY');
+        $material = $this->item('MAT-PRICE-HIDDEN', 'Masker Harga', 'lainnya', true, 'pcs');
+        $material->update(['harga_default' => 9999]);
+        RmeLayananMaterial::create([
+            'rme_layanan_id' => $layanan->id,
+            'id_item' => $material->id_item,
+            'nama_item_snapshot' => 'Masker Harga',
+            'qty' => '1.000',
+            'satuan_snapshot' => 'pcs',
+            'catatan' => 'Sekali pakai',
+            'urutan' => 1,
+        ]);
+
+        $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->assertSee('data-current-nama="Konsultasi Dokter"', false)
+            ->assertSee('1')
+            ->assertSee('Keluhan')
+            ->assertSee('Masker Harga')
+            ->assertDontSee('1.000')
+            ->assertSee('pcs')
+            ->assertSee('Sekali pakai')
+            ->assertDontSee('Rp 9.999')
+            ->assertDontSee('Tarif')
+            ->assertDontSee('Subtotal')
+            ->assertDontSee('Total Jasa')
+            ->assertDontSee('Harga Material')
+            ->assertDontSee('Subtotal Material')
+            ->assertDontSee('Total Material');
     }
 
     public function test_material_search_returns_only_active_lainnya_items(): void
@@ -172,6 +275,7 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
     {
         [$doctor, $rme, $layanan] = $this->fixture('RME-UI-FINAL');
         $material = $this->item('MAT-FINAL-UI', 'NaCl', 'obat');
+        $material->update(['harga_default' => 9999]);
         \App\Models\RmeLayananMaterial::create([
             'rme_layanan_id' => $layanan->id,
             'id_item' => $material->id_item,
@@ -192,6 +296,10 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
             ->assertSee('5')
             ->assertSee('mL')
             ->assertSee('Inhalasi')
+            ->assertDontSee('Rp 9.999')
+            ->assertDontSee('Tarif')
+            ->assertDontSee('Subtotal')
+            ->assertDontSee('Total Jasa')
             ->assertDontSee('Tambah Bahan')
             ->assertDontSee('Simpan Bahan')
             ->assertDontSee('NaCl Updated');
@@ -235,7 +343,7 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         return Dokter::create(['id_dokter' => 'DR-'.$suffix, 'user_id' => $user->id, 'spesialisasi' => 'umum']);
     }
 
-    private function item(string $id, string $name, string $type, bool $active = true): Item
+    private function item(string $id, string $name, string $type, bool $active = true, string $unit = 'unit'): Item
     {
         DB::table('coas')->insertOrIgnore([
             'kode_akun' => '411',
@@ -244,7 +352,7 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        return Item::firstOrCreate([
+        $item = Item::firstOrCreate([
             'id_item' => $id,
         ], [
             'nama_item' => $name,
@@ -253,6 +361,37 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
             'harga_default' => 1000,
             'kode_akun_pendapatan' => '411',
             'is_active' => $active,
+        ]);
+
+        $satuan = Satuan::firstOrCreate(['kode' => $unit], ['nama' => strtoupper($unit)]);
+        ItemUnit::firstOrCreate([
+            'id_item' => $item->id_item,
+            'satuan_id' => $satuan->id,
+        ], [
+            'factor_to_base' => 1,
+            'is_default' => true,
+        ]);
+
+        return $item;
+    }
+
+    private function itemWithoutUnit(string $id, string $name, string $type): Item
+    {
+        DB::table('coas')->insertOrIgnore([
+            'kode_akun' => '411',
+            'nama_akun' => 'Penjualan Obat',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return Item::create([
+            'id_item' => $id,
+            'nama_item' => $name,
+            'tipe_item' => $type,
+            'satuan' => null,
+            'harga_default' => 1000,
+            'kode_akun_pendapatan' => '411',
+            'is_active' => true,
         ]);
     }
 }

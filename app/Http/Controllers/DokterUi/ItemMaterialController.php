@@ -19,11 +19,22 @@ class ItemMaterialController extends Controller
             ->when($query !== '', fn ($builder) => $builder->where('nama_item', 'like', '%'.$query.'%'))
             ->orderBy('nama_item')
             ->limit(50)
+            ->with('itemUnits.satuan')
             ->get(['id_item', 'nama_item'])
-            ->map(fn (Item $item) => [
+            ->map(function (Item $item) {
+                $unit = $item->materialUnitCode();
+
+                if ($unit === null) {
+                    return null;
+                }
+
+                return [
                 'id_item' => $item->id_item,
                 'nama_item' => $item->nama_item,
-            ])
+                'satuan' => $unit,
+                ];
+            })
+            ->filter()
             ->values();
 
         return response()->json($items);

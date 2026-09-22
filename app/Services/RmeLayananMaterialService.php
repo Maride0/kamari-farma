@@ -26,6 +26,7 @@ class RmeLayananMaterialService
                 ->whereIn('id_item', $itemIds)
                 ->where('is_active', true)
                 ->where('tipe_item', 'lainnya')
+                ->with('itemUnits.satuan')
                 ->get(['id_item', 'nama_item'])
                 ->keyBy('id_item');
             $existingMaterials = $layanan->materials()
@@ -45,7 +46,22 @@ class RmeLayananMaterialService
                 // Existing legacy rows (for example, a historical obat row)
                 // remain editable/readable without being silently rewritten by
                 // the tightened classifier. New selections must be lainnya.
-                $row['nama_item_snapshot'] = $item?->nama_item ?? $historical->nama_item_snapshot;
+                if ($historical) {
+                    // Re-saving an existing row must not rewrite its historical
+                    // unit snapshot merely because the Item master changed.
+                    $row['nama_item_snapshot'] = $historical->nama_item_snapshot;
+                    $row['satuan_snapshot'] = $historical->satuan_snapshot;
+                } else {
+                    $unit = $item?->materialUnitCode();
+                    if ($unit === null) {
+                        throw ValidationException::withMessages([
+                            "materials.{$index}.id_item" => 'Bahan/alat habis pakai belum memiliki Satuan Utama yang valid pada master Item.',
+                        ]);
+                    }
+
+                    $row['nama_item_snapshot'] = $item->nama_item;
+                    $row['satuan_snapshot'] = $unit;
+                }
                 $row['urutan'] = $index + 1;
             }
             unset($row);
@@ -98,18 +114,12 @@ class RmeLayananMaterialService
         $normalized = [];
         foreach (array_values($rows) as $index => $row) {
             $itemId = trim((string) ($row['id_item'] ?? ''));
-            $unit = trim((string) ($row['satuan_snapshot'] ?? ''));
             $quantity = $row['qty'] ?? null;
             $quantityString = trim((string) $quantity);
 
             if ($itemId === '') {
                 throw ValidationException::withMessages([
                     "materials.{$index}.id_item" => 'Material wajib dipilih.',
-                ]);
-            }
-            if ($unit === '' || mb_strlen($unit) > 30) {
-                throw ValidationException::withMessages([
-                    "materials.{$index}.satuan_snapshot" => 'Satuan penggunaan material wajib diisi dan maksimal 30 karakter.',
                 ]);
             }
             if (! preg_match('/^\d+(?:\.\d{1,3})?$/', $quantityString)
@@ -123,7 +133,6 @@ class RmeLayananMaterialService
             $normalized[] = [
                 'id_item' => $itemId,
                 'qty' => number_format((float) $quantity, 3, '.', ''),
-                'satuan_snapshot' => $unit,
                 'catatan' => array_key_exists('catatan', $row) && $row['catatan'] !== null
                     ? trim((string) $row['catatan'])
                     : null,

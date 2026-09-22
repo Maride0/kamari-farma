@@ -8,6 +8,8 @@ use App\Models\Pasien;
 use App\Models\Rme;
 use App\Models\RmeLayanan;
 use App\Models\RmeLayananMaterial;
+use App\Models\ItemUnit;
+use App\Models\Satuan;
 use App\Services\RmeLayananMaterialService;
 use App\Services\RmeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -26,8 +28,8 @@ class RmeLayananMaterialTest extends TestCase
         $service = app(RmeLayananMaterialService::class);
 
         $this->assertCount(0, $service->replaceMaterials($layanan, $doctor, []));
-        $syringe = $this->item('MAT-SYRINGE', 'Syringe', 'lainnya');
-        $solution = $this->item('MAT-SOLUTION', 'Solution', 'lainnya');
+        $syringe = $this->item('MAT-SYRINGE', 'Syringe', 'lainnya', true, 'tablet');
+        $solution = $this->item('MAT-SOLUTION', 'Solution', 'lainnya', true, 'ml');
 
         $rows = $service->replaceMaterials($layanan, $doctor, [
             ['id_item' => $syringe->id_item, 'nama_item_snapshot' => 'Spoofed name', 'qty' => '0.5', 'satuan_snapshot' => 'tablet'],
@@ -39,7 +41,7 @@ class RmeLayananMaterialTest extends TestCase
         $this->assertSame(2, $rows[1]->urutan);
         $this->assertSame('0.500', (string) $rows[0]->qty);
         $this->assertSame('2.500', (string) $rows[1]->qty);
-        $this->assertSame('mL', $rows[1]->satuan_snapshot);
+        $this->assertSame('ml', $rows[1]->satuan_snapshot);
         $this->assertSame('Syringe', $rows[0]->nama_item_snapshot);
 
         $this->expectException(ValidationException::class);
@@ -101,7 +103,7 @@ class RmeLayananMaterialTest extends TestCase
     {
         [$doctor, $first] = $this->fixture('RME-MATERIAL-A');
         [, $second] = $this->fixture('RME-MATERIAL-B', $doctor);
-        $item = $this->item('MAT-GAUZE', 'Gauze', 'lainnya');
+        $item = $this->item('MAT-GAUZE', 'Gauze', 'lainnya', true, 'lembar');
         $service = app(RmeLayananMaterialService::class);
 
         $service->replaceMaterials($first, $doctor, [[
@@ -116,9 +118,23 @@ class RmeLayananMaterialTest extends TestCase
         ]]);
 
         $item->update(['nama_item' => 'Gauze Baru']);
+        $ml = Satuan::firstOrCreate(['kode' => 'ml'], ['nama' => 'Mililiter']);
+        ItemUnit::where('id_item', $item->id_item)->update(['is_default' => false]);
+        ItemUnit::create([
+            'id_item' => $item->id_item,
+            'satuan_id' => $ml->id,
+            'factor_to_base' => 1,
+            'is_default' => true,
+        ]);
+        $service->replaceMaterials($first, $doctor, [[
+            'id_item' => $item->id_item,
+            'qty' => 2,
+            'satuan_snapshot' => 'spoofed',
+        ]]);
         $firstMaterial = $first->materials()->firstOrFail();
         $this->assertSame('Gauze', $firstMaterial->nama_item_snapshot);
         $this->assertSame('lembar', $firstMaterial->satuan_snapshot);
+        $this->assertSame('2.000', (string) $firstMaterial->qty);
         $this->assertSame(1, $first->materials()->count());
         $this->assertSame(1, $second->materials()->count());
 
@@ -226,7 +242,7 @@ class RmeLayananMaterialTest extends TestCase
     public function test_item_deletion_nulls_identity_but_preserves_material_snapshots(): void
     {
         [$doctor, $layanan] = $this->fixture();
-        $item = $this->item('MAT-DELETE', 'Disposable Mask', 'lainnya');
+        $item = $this->item('MAT-DELETE', 'Disposable Mask', 'lainnya', true, 'ml');
         app(RmeLayananMaterialService::class)->replaceMaterials($layanan, $doctor, [[
             'id_item' => $item->id_item,
             'qty' => '2.500',
@@ -239,14 +255,14 @@ class RmeLayananMaterialTest extends TestCase
 
         $this->assertNull($material->id_item);
         $this->assertSame('Disposable Mask', $material->nama_item_snapshot);
-        $this->assertSame('mL', $material->satuan_snapshot);
+        $this->assertSame('ml', $material->satuan_snapshot);
         $this->assertSame('2.500', (string) $material->qty);
     }
 
     public function test_decimal_boundaries_are_preserved_and_invalid_values_rejected(): void
     {
         [$doctor, $layanan] = $this->fixture();
-        $item = $this->item('MAT-DECIMAL', 'Solution', 'lainnya');
+        $item = $this->item('MAT-DECIMAL', 'Solution', 'lainnya', true, 'ml');
         $service = app(RmeLayananMaterialService::class);
 
         foreach (['1', '0.5', '0.25', '2.500', '0.001'] as $quantity) {
@@ -423,7 +439,7 @@ class RmeLayananMaterialTest extends TestCase
         ]);
     }
 
-    private function item(string $id, string $name, string $type, bool $active = true): Item
+    private function item(string $id, string $name, string $type, bool $active = true, string $unit = 'unit'): Item
     {
         DB::table('coas')->insertOrIgnore([
             'kode_akun' => '411',
@@ -432,7 +448,7 @@ class RmeLayananMaterialTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        return Item::create([
+        $item = Item::create([
             'id_item' => $id,
             'nama_item' => $name,
             'tipe_item' => $type,
@@ -441,5 +457,15 @@ class RmeLayananMaterialTest extends TestCase
             'kode_akun_pendapatan' => '411',
             'is_active' => $active,
         ]);
+
+        $satuan = Satuan::firstOrCreate(['kode' => $unit], ['nama' => strtoupper($unit)]);
+        ItemUnit::create([
+            'id_item' => $item->id_item,
+            'satuan_id' => $satuan->id,
+            'factor_to_base' => 1,
+            'is_default' => true,
+        ]);
+
+        return $item;
     }
 }

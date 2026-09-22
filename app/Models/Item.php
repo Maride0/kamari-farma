@@ -75,4 +75,19 @@ class Item extends Model
 
         return $unit?->satuan?->kode ?: $this->satuan;
     }
+
+    /**
+     * Return the master-selected Satuan Utama for clinical material usage.
+     *
+     * Unlike prescriptionUnitCode(), this intentionally does not fall back to
+     * the legacy items.satuan value: a new material requires a valid default
+     * ItemUnit managed by the Item master.
+     */
+    public function materialUnitCode(): ?string
+    {
+        $unit = $this->sellingUnit();
+        $code = trim((string) ($unit?->satuan?->kode ?? ''));
+
+        return $code !== '' ? $code : null;
+    }
 }

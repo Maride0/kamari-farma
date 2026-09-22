@@ -167,15 +167,13 @@ class RmePageController extends Controller
 
         $itemIds = (array) $request->input('material_item_id', []);
         $quantities = (array) $request->input('material_qty', []);
-        $units = (array) $request->input('material_unit', []);
         $notes = (array) $request->input('material_note', []);
-        $count = max(count($itemIds), count($quantities), count($units), count($notes));
+        $count = max(count($itemIds), count($quantities), count($notes));
         $rows = [];
         for ($index = 0; $index < $count; $index++) {
             $rows[] = [
                 'id_item' => $itemIds[$index] ?? '',
                 'qty' => $quantities[$index] ?? null,
-                'satuan_snapshot' => $units[$index] ?? '',
                 'catatan' => $notes[$index] ?? null,
             ];
         }
