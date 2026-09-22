@@ -46,7 +46,16 @@ class PharmacyQueueUiTest extends TestCase
         $html = $this->actingAs($apoteker)->get(route('apoteker.queue.index'))->assertOk()->getContent();
         $this->assertStringContainsString('Q1', $html); $this->assertStringContainsString('Q2', $html); $this->assertStringContainsString('Q3', $html);
         $this->assertStringNotContainsString('QC', $html); $this->assertStringNotContainsString('XX', $html);
-        $this->assertLessThan(strpos($html, 'Q2'), strpos($html, 'Q1')); $this->assertLessThan(strpos($html, 'Q3'), strpos($html, 'Q2'));
+        // Assert the rendered queue-number cells, rather than searching for
+        // short fixture IDs that may also occur in unrelated HTML attributes.
+        $queueOne = strpos($html, '>001</a>');
+        $queueTwo = strpos($html, '>002</a>');
+        $queueThree = strpos($html, '>003</a>');
+        $this->assertNotFalse($queueOne);
+        $this->assertNotFalse($queueTwo);
+        $this->assertNotFalse($queueThree);
+        $this->assertLessThan($queueTwo, $queueOne);
+        $this->assertLessThan($queueThree, $queueTwo);
         $this->actingAs($apoteker)->get(route('apoteker.queue.index', ['status' => 'completed']))->assertSee('QC')->assertDontSee('Q1');
         $this->actingAs($apoteker)->get(route('apoteker.queue.index', ['status' => 'cancelled']))->assertSee('XX')->assertDontSee('Q1');
     }
