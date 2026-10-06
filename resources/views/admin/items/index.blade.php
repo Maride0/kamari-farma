@@ -13,6 +13,12 @@
 
     <div class="py-6">
         <div class="mx-auto max-w-7xl space-y-4 px-4 sm:px-6 lg:px-8">
+            @if ($racikanFee)
+                <div class="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-sm">
+                    <span class="font-semibold">Jasa Racik</span> — Rp {{ number_format($racikanFee->harga_default, 0, ',', '.') }}
+                    <a href="{{ route('admin.items.edit', $racikanFee) }}" class="ml-3 font-semibold text-teal-800 underline">Atur harga Jasa Racik</a>
+                </div>
+            @endif
             <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <form method="GET" class="grid gap-4 lg:grid-cols-4">
                     <div class="lg:col-span-2">

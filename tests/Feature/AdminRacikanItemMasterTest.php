@@ -1,0 +1,139 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Coa;
+use App\Models\Item;
+use App\Models\Satuan;
+use App\Models\User;
+use Database\Seeders\RacikanPosMasterSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class AdminRacikanItemMasterTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RacikanPosMasterSeeder::class);
+        foreach (['411' => 'Penjualan Obat', '412' => 'Pendapatan Jasa Konsultasi'] as $code => $name) {
+            Coa::create(['kode_akun' => (string) $code, 'nama_akun' => $name, 'tipe' => 'pendapatan']);
+        }
+        Satuan::firstOrCreate(['kode' => 'unit'], ['nama' => 'Unit']);
+        Satuan::firstOrCreate(['kode' => 'tablet'], ['nama' => 'Tablet']);
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'status' => 'active', 'email_verified_at' => now()]));
+    }
+
+    private function payload(array $values = []): array
+    {
+        return array_merge(['nama_item' => 'Jasa Racik', 'tipe_item' => 'jasa', 'harga_default' => '7.500', 'is_active' => 1], $values);
+    }
+
+    public function test_fee_is_in_unfiltered_and_jasa_lists_and_editable(): void
+    {
+        $this->get(route('admin.items.index'))->assertOk()->assertSee('JSA_RACIK')->assertSee('Atur harga Jasa Racik');
+        $this->get(route('admin.items.index', ['tipe_item' => 'jasa', 'q' => 'JSA_RACIK']))->assertOk()->assertSee('JSA_RACIK');
+        $this->get(route('admin.items.edit', 'JSA_RACIK'))->assertOk()->assertSee('name="harga_default"', false)
+            ->assertSee('Akun pendapatan: 415')->assertSee('Jasa Racik tidak menggunakan stok')
+            ->assertDontSee('name="stok"', false)->assertDontSee('name="satuan_utama"', false);
+    }
+
+    public function test_fee_price_shortcut_remains_visible_outside_first_page_and_filters(): void
+    {
+        for ($i = 0; $i < 12; $i++) {
+            Item::create(['id_item' => 'OB-'.$i, 'nama_item' => 'AAA '.$i, 'tipe_item' => 'obat', 'harga_default' => 1000, 'stok' => 1, 'kode_akun_pendapatan' => '411']);
+        }
+        $this->get(route('admin.items.index', ['tipe_item' => 'obat', 'is_active' => '0']))->assertOk()
+            ->assertSee(route('admin.items.edit', 'JSA_RACIK'), false)->assertSee('Atur harga Jasa Racik');
+    }
+
+    public function test_positive_price_update_without_stock_or_unit_preserves_identity_account_and_units(): void
+    {
+        $fee = Item::findOrFail('JSA_RACIK');
+        $units = $fee->itemUnits()->get()->toArray();
+        $this->put(route('admin.items.update', $fee), $this->payload())->assertSessionHasNoErrors()->assertRedirect(route('admin.items.index'));
+        $fee->refresh();
+        $this->assertSame(7500, $fee->harga_default);
+        $this->assertSame('jasa', $fee->tipe_item);
+        $this->assertSame('415', $fee->kode_akun_pendapatan);
+        $this->assertSame('layanan', $fee->satuan);
+        $this->assertSame(0, $fee->stok);
+        $this->assertSame($units, $fee->itemUnits()->get()->toArray());
+    }
+
+    #[DataProvider('invalidFeeChanges')]
+    public function test_crafted_requests_cannot_change_fee_identity_type_account_or_use_zero_price(array $change, string $field): void
+    {
+        $before = Item::find('JSA_RACIK')->toArray();
+        $this->put(route('admin.items.update', 'JSA_RACIK'), $this->payload($change))->assertSessionHasErrors($field);
+        $this->assertSame($before, Item::find('JSA_RACIK')->toArray());
+        $this->assertNull(Item::find('JSA001'));
+    }
+
+    public static function invalidFeeChanges(): array
+    {
+        return [
+            [['tipe_item' => 'obat'], 'tipe_item'], [['tipe_item' => 'lainnya'], 'tipe_item'],
+            [['id_item' => 'JSA001'], 'id_item'], [['kode_akun_pendapatan' => '412'], 'kode_akun_pendapatan'],
+            [['harga_default' => 0], 'harga_default'],
+        ];
+    }
+
+    public function test_crafted_stock_and_unit_fields_do_not_reconfigure_fee(): void
+    {
+        $units = Item::find('JSA_RACIK')->itemUnits()->get()->toArray();
+        $this->put(route('admin.items.update', 'JSA_RACIK'), $this->payload(['stok' => 999, 'satuan' => 'tablet', 'satuan_utama' => 'tablet']))->assertSessionHasNoErrors();
+        $this->assertSame(0, Item::find('JSA_RACIK')->stok);
+        $this->assertSame($units, Item::find('JSA_RACIK')->itemUnits()->get()->toArray());
+    }
+
+    public function test_invalid_revenue_account_blocks_save_without_price_change(): void
+    {
+        Coa::find('415')->update(['status' => 'nonaktif']);
+        $this->put(route('admin.items.update', 'JSA_RACIK'), $this->payload())->assertSessionHasErrors('harga_default');
+        $this->assertSame(0, Item::find('JSA_RACIK')->harga_default);
+    }
+
+    public function test_packaging_is_visible_and_price_stock_unit_account_manageable(): void
+    {
+        $this->get(route('admin.items.index', ['tipe_item' => 'lainnya']))->assertOk()->assertSee('ITM_PERKAMEN');
+        $this->get(route('admin.items.edit', 'ITM_PERKAMEN'))->assertOk()->assertSee('LEMBAR')->assertSee('name="stok"', false);
+        $this->put(route('admin.items.update', 'ITM_PERKAMEN'), [
+            'nama_item' => 'Kertas Perkamen', 'tipe_item' => 'lainnya', 'harga_default' => 300, 'stok' => 100,
+            'satuan_utama' => 'lembar', 'is_active' => 1,
+        ])->assertSessionHasNoErrors();
+        $item = Item::find('ITM_PERKAMEN');
+        $this->assertSame(300, $item->harga_default);
+        $this->assertSame(100, $item->stok);
+        $this->assertSame('416', $item->kode_akun_pendapatan);
+        $this->assertSame('lembar', $item->sellingUnit()->satuan->kode);
+    }
+
+    public function test_ordinary_medicine_and_other_material_create_update_behavior_unchanged(): void
+    {
+        foreach (['obat', 'lainnya'] as $type) {
+            $payload = ['nama_item' => 'Ordinary '.$type, 'tipe_item' => $type, 'harga_default' => 1000, 'stok' => 10, 'satuan_utama' => 'tablet', 'is_active' => 1];
+            $this->post(route('admin.items.store'), $payload)->assertSessionHasNoErrors();
+            $item = Item::where('nama_item', $payload['nama_item'])->firstOrFail();
+            $payload['harga_default'] = 2000;
+            $payload['stok'] = 20;
+            $this->put(route('admin.items.update', $item), $payload)->assertSessionHasNoErrors();
+            $this->assertSame(2000, $item->refresh()->harga_default);
+            $this->assertSame(20, $item->stok);
+            $this->assertSame('411', $item->kode_akun_pendapatan);
+        }
+    }
+
+    public function test_consultation_remains_a_separate_master_with_existing_update_behavior(): void
+    {
+        $consultation = Item::create(['id_item' => 'JSA001', 'nama_item' => 'Konsultasi', 'tipe_item' => 'jasa', 'harga_default' => 100000, 'stok' => 0, 'kode_akun_pendapatan' => '412']);
+        $this->put(route('admin.items.update', $consultation), ['nama_item' => 'Konsultasi', 'tipe_item' => 'jasa', 'harga_default' => 110000, 'satuan_utama' => 'unit', 'is_active' => 1])->assertSessionHasNoErrors();
+        $this->put(route('admin.items.update', 'JSA_RACIK'), $this->payload())->assertSessionHasNoErrors();
+        $this->assertSame(110000, $consultation->refresh()->harga_default);
+        $this->assertSame('412', $consultation->kode_akun_pendapatan);
+        $this->assertSame('415', Item::find('JSA_RACIK')->kode_akun_pendapatan);
+    }
+}

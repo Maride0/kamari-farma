@@ -49,7 +49,9 @@ class ItemController extends Controller
             ->paginate(10)
             ->withQueryString();
 
-        return view('admin.items.index', compact('items', 'search', 'tipeItem', 'isActive'));
+        $racikanFee = Item::find('JSA_RACIK');
+
+        return view('admin.items.index', compact('items', 'search', 'tipeItem', 'isActive', 'racikanFee'));
     }
 
     public function create(): View
@@ -91,6 +93,23 @@ class ItemController extends Controller
     public function update(ItemUpdateRequest $request, Item $item): RedirectResponse
     {
         $validated = $request->validated();
+        if ($item->id_item === 'JSA_RACIK') {
+            $request->validate([
+                'tipe_item' => ['required', Rule::in(['jasa'])],
+                'harga_default' => ['required', 'integer', 'min:1'],
+                'id_item' => ['sometimes', Rule::in(['JSA_RACIK'])],
+                'kode_akun_pendapatan' => ['sometimes', Rule::in(['415'])],
+            ]);
+            $account = \App\Models\Coa::find('415');
+            if (! $account || $account->status !== 'aktif' || ! in_array($account->tipe, ['pendapatan', 'revenue'], true)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['harga_default' => 'Akun pendapatan Jasa Racik (415) harus aktif dan valid.']);
+            }
+            unset($validated['stok'], $validated['satuan']);
+            $validated['kode_akun_pendapatan'] = '415';
+            $this->itemService->update($item, $validated, $request->boolean('is_active'));
+
+            return redirect()->route('admin.items.index')->with('success', 'Harga Jasa Racik berhasil diperbarui.');
+        }
         unset($validated['satuan']);
         $unitPayload = $this->validateUnitPayload($request, $validated['tipe_item'] ?? null);
         $this->itemService->update($item, $validated, $request->boolean('is_active'));
