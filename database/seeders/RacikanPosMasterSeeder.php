@@ -39,20 +39,26 @@ class RacikanPosMasterSeeder extends Seeder
             }
             $this->createUnitForNewItem($fee, 'unit');
 
-            // Reuse a suitable existing master instead of matching arbitrary notes
-            // or manufacturing a second packaging identity. Ambiguity stays manual.
-            $existing = Item::where('tipe_item', 'lainnya')->where('is_active', true)
-                ->whereRaw('LOWER(TRIM(nama_item)) = ?', ['kertas perkamen'])->exists();
-            if (! $existing) {
-                $packaging = Item::firstOrCreate(['id_item' => 'ITM_PERKAMEN'], [
-                    'nama_item' => 'Kertas Perkamen', 'tipe_item' => 'lainnya', 'satuan' => 'lembar',
-                    'harga_default' => 0, 'stok' => 0, 'kode_akun_pendapatan' => '416', 'is_active' => true,
-                ]);
-                if ($packaging->tipe_item !== 'lainnya' || $packaging->nama_item !== 'Kertas Perkamen') {
-                    throw new RuntimeException('Identitas Kertas Perkamen sudah digunakan untuk Item lain.');
-                }
-                $this->createUnitForNewItem($packaging, 'lembar');
+            if (Item::whereKey('ITM_PERKAMEN')->exists()) {
+                throw new RuntimeException('Jalankan migrasi normalisasi kemasan sebelum seeding master.');
             }
+            $packaging = Item::find(RacikanPosComponentService::PACKAGING_ITEM_ID);
+            if (! $packaging && Item::whereRaw('LOWER(TRIM(nama_item)) = ?', ['kertas perkamen'])->exists()) {
+                throw new RuntimeException('Kertas Perkamen sudah memakai kode lain. Periksa identitas master; seeder tidak membuat duplikat.');
+            }
+            $packaging ??= Item::create([
+                'id_item' => RacikanPosComponentService::PACKAGING_ITEM_ID,
+                'nama_item' => 'Kertas Perkamen', 'tipe_item' => 'lainnya', 'satuan' => 'lembar',
+                'harga_default' => 0, 'stok' => 0, 'kode_akun_pendapatan' => '416', 'is_active' => true,
+            ]);
+            if ($packaging->tipe_item !== 'lainnya' || strtolower(trim($packaging->nama_item)) !== 'kertas perkamen') {
+                throw new RuntimeException('Identitas ITM005 sudah digunakan untuk Item lain.');
+            }
+            // Preserve administrator prices, stock, active state, and unit configuration.
+            if ($packaging->kode_akun_pendapatan !== '416') {
+                $packaging->update(['kode_akun_pendapatan' => '416']);
+            }
+            $this->createUnitForNewItem($packaging, 'lembar');
             Setting::firstOrCreate(['key' => 'racikan_packaging_mappings'], ['value' => '{}']);
         });
     }

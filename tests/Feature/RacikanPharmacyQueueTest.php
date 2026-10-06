@@ -56,7 +56,7 @@ class RacikanPharmacyQueueTest extends TestCase
         }
         $this->seed(RacikanPosMasterSeeder::class);
         Item::findOrFail('JSA010')->update(['harga_default' => 5000, 'stok' => 123]);
-        $this->packaging = Item::findOrFail('ITM_PERKAMEN');
+        $this->packaging = Item::findOrFail('ITM005');
         $this->packaging->update(['harga_default' => 200, 'stok' => 1000]);
         $this->sheet = $this->packaging->itemUnits()->firstOrFail();
         $user = User::factory()->create(['role' => 'kasir', 'status' => 'active', 'email_verified_at' => now()]);
@@ -80,7 +80,7 @@ class RacikanPharmacyQueueTest extends TestCase
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
         foreach ($this->trx->racikanPosGroups()->where('is_removed', false)->get() as $state) {
             app(RacikanPosComponentService::class)->resolvePackaging($this->trx, $state->e_resep_racikan_id,
-                $packaging ? ['mode' => 'manual', 'id_item' => 'ITM_PERKAMEN', 'item_unit_id' => $this->sheet->id, 'qty' => 10] : ['mode' => 'none']);
+                $packaging ? ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $this->sheet->id, 'qty' => 10] : ['mode' => 'none']);
         }
     }
 
@@ -253,7 +253,7 @@ class RacikanPharmacyQueueTest extends TestCase
         } elseif ($corruption === 'wrong patient') {
             $this->prescription->forceFill(['id_pasien' => null])->save();
         } elseif ($corruption === 'wrong item') {
-            $this->trx->detailTransaksis()->where('racikan_component_type', 'ingredient')->update(['id_item' => 'ITM_PERKAMEN']);
+            $this->trx->detailTransaksis()->where('racikan_component_type', 'ingredient')->update(['id_item' => 'ITM005']);
         } else {
             $this->trx->detailTransaksis()->where('racikan_component_type', 'ingredient')->delete();
         }

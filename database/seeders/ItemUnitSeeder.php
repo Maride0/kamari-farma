@@ -19,7 +19,7 @@ class ItemUnitSeeder extends Seeder
             foreach ($items as $item) {
                 // Racikan masters use explicitly configured units, not legacy
                 // name inference. Preserve them on subsequent database seeding.
-                $racikanMaster = in_array($item->id_item, [\App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID, 'ITM_PERKAMEN'], true)
+                $racikanMaster = in_array($item->id_item, [\App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID, \App\Services\Kasir\RacikanPosComponentService::PACKAGING_ITEM_ID], true)
                     || ($item->tipe_item === 'lainnya' && strtolower(trim($item->nama_item)) === 'kertas perkamen');
                 if ($racikanMaster && $item->itemUnits()->exists()) {
                     continue;

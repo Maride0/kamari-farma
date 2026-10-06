@@ -54,7 +54,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
         }
         $this->seed(RacikanPosMasterSeeder::class);
         Item::findOrFail('JSA010')->update(['harga_default' => 5000, 'stok' => 123]);
-        $this->packaging = Item::findOrFail('ITM_PERKAMEN');
+        $this->packaging = Item::findOrFail('ITM005');
         $this->packaging->update(['harga_default' => 200, 'stok' => 1000]);
         $this->sheet = $this->packaging->itemUnits()->firstOrFail();
         $user = User::factory()->create(['role' => 'kasir', 'status' => 'active', 'email_verified_at' => now()]);
@@ -78,13 +78,13 @@ class RacikanConcurrencyReleaseTest extends TestCase
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
         foreach ($this->trx->racikanPosGroups()->where('is_removed', false)->get() as $state) {
             app(RacikanPosComponentService::class)->resolvePackaging($this->trx, $state->e_resep_racikan_id,
-                ['mode' => 'manual', 'id_item' => 'ITM_PERKAMEN', 'item_unit_id' => $this->sheet->id, 'qty' => 10]);
+                ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $this->sheet->id, 'qty' => 10]);
         }
     }
 
     private function choice(): array
     {
-        return ['mode' => 'manual', 'id_item' => 'ITM_PERKAMEN', 'item_unit_id' => $this->sheet->id, 'qty' => 10,
+        return ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $this->sheet->id, 'qty' => 10,
             'expected_packaging' => app(RacikanPosComponentService::class)->packagingToken($this->trx, 'RAC-A')];
     }
 
@@ -181,7 +181,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
         $bundle = $this->unit($this->packaging, 'bundle', 10, false);
         $this->ingredient->update(['satuan_snapshot' => 'mg', 'qty' => 250]);
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3', [$this->ingredient->id => ['item_unit_id' => $strip->id, 'qty' => 2]]);
-        app(RacikanPosComponentService::class)->resolvePackaging($this->trx, 'RAC-A', ['mode' => 'manual', 'id_item' => 'ITM_PERKAMEN', 'item_unit_id' => $bundle->id, 'qty' => 2]);
+        app(RacikanPosComponentService::class)->resolvePackaging($this->trx, 'RAC-A', ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $bundle->id, 'qty' => 2]);
         $strip->update(['factor_to_base' => 12]);
         $bundle->update(['factor_to_base' => 12]);
         app(TransaksiPostingService::class)->finalize($this->trx);

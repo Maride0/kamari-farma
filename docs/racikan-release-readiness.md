@@ -84,9 +84,8 @@ Stock sufficiency for the actual purchase quantity is still checked during POS
 resolution and finalization. Existing snapshots retain resolved price/unit/factor.
 
 JSA010 (JASA RACIK) is the dedicated jasa Item, default account 415.
-The TA/demo seed price is Rp10.000; transaction pricing still reads Item master. ITM_PERKAMEN is the
-seeded packaging identity, default account 416; an explicitly chosen/reused master
-may differ. Packaging seeder defaults remain zero price/stock and must be configured before sale. No JSA001 fallback exists.
+The TA/demo seed price is Rp10.000; transaction pricing still reads Item master. ITM005 is the
+canonical Kertas Perkamen identity, account 416; the normal master is reused. Packaging seeder defaults remain zero price/stock and must be configured before sale. No JSA001 fallback exists.
 
 ## Database/migration evidence and limits
 
@@ -147,3 +146,24 @@ An occupied JSA010 or invalid legacy master aborts the migration rather than mer
 Back up the database and apply during maintenance; the data migration changes master identity.
 Rollback restores the legacy code and references, retaining the configured price/unit/name.
 The old application version must be deployed together with rollback. Seeding never overwrites a subsequently configured price.
+
+### Kertas Perkamen master normalization
+
+`racikan:check` now defaults to **Packaging ITM005**. Existing ITM005 must be active,
+`lainnya`, assigned to active revenue account 416, and have valid selling units,
+a positive configured price, and available stock. The command remains read-only.
+Seeder reruns preserve administrator-configured price, stock, active state, and units.
+They do not create a second Kertas Perkamen when another code already owns that name.
+
+Apply `2026_10_06_040000_normalize_racikan_packaging_master_identity` during maintenance,
+after a backup. If ITM005 already exists, reuse it and assign account 416 only when needed.
+If only legacy ITM_PERKAMEN exists, move its master and every actual Item foreign-key
+reference to ITM005, retaining configured prices, stock, units, and historical purchase
+snapshots. Exact `id_item` entries in `racikan_packaging_mappings` are remapped and the
+settings cache is invalidated; unrelated mappings stay unchanged.
+If both codes exist, or the target is another Item, abort without merging or deleting either.
+Account 416 must already be valid; resolve conflicts explicitly before retrying.
+This is forward-only data normalization: `down()` intentionally does not rename an
+administrator's existing ITM005 or reset configuration. No schema is added.
+Older application code can use `racikan:check --packaging=ITM005` after rollback.
+No live migration or master-data write is performed by the implementation/tests.

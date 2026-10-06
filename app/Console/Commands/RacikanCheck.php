@@ -3,12 +3,13 @@
 namespace App\Console\Commands;
 
 use App\Services\RacikanReadinessService;
+use App\Services\Kasir\RacikanPosComponentService;
 use Illuminate\Console\Command;
 use Illuminate\Database\QueryException;
 
 class RacikanCheck extends Command
 {
-    protected $signature = 'racikan:check {--packaging=ITM_PERKAMEN : Item kemasan yang digunakan} {--without-packaging : Periksa kesiapan racikan tanpa kemasan tambahan}';
+    protected $signature = 'racikan:check {--packaging='.RacikanPosComponentService::PACKAGING_ITEM_ID.' : Item kemasan yang digunakan} {--without-packaging : Periksa kesiapan racikan tanpa kemasan tambahan}';
 
     protected $description = 'Periksa schema dan konfigurasi racikan secara read-only';
 

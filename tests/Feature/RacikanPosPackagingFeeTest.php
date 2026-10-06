@@ -65,7 +65,7 @@ class RacikanPosPackagingFeeTest extends TestCase
         }
         $this->seed(RacikanPosMasterSeeder::class);
         Item::findOrFail('JSA010')->update(['harga_default' => 5000, 'stok' => 123]);
-        $this->packaging = Item::findOrFail('ITM_PERKAMEN');
+        $this->packaging = Item::findOrFail('ITM005');
         $this->packaging->update(['harga_default' => 200, 'stok' => 1000]);
         $this->sheet = $this->packaging->itemUnits()->firstOrFail();
         $user = User::factory()->create(['role' => 'kasir', 'status' => 'active', 'email_verified_at' => now()]);
@@ -409,7 +409,7 @@ class RacikanPosPackagingFeeTest extends TestCase
     {
         $this->import();
         $unit = $this->unit($this->packaging, 'pak', 10, false);
-        $this->postPackaging( ['mode' => 'manual', 'id_item' => 'ITM_PERKAMEN', 'item_unit_id' => $unit->id, 'qty' => 2])->assertOk();
+        $this->postPackaging( ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $unit->id, 'qty' => 2])->assertOk();
         $this->assertSame(10, $this->pack()->stock_factor_snapshot);
         $this->assertSame(2000, $this->pack()->harga_satuan);
         app(TransaksiPostingService::class)->finalize($this->trx);
@@ -439,7 +439,7 @@ class RacikanPosPackagingFeeTest extends TestCase
             'orphan fee' => $this->trx->detailTransaksis()->where('racikan_component_type', '!=', 'fee')->delete(),
             'orphan packaging' => $this->trx->detailTransaksis()->where('racikan_component_type', 'ingredient')->delete(),
             'missing packaging' => $this->pack()->delete(),
-            'wrong ingredient item' => $this->trx->detailTransaksis()->where('racikan_component_type', 'ingredient')->update(['id_item' => 'ITM_PERKAMEN']),
+            'wrong ingredient item' => $this->trx->detailTransaksis()->where('racikan_component_type', 'ingredient')->update(['id_item' => 'ITM005']),
             'wrong fee quantity' => $this->fee()->update(['qty' => 2]),
             'invalid snapshot' => $this->pack()->update(['stock_factor_snapshot' => null]),
             'wrong source' => $this->pack()->update(['source' => 'manual']),
@@ -611,15 +611,20 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame(1, $this->fee()->qty);
     }
 
-    public function test_master_seeder_reuses_existing_active_perkamen_without_creating_second_item(): void
+    public function test_master_seeder_refuses_second_perkamen_when_existing_master_has_another_code(): void
     {
         $this->sheet->delete();
         $this->packaging->delete();
         $existing = Item::create(['id_item' => 'ITM-EXISTING', 'nama_item' => 'Kertas Perkamen', 'tipe_item' => 'lainnya',
             'satuan' => 'lembar', 'harga_default' => 350, 'stok' => 99, 'kode_akun_pendapatan' => '416', 'is_active' => true]);
         $this->unit($existing, 'lembar', 1, true);
-        $this->seed(RacikanPosMasterSeeder::class);
-        $this->assertNull(Item::find('ITM_PERKAMEN'));
+        try {
+            $this->seed(RacikanPosMasterSeeder::class);
+            $this->fail('Seeder must not create duplicate packaging.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('kode lain', $exception->getMessage());
+        }
+        $this->assertNull(Item::find('ITM005'));
         $this->assertSame(350, $existing->refresh()->harga_default);
     }
 
@@ -655,7 +660,7 @@ class RacikanPosPackagingFeeTest extends TestCase
 
     private function choice(): array
     {
-        return ['mode' => 'manual', 'id_item' => 'ITM_PERKAMEN', 'item_unit_id' => $this->sheet->id, 'qty' => 10];
+        return ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $this->sheet->id, 'qty' => 10];
     }
 
     private function pack(): DetailTransaksi
@@ -715,7 +720,7 @@ class RacikanPosPackagingFeeTest extends TestCase
     private function mapping(): void
     {
         Setting::set('racikan_packaging_mappings', json_encode(['bungkus' => [
-            'id_item' => 'ITM_PERKAMEN', 'unit_code' => 'lembar', 'units_per_output' => 1,
+            'id_item' => 'ITM005', 'unit_code' => 'lembar', 'units_per_output' => 1,
         ]]));
     }
 

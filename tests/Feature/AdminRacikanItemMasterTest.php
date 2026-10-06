@@ -100,13 +100,13 @@ class AdminRacikanItemMasterTest extends TestCase
 
     public function test_packaging_is_visible_and_price_stock_unit_account_manageable(): void
     {
-        $this->get(route('admin.items.index', ['tipe_item' => 'lainnya']))->assertOk()->assertSee('ITM_PERKAMEN');
-        $this->get(route('admin.items.edit', 'ITM_PERKAMEN'))->assertOk()->assertSee('LEMBAR')->assertSee('name="stok"', false);
-        $this->put(route('admin.items.update', 'ITM_PERKAMEN'), [
+        $this->get(route('admin.items.index', ['tipe_item' => 'lainnya']))->assertOk()->assertSee('ITM005');
+        $this->get(route('admin.items.edit', 'ITM005'))->assertOk()->assertSee('LEMBAR')->assertSee('name="stok"', false);
+        $this->put(route('admin.items.update', 'ITM005'), [
             'nama_item' => 'Kertas Perkamen', 'tipe_item' => 'lainnya', 'harga_default' => 300, 'stok' => 100,
             'satuan_utama' => 'lembar', 'is_active' => 1,
         ])->assertSessionHasNoErrors();
-        $item = Item::find('ITM_PERKAMEN');
+        $item = Item::find('ITM005');
         $this->assertSame(300, $item->harga_default);
         $this->assertSame(100, $item->stok);
         $this->assertSame('416', $item->kode_akun_pendapatan);

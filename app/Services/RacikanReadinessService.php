@@ -50,7 +50,7 @@ class RacikanReadinessService
         }
     }
 
-    public function inspect(?string $packagingId = 'ITM_PERKAMEN'): array
+    public function inspect(?string $packagingId = RacikanPosComponentService::PACKAGING_ITEM_ID): array
     {
         $checks = [];
         $add = function (string $name, bool $pass, string $message) use (&$checks) {
@@ -98,7 +98,11 @@ class RacikanReadinessService
         $feeErrors = $itemsReady ? $this->itemErrors(Item::find(RacikanPosComponentService::FEE_ITEM_ID), 'jasa') : ['Master schema belum tersedia.'];
         $add(RacikanPosComponentService::FEE_ITEM_ID, $feeErrors === [], implode(' ', $feeErrors) ?: 'Master jasa siap.');
         if ($packagingId !== null) {
-            $errors = $itemsReady ? $this->itemErrors(Item::find($packagingId), 'lainnya', true) : ['Master schema belum tersedia.'];
+            $packaging = $itemsReady ? Item::find($packagingId) : null;
+            $errors = $itemsReady ? $this->itemErrors($packaging, 'lainnya', true) : ['Master schema belum tersedia.'];
+            if ($packaging && $packaging->kode_akun_pendapatan !== '416') {
+                $errors[] = 'Akun pendapatan kemasan harus 416.';
+            }
             $add('Packaging '.$packagingId, $errors === [], implode(' ', $errors) ?: 'Master kemasan siap; stok kebutuhan transaksi tetap divalidasi saat penjualan.');
         }
 

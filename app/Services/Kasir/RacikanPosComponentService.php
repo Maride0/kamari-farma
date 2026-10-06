@@ -23,6 +23,8 @@ class RacikanPosComponentService
 {
     public const FEE_ITEM_ID = 'JSA010';
 
+    public const PACKAGING_ITEM_ID = 'ITM005';
+
     public function __construct(private PosCartService $cart) {}
 
     /** Called under the transaction lock by ingredient import. Never writes clinical records. */
