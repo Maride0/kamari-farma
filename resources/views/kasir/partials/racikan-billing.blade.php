@@ -84,6 +84,7 @@
                             @if (! $cartEditingDisabled)
                                 <form method="POST" action="{{ route('kasir.pos.racikan.packaging', [$selected->id_transaksi, $groupId]) }}" class="mt-2 flex flex-wrap items-center gap-2">
                                     @csrf
+                                    <input type="hidden" name="expected_packaging" value="{{ app(\App\Services\Kasir\RacikanPosComponentService::class)->packagingToken($selected, $groupId) }}">
                                     <input type="hidden" name="mode" value="manual">
                                     <input type="hidden" name="id_item" value="{{ $packaging?->id_item }}">
                                     <label>Bahan kemasan dan satuan
@@ -103,6 +104,7 @@
                                 </form>
                                 <form method="POST" action="{{ route('kasir.pos.racikan.packaging', [$selected->id_transaksi, $groupId]) }}" class="mt-2">
                                     @csrf
+                                    <input type="hidden" name="expected_packaging" value="{{ app(\App\Services\Kasir\RacikanPosComponentService::class)->packagingToken($selected, $groupId) }}">
                                     <input type="hidden" name="mode" value="none">
                                     <button type="submit" class="rounded border border-slate-300 px-2 py-1 text-slate-600">Tidak memerlukan kemasan</button>
                                 </form>

@@ -62,9 +62,11 @@ class PharmacyPickupQueueService
     public function transition(PrescriptionPickupQueue|string $queue, string $status, ?int $actorId = null): PrescriptionPickupQueue
     {
         return DB::transaction(function () use ($queue, $status, $actorId) {
-            $locked = PrescriptionPickupQueue::whereKey($queue instanceof PrescriptionPickupQueue ? $queue->getKey() : $queue)
-                ->lockForUpdate()
-                ->firstOrFail();
+            $queueId = $queue instanceof PrescriptionPickupQueue ? $queue->getKey() : $queue;
+            $transactionId = PrescriptionPickupQueue::whereKey($queueId)->value('id_transaksi');
+            $trx = TransaksiPenjualan::whereKey($transactionId)->lockForUpdate()->firstOrFail();
+            $locked = PrescriptionPickupQueue::whereKey($queueId)->lockForUpdate()->firstOrFail();
+            $locked->setRelation('transaksi', $trx);
             $allowed = [
                 PrescriptionPickupQueue::STATUS_WAITING => [PrescriptionPickupQueue::STATUS_PREPARING, PrescriptionPickupQueue::STATUS_CANCELLED],
                 PrescriptionPickupQueue::STATUS_PREPARING => [PrescriptionPickupQueue::STATUS_READY, PrescriptionPickupQueue::STATUS_CANCELLED],

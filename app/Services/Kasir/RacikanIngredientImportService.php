@@ -27,6 +27,7 @@ class RacikanIngredientImportService
         return DB::transaction(function () use ($transaction, $prescriptionId, $manual) {
             $trx = TransaksiPenjualan::whereKey($transaction->id_transaksi)->lockForUpdate()->firstOrFail();
             $this->cart->assertEditable($trx);
+            app(RacikanPosComponentService::class)->lockRelevantItems($trx, $prescriptionId);
             $prescription = EResep::whereKey($prescriptionId)->lockForUpdate()->firstOrFail();
             if ($prescription->status_eresep !== 'final') {
                 throw new RuntimeException('e-Resep racikan belum final.');
@@ -70,6 +71,7 @@ class RacikanIngredientImportService
                     if (isset($manual[$ingredient->id])) {
                         throw ValidationException::withMessages(['racikan' => 'Racikan sudah dihapus dari pembelian.']);
                     }
+
                     continue;
                 }
                 if ($trx->detailTransaksis()->where('e_resep_racikan_ingredient_id', $ingredient->id)->exists()) {
@@ -77,6 +79,7 @@ class RacikanIngredientImportService
                 }
                 if ($state->ingredients_resolved_at !== null) {
                     $unresolved[] = $ingredient->id;
+
                     continue;
                 }
                 $item = $items->get($ingredient->id_item);

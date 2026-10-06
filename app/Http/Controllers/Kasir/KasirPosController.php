@@ -1026,6 +1026,12 @@ class KasirPosController extends Controller
         }
         try {
             $result = $service->import($trx, $payload['id_eresep'], $payload['manual'] ?? []);
+        } catch (\Illuminate\Database\QueryException $exception) {
+            report($exception);
+            $message = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang transaksi dan coba kembali.';
+            return $request->expectsJson()
+                ? response()->json(['message' => $message], 409)
+                : back()->withErrors(['racikan' => $message]);
         } catch (RuntimeException $exception) {
             if ($request->expectsJson()) {
                 return response()->json(['message' => $exception->getMessage()], $cart->isLocked($trx->refresh()) ? 409 : 422);
@@ -1046,6 +1052,7 @@ class KasirPosController extends Controller
         $this->requireKasir();
         $choice = $request->validate([
             'mode' => ['required', 'in:manual,automatic,none'],
+            'expected_packaging' => ['required', 'string', 'size:64'],
             'id_item' => ['required_if:mode,manual', 'string'],
             'item_unit_id' => ['required_if:mode,manual', 'integer', 'min:1'],
             'qty' => ['required_if:mode,manual', 'integer', 'min:1', 'max:2147483647'],
@@ -1068,6 +1075,12 @@ class KasirPosController extends Controller
         }
         try {
             $action($trx);
+        } catch (\Illuminate\Database\QueryException $exception) {
+            report($exception);
+            $message = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang transaksi dan coba kembali.';
+            return $request->expectsJson()
+                ? response()->json(['message' => $message], 409)
+                : back()->withErrors(['racikan' => $message]);
         } catch (RuntimeException $exception) {
             if ($request->expectsJson()) {
                 return response()->json(['message' => $exception->getMessage()], $cart->isLocked($trx->refresh()) ? 409 : 422);

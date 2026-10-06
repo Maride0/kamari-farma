@@ -50,6 +50,11 @@ class PaymentService
                 return $existingCashPayment->refresh();
             }
 
+            if (Pembayaran::where('id_transaksi', $trx->id_transaksi)
+                ->whereIn('status_pembayaran', ['paid_by_customer', 'settled_to_bank'])->exists()) {
+                throw new RuntimeException('Transaksi sudah memiliki pembayaran berhasil.');
+            }
+
             $totalTagihan = $this->resolveTotalTagihan($trx);
 
             $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
@@ -221,7 +226,29 @@ class PaymentService
 
     public function handleMidtransSettlement(Pembayaran $pembayaran, array $payload): Pembayaran
     {
-        return DB::transaction(fn () => $this->handleMidtransSettlementInTransaction($pembayaran, $payload));
+        $result = DB::transaction(function () use ($pembayaran, $payload) {
+            $transactionId = Pembayaran::whereKey($pembayaran->id_pembayaran)->value('id_transaksi');
+            $trx = TransaksiPenjualan::whereKey($transactionId)->lockForUpdate()->firstOrFail();
+            $payment = Pembayaran::whereKey($pembayaran->id_pembayaran)->lockForUpdate()->firstOrFail();
+            $payment->setRelation('transaksiPenjualan', $trx);
+            $this->assertRacikanPaymentReady($trx);
+            if ($payment->status_pembayaran === 'settled_to_bank'
+                || ($payment->status_pembayaran === 'paid_by_customer' && \App\Models\JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->exists())) {
+                app(PaymentJournalService::class)->postQrisSettlement($payment);
+                $this->ensurePharmacyQueueIfEligible($trx);
+                return $payment->refresh();
+            }
+            if ($payment->metode_pembayaran !== 'qris'
+                || Pembayaran::where('id_transaksi', $trx->id_transaksi)->whereKeyNot($payment->id_pembayaran)
+                    ->whereIn('status_pembayaran', ['paid_by_customer', 'settled_to_bank'])->exists()) {
+                throw new RuntimeException('Transaksi sudah memiliki pembayaran berhasil atau metode pembayaran berubah.');
+            }
+            return $this->handleMidtransSettlementInTransaction($payment, $payload);
+        });
+        // Keep the existing caller-visible model contract, using only authoritative saved values.
+        $pembayaran->setRawAttributes($result->getAttributes(), true);
+        $pembayaran->setRelations($result->getRelations());
+        return $pembayaran;
     }
 
     private function handleMidtransSettlementInTransaction(Pembayaran $pembayaran, array $payload): Pembayaran
@@ -283,6 +310,13 @@ class PaymentService
      * ineligible service-only payments fail. Unexpected queue/database errors
      * still propagate and roll back the caller's payment transaction.
      */
+    public function assertRacikanPaymentReady(TransaksiPenjualan $trx): void
+    {
+        if ($trx->finalized_at === null && $trx->detailTransaksis()->whereNotNull('racikan_component_type')->exists()) {
+            throw new RuntimeException('Transaksi racikan harus difinalisasi sebelum pembayaran berhasil.');
+        }
+    }
+
     public function ensurePharmacyQueueIfEligible(TransaksiPenjualan $trx): void
     {
         $queueService = app(PharmacyPickupQueueService::class);

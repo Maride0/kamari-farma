@@ -24,6 +24,9 @@ class TransaksiPostingService
                 return $trx->refresh();
             }
 
+            if ($trx->detailTransaksis()->whereNotNull('racikan_component_type')->exists() || $trx->racikanPosGroups()->exists()) {
+                app(RacikanPosComponentService::class)->lockRelevantItems($trx, $trx->id_eresep);
+            }
             app(TransactionIdentityService::class)->assertFinalizable($trx);
 
             // Preserve the existing read-only behavior for transactions that
@@ -61,6 +64,7 @@ class TransaksiPostingService
 
             if ($qtyByItem !== []) {
                 $items = Item::whereIn('id_item', array_keys($qtyByItem))
+                    ->orderBy('id_item')
                     ->lockForUpdate()
                     ->get()
                     ->keyBy('id_item');

@@ -56,6 +56,12 @@ class MidtransWebhookService
                 return null;
             }
 
+            if ($pembayaran->order_id !== $orderId || $pembayaran->metode_pembayaran !== 'qris') {
+                return null; // The authoritative attempt changed while waiting for the transaction lock.
+            }
+            $pembayaran->setRelation('transaksiPenjualan', $transaction);
+            if ($transaction) app(PaymentService::class)->assertRacikanPaymentReady($transaction);
+
             $hasJournal = JurnalEntry::where('ref_type', 'payment')
                 ->where('ref_id', $pembayaran->id_pembayaran)
                 ->exists();

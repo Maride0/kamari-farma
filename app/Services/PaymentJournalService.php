@@ -41,10 +41,7 @@ class PaymentJournalService
             // Serialize all cash handlers for this payment. The payment reference
             // is the existing application-level idempotency key; no schema change
             // is needed for this bounded phase.
-            $pembayaran = Pembayaran::with([
-                'transaksiPenjualan.detailTransaksis.item',
-                'transaksiPenjualan.detailTransaksis.akunPendapatan',
-            ])->whereKey($refId)->lockForUpdate()->firstOrFail();
+            $pembayaran = $this->lockCustomerPayment($refId);
 
             if (JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->exists()) {
                 return JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->get();
@@ -91,10 +88,7 @@ class PaymentJournalService
         }
 
         return DB::transaction(function () use ($refType, $refId) {
-            $pembayaran = Pembayaran::with([
-                'transaksiPenjualan.detailTransaksis.item',
-                'transaksiPenjualan.detailTransaksis.akunPendapatan',
-            ])->whereKey($refId)->lockForUpdate()->firstOrFail();
+            $pembayaran = $this->lockCustomerPayment($refId);
 
             if (JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->exists()) {
                 return JurnalEntry::where('ref_type', $refType)->where('ref_id', $refId)->get();
@@ -221,6 +215,17 @@ class PaymentJournalService
      * is shown separately as contra-revenue. The consultation item is the only
      * item eligible for the 40/60 facility/doctor allocation.
      */
+    private function lockCustomerPayment(string $refId): Pembayaran
+    {
+        $transactionId = Pembayaran::whereKey($refId)->value('id_transaksi');
+        $trx = TransaksiPenjualan::whereKey($transactionId)->lockForUpdate()->firstOrFail();
+        $payment = Pembayaran::whereKey($refId)->lockForUpdate()->firstOrFail();
+        app(PaymentService::class)->assertRacikanPaymentReady($trx);
+        $trx->load(['detailTransaksis.item', 'detailTransaksis.akunPendapatan']);
+        $payment->setRelation('transaksiPenjualan', $trx);
+        return $payment;
+    }
+
     private function paymentEntries(Pembayaran $pembayaran, TransaksiPenjualan $trx, array $debits): array
     {
         $details = $trx->detailTransaksis;
@@ -248,7 +253,10 @@ class PaymentJournalService
 
             $totalGross += $gross;
 
-            if ($detail->item?->tipe_item === 'obat') {
+            $itemType = $detail->racikan_component_type !== null
+                ? ($detail->item_type_snapshot ?? $detail->item?->tipe_item)
+                : $detail->item?->tipe_item;
+            if ($itemType === 'obat') {
                 $medicineGross += $gross;
                 continue;
             }

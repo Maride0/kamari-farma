@@ -1,0 +1,138 @@
+# Racikan release readiness (R5)
+
+## Scope
+
+R5 hardens R0–R4. Clinical per-output quantities, batch billing, one fee,
+packaging decisions, payment/accounting timing, and pharmacy statuses are unchanged.
+No historical purchase backfill or production database mutation is performed.
+
+## Authoritative mutation and lock audit
+
+All operations below run inside database transactions. Model/request relationships
+read before the transaction are not the authority for mutation.
+
+| Entry point | Authoritative lock/read order and behavior |
+| --- | --- |
+| `RacikanIngredientImportService::import` (automatic/manual) | Sales transaction reload + editability → relevant Items sorted by ID → final prescription → clinical groups/ingredients sorted → group state → owned units. Existing ingredient source rows are reused; removed groups stay removed. |
+| `RacikanPosComponentService::selectGroups/synchronize` | Sales transaction reload + editability → relevant Items sorted → authoritative clinical/group state → persisted detail rows. Fee ensure/remove and marker/totals writes remain atomic. Selection reloads supplied clinical models. |
+| `resolvePackaging` | Sales transaction → sorted Item set including explicit choice → current clinical group → state → selected ItemUnit. POS forms require a packaging-state fingerprint. Conflicting stale choices reject; identical retries reuse persisted rows. Internal callers may omit the fingerprint while still taking authoritative locks. |
+| `removeGroup` | Sales transaction → sorted relevant Items → clinical group/state → delete only its ingredient/packaging details → synchronize fee/marker/totals. Removal state survives retries. |
+| `TransaksiPostingService::finalize` | Sales transaction → early finalized-marker return, or sorted racikan Items → identity/completeness guards → persisted details → sorted stock Items → deduct stock and mark finalized atomically. |
+| `PaymentService::payCash` | Sales transaction → valid finalization → existing/new payment → invoice/journal → pharmacy reconciliation. Existing successful cash returns unchanged; another successful method rejects. |
+| `PaymentService::payQris` | Sales transaction → authoritative cart/finalization → payment attempt → existing gateway token reuse or gateway creation. No payment journal/queue before customer success. |
+| `MidtransWebhookService::handle` | Unlocked order lookup identifies transaction only → sales transaction → payment reload → revalidate order/method → successful payment/journal/queue. Paid status cannot be downgraded by late pending/failed notifications. |
+| `handleMidtransSettlement` | Unlocked payment ID lookup → sales transaction → payment reload. Terminal state/journal preserved. Racikan must already be finalized. A second successful payment is rejected. |
+| `syncQrisStatus` | Sales transaction → current payment attempt → remote status validation → webhook reconciliation using the same locks. |
+| `ensureForPaidTransaction` | Sales transaction → existing transaction queue → date sequence only when creating → queue insert. Queue uniqueness is authoritative. |
+| `PharmacyPickupQueueService::transition` | Unlocked queue lookup identifies transaction only → sales transaction → queue reload → current qualification/status guard → timestamps/actor writes. Duplicate/stale actions reject. |
+
+Shared Item locks intentionally precede clinical/group locks. Locking an ingredient
+Item first and a packaging Item later could invert finalization's sorted stock
+order across two transactions. Relevant Items include the attached prescription's
+components, current details, configured output mappings, fee, and explicit packaging
+choice; unrelated inventory is not locked.
+
+Customer journal writers now reload transaction → payment → detail state and
+reject unfinalized racikan even when invoked directly. Bank payout retains its
+existing payment-only terminal leaf lock; it does not acquire a transaction lock
+afterward. Revenue classification uses persisted racikan Item-type snapshots so subsequent
+master-type changes cannot move fee/packaging revenue into medicine revenue.
+Ordinary classification and accounting calculations remain unchanged.
+
+Racikan database failures roll back and produce a bounded reload/retry message at
+the HTTP boundary. They are logged internally. Uniqueness errors are not ignored,
+and money/gateway operations are not automatically replayed after database errors.
+
+## Authoritative unique indexes
+
+| Index | Columns |
+| --- | --- |
+| `detail_racikan_ingredient_unique` | `id_transaksi, e_resep_racikan_ingredient_id` |
+| `detail_racikan_packaging_unique` | `id_transaksi, e_resep_racikan_id, id_item` |
+| `detail_racikan_fee_unique` | `id_transaksi, racikan_fee_slot` |
+| `racikan_pos_group_unique` | `id_transaksi, e_resep_racikan_id` |
+| `prescription_pickup_queues_id_transaksi_unique` | `id_transaksi` |
+| `pharmacy_queue_date_number_unique` | `queue_date, queue_number` |
+| `detail_transaksi_rme_layanan_unique` | `id_transaksi, rme_layanan_id` |
+| `pembayarans_order_id_unique` | `order_id` |
+
+Ingredient/packaging/group clinical FKs use DELETE RESTRICT. Group-state ownership
+uses transaction DELETE CASCADE; pharmacy queues restrict transaction deletion.
+Ordinary prescription FK deletion behavior is unchanged. Nullable unique source
+keys preserve legacy/manual rows. The database generates fee slot 1 only for fee
+components, otherwise NULL; callers cannot omit that discriminator to duplicate fees.
+
+There is no unique “one active attempt” payment index or unique journal-reference
+index (journals have multiple entries). Transaction serialization, payment locks,
+existing-attempt reuse, and under-lock journal checks enforce those boundaries.
+
+## Read-only readiness check
+
+```
+php artisan racikan:check
+php artisan racikan:check --packaging=YOUR_EXPLICIT_PACKAGING_ITEM
+php artisan racikan:check --without-packaging
+```
+
+The command reports schema fields, generated fee rule, unique indexes, clinical
+RESTRICT FKs, database/version, InnoDB engines on MySQL/MariaDB, accounts 415/416,
+and selected master configuration. It exits nonzero for blockers, including zero
+price, missing/ambiguous units, inactive/wrong-type Items/accounts, or unavailable
+packaging stock. It never seeds, writes, fixes configuration, or infers a packaging
+choice. `--without-packaging` explicitly checks a no-additional-packaging deployment.
+Stock sufficiency for the actual purchase quantity is still checked during POS
+resolution and finalization. Existing snapshots retain resolved price/unit/factor.
+
+JSA_RACIK is the dedicated jasa Item, default account 415. ITM_PERKAMEN is the
+seeded packaging identity, default account 416; an explicitly chosen/reused master
+may differ. Seeder defaults are zero price/stock: these are configuration blockers,
+not automatic defaults for sale. No JSA001 fallback exists.
+
+## Database/migration evidence and limits
+
+SQLite tests create the complete schema, verify uniqueness/RESTRICT semantics,
+and roll back R3 then R1 before reapplying R1 then R3, preserving legacy purchases
+and clinical tables. MariaDB 10.4.28 grammar compiles both migrations up/down with
+explicit FKs and an indexed generated nullable fee discriminator. Laravel omits
+`VIRTUAL` in that SQL; virtual is MariaDB's default for generated columns.
+
+MariaDB documentation supports indexed virtual generated columns:
+https://mariadb.com/docs/server/reference/sql-statements/data-definition/create/generated-columns
+Indexed virtual columns can require table-copy ALTER operations. Plan migration
+maintenance time; no online/in-place DDL guarantee is made.
+
+The bundled client identifies 10.4.28-MariaDB. Live application DB access was
+blocked by sandbox `SQLSTATE[HY000] [2002] Operation not permitted`. No live
+migration, engine inspection, destructive command, or contention test ran.
+Sequential SQLite stale/interleaving simulations and uniqueness tests are not
+proof of real InnoDB blocking/deadlock behavior. Live MariaDB verification remains
+required before release.
+
+## Owner's manual release checklist
+
+1. Back up the database; prepare a restore plan before migration.
+2. Apply the approved migrations; verify R1 provenance and R3 group-state indexes/FKs.
+3. Run the master seeder only through the project's approved deployment process.
+4. Configure active JSA_RACIK, its positive price, valid default unit, and account 415.
+5. If packaging is used, explicitly choose/configure its active lainnya Item,
+   positive price, owned units/factors, opening stock, and account 416.
+6. Run the read-only readiness command for the actual chosen packaging/no-packaging policy.
+7. In an isolated MariaDB test database, verify fresh migrations, reverse-order
+   rollback/reapply, unique fee slot, and overlapping import/packaging/removal/payment requests.
+8. Test a cash racikan purchase and a QRIS racikan purchase (including duplicate callback/recovery).
+9. Verify snapshot-based ingredient/packaging stock reduction occurs exactly once;
+   Jasa Racik does not deduct stock.
+10. Verify one pharmacy queue per paid transaction and pharmacist completion
+    through waiting → preparing → ready → completed.
+
+A rollback removes the introduced provenance fields/table by design. Do not use
+schema rollback as a purchase reversal; after operational use, preserve/restore
+historical provenance through the deployment backup plan.
+
+## Remaining limits
+
+No process-level InnoDB contention evidence is available in this sandbox. Existing
+QRIS gateway HTTP calls remain inside transaction locks, so gateway latency holds
+locks; remote success followed by local rollback is an existing reconciliation
+risk. No distributed lock, gateway redesign, refund/reversal, partial pharmacy
+status, or new business-feature phase is introduced.

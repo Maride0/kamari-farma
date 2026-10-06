@@ -5,7 +5,9 @@ namespace App\Services\Kasir;
 use App\Models\Coa;
 use App\Models\DetailTransaksi;
 use App\Models\EResepRacikan;
+use App\Models\EResepRacikanIngredient;
 use App\Models\Item;
+use App\Models\ItemUnit;
 use App\Models\RacikanPosGroup;
 use App\Models\Setting;
 use App\Models\TransaksiPenjualan;
@@ -30,6 +32,7 @@ class RacikanPosComponentService
             $trx = $this->lockEditable($trx);
             $oldMarker = $trx->racikan_pos_resolved_at !== null;
             foreach ($groups as $group) {
+                $group = EResepRacikan::with('eresep')->whereKey($group->id_racikan)->lockForUpdate()->firstOrFail();
                 if ($group->id_eresep !== $trx->id_eresep || $group->eresep?->status_eresep !== 'final') {
                     throw new RuntimeException('Seleksi racikan tidak sesuai dengan resep final transaksi.');
                 }
@@ -89,6 +92,8 @@ class RacikanPosComponentService
             if (! $item || ! $item->is_active || $item->tipe_item !== 'jasa' || $item->harga_default <= 0) {
                 throw new RuntimeException('Konfigurasikan harga Jasa Racik pada master Item sebelum impor racikan.');
             }
+            $item->setRelation('itemUnits', $item->itemUnits()->with('satuan')->orderBy('id')->lockForUpdate()->get());
+            app(\App\Services\RacikanReadinessService::class)->assertFeeConfigured($item);
             $this->assertRevenue($item);
             $info = $this->cart->defaultUnitInfo($item);
             DetailTransaksi::create([
@@ -114,7 +119,7 @@ class RacikanPosComponentService
     public function resolvePackaging(TransaksiPenjualan $transaction, string $groupId, array $choice): void
     {
         DB::transaction(function () use ($transaction, $groupId, $choice) {
-            $trx = $this->lockEditable($transaction);
+            $trx = $this->lockEditable($transaction, [$choice['id_item'] ?? null]);
             $group = $this->clinicalGroup($trx, $groupId);
             $purchased = $this->purchasedGroups($trx, $this->details($trx));
             if (! in_array($groupId, $purchased, true)) {
@@ -123,6 +128,23 @@ class RacikanPosComponentService
             $state = $this->selectGroups($trx, collect([$group]))->get($groupId);
             if ($state->is_removed) {
                 throw new RuntimeException('Racikan sudah dihapus dari pembelian.');
+            }
+            if (isset($choice['expected_packaging'])
+                && ! hash_equals($this->packagingToken($trx, $groupId), $choice['expected_packaging'])) {
+                // An identical replay can reuse the current row; conflicting stale choices cannot replace it.
+                $existing = $trx->detailTransaksis()->where('racikan_component_type', 'packaging')->where('e_resep_racikan_id', $groupId)->first();
+                $unit = ItemUnit::with('satuan')->find($choice['item_unit_id'] ?? null);
+                $identical = ($choice['mode'] ?? '') === 'none' && $state->packaging_required === false;
+                $identical = $identical || (($choice['mode'] ?? '') === 'manual' && $existing
+                    && $existing->id_item === ($choice['id_item'] ?? null)
+                    && $existing->qty === (int) ($choice['qty'] ?? 0)
+                    && $unit?->id_item === $existing->id_item
+                    && strtolower(trim((string) $unit?->satuan?->kode)) === $existing->satuan_snapshot);
+                if (! $identical) {
+                    throw new RuntimeException('Pilihan kemasan sudah berubah. Muat ulang transaksi sebelum memperbarui kemasan.');
+                }
+
+                return;
             }
             $mode = $choice['mode'] ?? '';
             if ($mode === 'none') {
@@ -145,6 +167,17 @@ class RacikanPosComponentService
             }
             $this->synchronizeLocked($trx);
         });
+    }
+
+    /** Read-only optimistic token; no timestamp precision or schema dependency. */
+    public function packagingToken(TransaksiPenjualan $trx, string $groupId): string
+    {
+        $state = $trx->racikanPosGroups()->where('e_resep_racikan_id', $groupId)->first();
+        $rows = $trx->detailTransaksis()->where('racikan_component_type', 'packaging')
+            ->where('e_resep_racikan_id', $groupId)->orderBy('id_detail')
+            ->get(['id_detail', 'id_item', 'qty', 'satuan_snapshot', 'stock_factor_snapshot', 'harga_satuan', 'billing_resolution']);
+
+        return hash('sha256', json_encode([$state?->is_removed, $state?->packaging_required, $rows->toArray()]));
     }
 
     public function removeGroup(TransaksiPenjualan $transaction, string $groupId): void
@@ -354,13 +387,31 @@ class RacikanPosComponentService
         return $group;
     }
 
-    private function lockEditable(TransaksiPenjualan $transaction): TransaksiPenjualan
+    private function lockEditable(TransaksiPenjualan $transaction, array $additionalItems = []): TransaksiPenjualan
     {
         $trx = TransaksiPenjualan::whereKey($transaction->id_transaksi)->lockForUpdate()->firstOrFail();
         $this->cart->assertEditable($trx);
         app(TransactionIdentityService::class)->assertConsistent($trx);
+        $this->lockRelevantItems($trx, $trx->id_eresep, $additionalItems);
 
         return $trx;
+    }
+
+    /** Shared master rows precede clinical/group locks and are acquired in one sorted batch. */
+    public function lockRelevantItems(TransaksiPenjualan $trx, ?string $prescriptionId, array $additionalItems = []): void
+    {
+        $ids = $trx->detailTransaksis()->pluck('id_item')->all();
+        $ids[] = self::FEE_ITEM_ID;
+        $groups = EResepRacikan::where('id_eresep', $prescriptionId)->get(['id_racikan', 'satuan_hasil_snapshot']);
+        $ids = array_merge($ids, EResepRacikanIngredient::whereIn('id_racikan', $groups->modelKeys())->pluck('id_item')->all(), $additionalItems);
+        $mappings = json_decode((string) Setting::get('racikan_packaging_mappings', '{}'), true);
+        foreach ($groups as $group) {
+            $mapping = is_array($mappings) ? ($mappings[strtolower(trim((string) $group->satuan_hasil_snapshot))] ?? null) : null;
+            if (is_array($mapping)) {
+                $ids[] = $mapping['id_item'] ?? null;
+            }
+        }
+        Item::whereIn('id_item', array_values(array_unique(array_filter($ids))))->orderBy('id_item')->lockForUpdate()->get();
     }
 
     private function details(TransaksiPenjualan $trx): Collection
