@@ -450,7 +450,7 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->assertSame(6000, (int) $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertCount(4, $entries);
         $this->assertSame(995, $this->item->refresh()->stok);
-        $this->assertSame(0, PrescriptionPickupQueue::count());
+        $this->assertSame(1, PrescriptionPickupQueue::count());
     }
 
     public function test_successful_qris_webhook_keeps_discount_accounting_stock_and_retry_semantics(): void
@@ -478,7 +478,7 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->assertCount(5, $entries);
         $this->assertSame('paid', $this->trx->refresh()->status_pembayaran);
         $this->assertSame(995, $this->item->refresh()->stok);
-        $this->assertSame(0, PrescriptionPickupQueue::count());
+        $this->assertSame(1, PrescriptionPickupQueue::count());
     }
 
     public function test_stale_transaction_object_cannot_manually_resolve_after_finalization(): void

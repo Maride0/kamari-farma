@@ -505,7 +505,7 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame(12000, (int) $entries->where('posisi_dr_cr', 'D')->sum('nominal'));
         $this->assertSame(12000, (int) $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertCount(5, $entries);
-        $this->assertSame(0, PrescriptionPickupQueue::count());
+        $this->assertSame(1, PrescriptionPickupQueue::count());
         $this->assertSame(990, $this->packaging->refresh()->stok);
     }
 
@@ -531,7 +531,7 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertCount(6, $entries);
         $this->assertSame(990, $this->packaging->refresh()->stok);
         $this->assertSame(995, $this->medicine->refresh()->stok);
-        $this->assertSame(0, PrescriptionPickupQueue::count());
+        $this->assertSame(1, PrescriptionPickupQueue::count());
     }
 
     public function test_consultation_allocation_remains_unchanged_in_mixed_discounted_sale(): void

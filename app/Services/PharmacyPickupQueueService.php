@@ -7,9 +7,9 @@ use App\Models\PrescriptionPickupQueue;
 use App\Models\TransaksiPenjualan;
 use App\Models\User;
 use Carbon\CarbonImmutable;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class PharmacyPickupQueueService
 {
@@ -19,7 +19,7 @@ class PharmacyPickupQueueService
             $id = $transaction instanceof TransaksiPenjualan
                 ? $transaction->getKey()
                 : $transaction;
-            $trx = TransaksiPenjualan::with(['detailTransaksis.item', 'detailTransaksis.eResepItem.eresep'])
+            $trx = TransaksiPenjualan::with(['detailTransaksis.item', 'detailTransaksis.eResepItem.eresep', 'detailTransaksis.racikanIngredient.racikan.eresep'])
                 ->whereKey($id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -52,7 +52,7 @@ class PharmacyPickupQueueService
 
     public function qualifies(TransaksiPenjualan $transaction): bool
     {
-        $transaction->loadMissing(['detailTransaksis.item', 'detailTransaksis.eResepItem.eresep']);
+        $transaction->loadMissing(['detailTransaksis.item', 'detailTransaksis.eResepItem.eresep', 'detailTransaksis.racikanIngredient.racikan.eresep']);
 
         return $transaction->finalized_at !== null
             && $this->isPaid($transaction)
@@ -79,14 +79,32 @@ class PharmacyPickupQueueService
                 throw ValidationException::withMessages(['status' => 'Aktor antrean tidak memiliki kewenangan apoteker.']);
             }
 
+            $trx = $locked->transaksi;
+            if ($status !== PrescriptionPickupQueue::STATUS_CANCELLED
+                && ($trx === null || $locked->id_eresep !== $trx->id_eresep || ! $this->qualifies($trx))) {
+                throw ValidationException::withMessages(['status' => 'Data obat yang harus disiapkan tidak dapat ditemukan atau tidak sesuai dengan resep transaksi.']);
+            }
+
             $locked->status = $status;
             $now = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'));
-            if ($status === PrescriptionPickupQueue::STATUS_PREPARING) $locked->preparing_at ??= $now;
-            if ($status === PrescriptionPickupQueue::STATUS_READY) $locked->ready_at ??= $now;
-            if ($status === PrescriptionPickupQueue::STATUS_COMPLETED) $locked->completed_at ??= $now;
-            if ($status === PrescriptionPickupQueue::STATUS_CANCELLED) $locked->cancelled_at ??= $now;
-            if ($status === PrescriptionPickupQueue::STATUS_PREPARING && $actorId !== null) $locked->preparing_by ??= $actorId;
-            if ($status === PrescriptionPickupQueue::STATUS_COMPLETED && $actorId !== null) $locked->completed_by ??= $actorId;
+            if ($status === PrescriptionPickupQueue::STATUS_PREPARING) {
+                $locked->preparing_at ??= $now;
+            }
+            if ($status === PrescriptionPickupQueue::STATUS_READY) {
+                $locked->ready_at ??= $now;
+            }
+            if ($status === PrescriptionPickupQueue::STATUS_COMPLETED) {
+                $locked->completed_at ??= $now;
+            }
+            if ($status === PrescriptionPickupQueue::STATUS_CANCELLED) {
+                $locked->cancelled_at ??= $now;
+            }
+            if ($status === PrescriptionPickupQueue::STATUS_PREPARING && $actorId !== null) {
+                $locked->preparing_by ??= $actorId;
+            }
+            if ($status === PrescriptionPickupQueue::STATUS_COMPLETED && $actorId !== null) {
+                $locked->completed_by ??= $actorId;
+            }
             $locked->save();
 
             return $locked->refresh();
@@ -115,30 +133,60 @@ class PharmacyPickupQueueService
             && $trx->pembayarans()->whereIn('status_pembayaran', ['paid_by_customer', 'settled_to_bank'])->exists();
     }
 
-    private function prescriptionDetails(TransaksiPenjualan $trx)
+    public function medicineDetails(TransaksiPenjualan $trx)
     {
-        return $trx->detailTransaksis->filter(fn ($detail) =>
-            $detail->source === 'eresep'
-            && $detail->eresep_item_id !== null
-            && $detail->item?->tipe_item === 'obat'
-        );
+        $trx->loadMissing(['detailTransaksis.item', 'detailTransaksis.eResepItem.eresep', 'detailTransaksis.racikanIngredient.racikan.eresep']);
+
+        return $trx->detailTransaksis->filter(function ($detail) {
+            if ($detail->source !== 'eresep' || $detail->qty < 1) {
+                return false;
+            }
+            if ($detail->racikan_component_type === 'ingredient') {
+                return $detail->e_resep_racikan_ingredient_id !== null
+                    && $detail->eresep_item_id === null
+                    && $detail->e_resep_racikan_id === null
+                    && ($detail->item_type_snapshot ?? $detail->item?->tipe_item) === 'obat';
+            }
+
+            return $detail->racikan_component_type === null
+                && $detail->e_resep_racikan_ingredient_id === null
+                && $detail->eresep_item_id !== null
+                && $detail->item?->tipe_item === 'obat';
+        });
+    }
+
+    public function purchasedDetails(TransaksiPenjualan $trx)
+    {
+        return $this->medicineDetails($trx)->filter(fn ($detail) => $this->validSource($detail, $trx));
+    }
+
+    public function clinicalBatchUsage($ingredient): ?string
+    {
+        try {
+            return (string) \Brick\Math\BigDecimal::of($ingredient->qty)
+                ->multipliedBy($ingredient->racikan->qty_hasil)->stripTrailingZeros();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function validSource($detail, TransaksiPenjualan $trx): bool
+    {
+        $source = $detail->racikan_component_type === 'ingredient' ? $detail->racikanIngredient : $detail->eResepItem;
+        $eresep = $detail->racikan_component_type === 'ingredient' ? $source?->racikan?->eresep : $source?->eresep;
+
+        return $source !== null && $eresep !== null && $source->id_item === $detail->id_item
+            && $eresep?->id_eresep === $trx->id_eresep
+            && $eresep->id_pasien === $trx->id_pasien
+            && ($trx->id_rme === null || $eresep->id_rme === $trx->id_rme)
+            && $eresep->status_eresep === 'final';
     }
 
     private function hasFinalPrescriptionDetails(TransaksiPenjualan $trx): bool
     {
-        $details = $this->prescriptionDetails($trx);
-        if ($details->isEmpty()) {
-            return false;
-        }
+        $details = $this->medicineDetails($trx);
 
-        return $details->every(function ($detail) use ($trx) {
-            $eresep = $detail->eResepItem?->eresep()->first();
-
-            return $eresep?->id_eresep === $trx->id_eresep
-                && $eresep->id_pasien === $trx->id_pasien
-                && ($trx->id_rme === null || $eresep->id_rme === $trx->id_rme)
-                && $eresep->status_eresep === 'final';
-        });
+        return $details->isNotEmpty() && $details->every(fn ($detail) => $this->validSource($detail, $trx));
     }
 
     private function nextNumber(string $queueDate): int
@@ -161,7 +209,9 @@ class PharmacyPickupQueueService
     {
         for ($attempt = 0; $attempt < 5; $attempt++) {
             $id = 'PHQ'.now()->format('ymdHis').Str::upper(Str::random(6));
-            if (! PrescriptionPickupQueue::whereKey($id)->exists()) return $id;
+            if (! PrescriptionPickupQueue::whereKey($id)->exists()) {
+                return $id;
+            }
         }
         throw new \RuntimeException('Gagal membuat ID antrean obat unik.');
     }

@@ -45,19 +45,30 @@ class PharmacyQueueController extends Controller
         return view('apoteker.queue.index', compact('queues', 'status'));
     }
 
-    public function show(PrescriptionPickupQueue $queue)
+    public function show(PrescriptionPickupQueue $queue, PharmacyPickupQueueService $service)
     {
         $queue->load([
             'transaksi.pasien', 'transaksi.dokter', 'transaksi.eResep',
             'transaksi.detailTransaksis.item', 'transaksi.detailTransaksis.eResepItem.eresep',
+            'transaksi.detailTransaksis.racikanIngredient.racikan.eresep', 'transaksi.racikanPosGroups',
         ]);
-        $details = $this->purchasedDetails($queue);
+        $trx = $queue->transaksi;
+        $purchased = $trx ? $service->purchasedDetails($trx) : collect();
+        $candidates = $trx ? $service->medicineDetails($trx) : collect();
+        $valid = $trx && $queue->id_eresep === $trx->id_eresep && $service->qualifies($trx);
+        $details = $purchased->whereNull('racikan_component_type');
+        $racikanGroups = $purchased->where('racikan_component_type', 'ingredient')
+            ->groupBy(fn ($detail) => $detail->racikanIngredient->id_racikan);
+        $unavailableDetails = $candidates->whereNotIn('id_detail', $purchased->pluck('id_detail'));
 
         return view('apoteker.queue.show', [
             'queue' => $queue,
             'details' => $details,
-            'hasInvalidDetails' => $details->isEmpty(),
-            'canAdvance' => $details->isNotEmpty() && in_array($queue->status, [PrescriptionPickupQueue::STATUS_WAITING, PrescriptionPickupQueue::STATUS_PREPARING, PrescriptionPickupQueue::STATUS_READY], true),
+            'racikanGroups' => $racikanGroups,
+            'clinicalTotals' => $purchased->where('racikan_component_type', 'ingredient')->mapWithKeys(fn ($detail) => [$detail->id_detail => $service->clinicalBatchUsage($detail->racikanIngredient)]),
+            'unavailableDetails' => $unavailableDetails,
+            'hasInvalidDetails' => ! $valid,
+            'canAdvance' => $valid && in_array($queue->status, [PrescriptionPickupQueue::STATUS_WAITING, PrescriptionPickupQueue::STATUS_PREPARING, PrescriptionPickupQueue::STATUS_READY], true),
         ]);
     }
 
@@ -72,26 +83,5 @@ class PharmacyQueueController extends Controller
         }
 
         return redirect()->route('apoteker.queue.show', $queue)->with('status', 'Status antrean diperbarui.');
-    }
-
-    private function purchasedDetails(PrescriptionPickupQueue $queue)
-    {
-        $trx = $queue->transaksi;
-        $details = $trx?->detailTransaksis ?? collect();
-
-        return $details->filter(function ($detail) use ($queue) {
-            $item = $detail->item;
-            $eItem = $detail->eResepItem;
-            $eresep = $eItem?->eresep;
-
-            return $detail->source === 'eresep'
-                && $detail->eresep_item_id !== null
-                && $item?->tipe_item === 'obat'
-                && $eresep?->id_eresep === $queue->transaksi->id_eresep
-                && $queue->id_eresep === $queue->transaksi->id_eresep
-                && $eresep->id_pasien === $queue->transaksi->id_pasien
-                && ($queue->transaksi->id_rme === null || $eresep->id_rme === $queue->transaksi->id_rme)
-                && $eresep->status_eresep === 'final';
-        });
     }
 }
