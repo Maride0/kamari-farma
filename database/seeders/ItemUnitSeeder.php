@@ -17,6 +17,13 @@ class ItemUnitSeeder extends Seeder
 
         Item::query()->chunk(200, function ($items) use ($satuanMap) {
             foreach ($items as $item) {
+                // Racikan masters use explicitly configured units, not legacy
+                // name inference. Preserve them on subsequent database seeding.
+                $racikanMaster = in_array($item->id_item, ['JSA_RACIK', 'ITM_PERKAMEN'], true)
+                    || ($item->tipe_item === 'lainnya' && strtolower(trim($item->nama_item)) === 'kertas perkamen');
+                if ($racikanMaster && $item->itemUnits()->exists()) {
+                    continue;
+                }
                 $baseCode = $this->resolveClinicalBaseUnit($item);
                 $baseSatuan = $satuanMap->get($baseCode);
                 if (! $baseSatuan) {

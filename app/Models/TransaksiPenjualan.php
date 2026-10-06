@@ -83,6 +83,11 @@ class TransaksiPenjualan extends Model
         return $this->hasMany(Pembayaran::class, 'id_transaksi', 'id_transaksi');
     }
 
+    public function racikanPosGroups(): HasMany
+    {
+        return $this->hasMany(RacikanPosGroup::class, 'id_transaksi', 'id_transaksi');
+    }
+
     public function pharmacyQueue(): HasOne
     {
         return $this->hasOne(PrescriptionPickupQueue::class, 'id_transaksi', 'id_transaksi');

@@ -16,6 +16,7 @@ use App\Models\Rme;
 use App\Models\TransaksiPenjualan;
 use App\Services\Kasir\PosCartService;
 use App\Services\Kasir\RacikanIngredientImportService;
+use App\Services\Kasir\RacikanPosComponentService;
 use App\Services\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -179,6 +180,10 @@ class KasirPosController extends Controller
             'paidTransaksi' => $paidTransaksi,
             'isPaidScreen' => $isPaidScreen,
             'racikanIngredients' => $selected ? app(RacikanIngredientImportService::class)->describe($selected) : collect(),
+            'racikanGroupStates' => $selected ? $selected->racikanPosGroups()->with('racikan')->get()->keyBy('e_resep_racikan_id') : collect(),
+            'packagingItems' => $selected && ! $isLocked
+                ? Item::with('itemUnits.satuan')->where('tipe_item', 'lainnya')->where('is_active', true)->orderBy('nama_item')->get()
+                : collect(),
             'racikanPrescriptions' => $selected && ! $selected->id_eresep && ! $isLocked
                 ? EResep::with('pasien')->where('status_eresep', 'final')->whereHas('racikans')
                     ->whereDoesntHave('items')->latest()->limit(30)->get()
@@ -654,6 +659,9 @@ class KasirPosController extends Controller
                 $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
                 $cartService->assertEditable($trx);
                 $item = Item::whereKey($payload['id_item'])->firstOrFail();
+                if ($item->id_item === RacikanPosComponentService::FEE_ITEM_ID) {
+                    throw new RuntimeException('Jasa Racik hanya dapat ditambahkan oleh resolusi racikan.');
+                }
 
                 $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
                     ->where('id_item', $item->id_item)
@@ -732,9 +740,7 @@ class KasirPosController extends Controller
                     ->first();
 
                 if ($detail) {
-                    if ($detail->e_resep_racikan_ingredient_id !== null) {
-                        throw new RuntimeException('Jumlah bahan racikan yang sudah diimpor tidak dapat diedit pada tahap ini.');
-                    }
+                    $cartService->assertGenericDetailEditable($detail);
                     $item = Item::whereKey($detail->id_item)->first();
                     if ($item) {
                         $unitInfo = $detail->source === 'eresep'
@@ -794,9 +800,7 @@ class KasirPosController extends Controller
                     ->first();
 
                 if ($detail) {
-                    if ($detail->e_resep_racikan_ingredient_id !== null) {
-                        throw new RuntimeException('Satuan bahan racikan yang sudah diimpor tidak dapat diedit pada tahap ini.');
-                    }
+                    $cartService->assertGenericDetailEditable($detail);
                     $item = Item::whereKey($detail->id_item)->first();
                     if ($item) {
                         if (! $cartService->isDefaultUnit($item, $payload['satuan'])) {
@@ -849,9 +853,13 @@ class KasirPosController extends Controller
             DB::transaction(function () use ($id_transaksi, $id_detail, $cartService) {
                 $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
                 $cartService->assertEditable($trx);
-                DetailTransaksi::whereKey($id_detail)
+                $detail = DetailTransaksi::whereKey($id_detail)
                     ->where('id_transaksi', $trx->id_transaksi)
-                    ->delete();
+                    ->first();
+                if ($detail) {
+                    $cartService->assertGenericDetailEditable($detail);
+                    $detail->delete();
+                }
 
                 $this->refreshTotals($trx->refresh());
             });
@@ -1030,7 +1038,45 @@ class KasirPosController extends Controller
         return redirect()->route('kasir.pos.index', ['trx' => $id_transaksi])
             ->with('pos_warning', $result['resolved']
                 ? 'Resolusi bahan racikan selesai.'
-                : 'Sebagian bahan belum ditagihkan. Pilih satuan dan jumlah tagihan secara eksplisit.');
+                : 'Resolusi racikan belum lengkap. Periksa bahan dan keputusan kemasan setiap kelompok.');
+    }
+
+    public function resolveRacikanPackaging(Request $request, string $id_transaksi, string $racikan, RacikanPosComponentService $service): JsonResponse|RedirectResponse
+    {
+        $this->requireKasir();
+        $choice = $request->validate([
+            'mode' => ['required', 'in:manual,automatic,none'],
+            'id_item' => ['required_if:mode,manual', 'string'],
+            'item_unit_id' => ['required_if:mode,manual', 'integer', 'min:1'],
+            'qty' => ['required_if:mode,manual', 'integer', 'min:1', 'max:2147483647'],
+        ]);
+        return $this->racikanAction($request, $id_transaksi, fn ($trx) => $service->resolvePackaging($trx, $racikan, $choice));
+    }
+
+    public function removeRacikanGroup(Request $request, string $id_transaksi, string $racikan, RacikanPosComponentService $service): JsonResponse|RedirectResponse
+    {
+        $this->requireKasir();
+        return $this->racikanAction($request, $id_transaksi, fn ($trx) => $service->removeGroup($trx, $racikan));
+    }
+
+    private function racikanAction(Request $request, string $transactionId, callable $action): JsonResponse|RedirectResponse
+    {
+        $trx = TransaksiPenjualan::findOrFail($transactionId);
+        $cart = app(PosCartService::class);
+        if ($cart->isLocked($trx)) {
+            abort(409, 'Transaksi terkunci. Resolusi racikan tidak dapat diubah.');
+        }
+        try {
+            $action($trx);
+        } catch (RuntimeException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $exception->getMessage()], $cart->isLocked($trx->refresh()) ? 409 : 422);
+            }
+            return back()->withErrors(['racikan' => $exception->getMessage()]);
+        }
+        return $request->expectsJson()
+            ? response()->json(['success' => true, 'resolved' => $trx->refresh()->racikan_pos_resolved_at !== null])
+            : redirect()->route('kasir.pos.index', ['trx' => $transactionId]);
     }
 
     private function refreshTotals(TransaksiPenjualan $trx): void
@@ -1219,6 +1265,9 @@ class KasirPosController extends Controller
             }
 
             $item = $layanan->item ?: Item::whereKey($layanan->id_item)->first();
+            if ($item?->id_item === RacikanPosComponentService::FEE_ITEM_ID) {
+                throw new RuntimeException('Jasa Racik dikelola melalui resolusi racikan, bukan layanan RME.');
+            }
             if (! $item) {
                 $missingItems[] = 'Layanan '.$layanan->nama_layanan.' tidak dapat ditemukan pada master jasa.';
                 continue;
@@ -1342,6 +1391,7 @@ class KasirPosController extends Controller
 
         if (! $item) {
             $item = Item::where('tipe_item', 'jasa')
+                ->where('id_item', '!=', RacikanPosComponentService::FEE_ITEM_ID)
                 ->where('is_active', true)
                 ->orderBy('id_item')
                 ->first();

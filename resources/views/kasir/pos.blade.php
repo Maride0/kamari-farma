@@ -186,7 +186,9 @@
                                                         </span>
                                                     </div>
                                                     <div class="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-slate-500">
-                                                        <span class="min-w-0 whitespace-normal break-words">ID: {{ $detail->id_item ?? '-' }}</span>
+                                                        @if ($detail->racikan_component_type === null)
+                                                            <span class="min-w-0 whitespace-normal break-words">ID: {{ $detail->id_item ?? '-' }}</span>
+                                                        @endif
                                                         @if ($detail->source === 'eresep')
                                                             <span class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
                                                                 E-Resep
@@ -231,7 +233,7 @@
                                                             class="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-sm tabular-nums focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
                                                             data-qty-input
                                                             data-cart-control="quantity"
-                                                            @if ($cartEditingDisabled || $detail->e_resep_racikan_ingredient_id !== null) disabled @endif
+                                                            @if ($cartEditingDisabled || $detail->racikan_component_type !== null) disabled @endif
                                                         />
                                                     </form>
                                                 </td>
@@ -257,7 +259,7 @@
                                                             type="submit"
                                                             data-cart-control="remove-item"
                                                             class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap"
-                                                            @if ($cartEditingDisabled) disabled @endif
+                                                            @if ($cartEditingDisabled || $detail->racikan_component_type !== null) disabled @endif
                                                         >
                                                             Hapus
                                                         </button>

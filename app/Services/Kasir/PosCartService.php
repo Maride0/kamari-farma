@@ -234,6 +234,9 @@ class PosCartService
                 throw new RuntimeException('e-Resep sudah final, tidak bisa diubah.');
             }
             $item = Item::whereKey($idItem)->firstOrFail();
+            if ($item->id_item === RacikanPosComponentService::FEE_ITEM_ID) {
+                throw new RuntimeException('Jasa Racik hanya dapat ditambahkan oleh resolusi racikan.');
+            }
 
             $qty = max($qty, 1);
             $available = (int) ($item->stok ?? 0);
@@ -313,6 +316,7 @@ class PosCartService
             if (! $detail) {
                 return;
             }
+            $this->assertGenericDetailEditable($detail);
             $detail->delete();
         });
     }
@@ -459,7 +463,7 @@ class PosCartService
     /** Racikan billing freezes its stock factor; ordinary rows keep the existing lookup. */
     public function stockBaseQty(DetailTransaksi $detail, Item $item): int
     {
-        if ($detail->racikan_component_type === 'ingredient' && $detail->e_resep_racikan_ingredient_id !== null) {
+        if (in_array($detail->racikan_component_type, ['ingredient', 'packaging'], true)) {
             if ($detail->stock_factor_snapshot === null || $detail->stock_factor_snapshot < 1 || $detail->qty < 1) {
                 throw new RuntimeException('Resolusi stok bahan racikan tidak valid.');
             }
@@ -467,6 +471,14 @@ class PosCartService
         }
         $info = $this->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
         return $this->toBaseQty((int) $detail->qty, $info['factor_to_base']);
+    }
+
+    public function assertGenericDetailEditable(DetailTransaksi $detail): void
+    {
+        if ($detail->racikan_component_type !== null || $detail->e_resep_racikan_ingredient_id !== null
+            || $detail->e_resep_racikan_id !== null || $detail->id_item === RacikanPosComponentService::FEE_ITEM_ID) {
+            throw new RuntimeException('Komponen racikan dikelola melalui resolusi kemasan atau penghapusan seluruh kelompok racikan.');
+        }
     }
 
     private function unitFactor(string $unit, int $stripSize): int

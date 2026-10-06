@@ -39,9 +39,10 @@ class TransactionIdentityService
         $details = $trx->detailTransaksis()->with(['item', 'akunPendapatan', 'eResepItem'])->get();
         $doctorRevenueCode = (string) Setting::get('coa_pendapatan_jasa_dokter_code', '412');
         $consultation = $details->contains(fn ($detail) =>
-            $detail->item?->tipe_item === 'jasa'
+            ! ($detail->racikan_component_type === 'fee' && $detail->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID)
+            && ($detail->item?->tipe_item === 'jasa'
             || $detail->kode_akun_pendapatan === $doctorRevenueCode
-            || $detail->akunPendapatan?->nama_akun === 'Pendapatan Jasa Konsultasi'
+            || $detail->akunPendapatan?->nama_akun === 'Pendapatan Jasa Konsultasi')
         );
         $this->assertConsistent($trx, $consultation);
 

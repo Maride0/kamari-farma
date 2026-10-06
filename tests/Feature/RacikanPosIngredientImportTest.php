@@ -16,6 +16,7 @@ use App\Models\Kasir;
 use App\Models\Pasien;
 use App\Models\Pembayaran;
 use App\Models\PrescriptionPickupQueue;
+use App\Models\RacikanPosGroup;
 use App\Models\Rme;
 use App\Models\Satuan;
 use App\Models\TransaksiPenjualan;
@@ -26,6 +27,7 @@ use App\Services\MidtransWebhookService;
 use App\Services\PaymentService;
 use App\Services\TransactionTotalService;
 use App\Services\TransaksiPostingService;
+use Database\Seeders\RacikanPosMasterSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -57,6 +59,8 @@ class RacikanPosIngredientImportTest extends TestCase
             '511' => 'Beban Komisi Dokter', '113' => 'Dana QRIS dalam Settlement'] as $code => $name) {
             Coa::firstOrCreate(['kode_akun' => (string) $code], ['nama_akun' => $name]);
         }
+        $this->seed(RacikanPosMasterSeeder::class);
+        Item::findOrFail('JSA_RACIK')->update(['harga_default' => 1000]);
         $user = User::factory()->create(['role' => 'kasir', 'status' => 'active', 'email_verified_at' => now()]);
         $this->cashier = Kasir::create(['id_kasir' => 'KS-R2', 'user_id' => $user->id, 'shift_jaga' => 1]);
         $this->actingAs($user);
@@ -70,6 +74,10 @@ class RacikanPosIngredientImportTest extends TestCase
             'nama_racikan' => 'Puyer Demam', 'qty_hasil' => 10, 'satuan_hasil_snapshot' => 'bungkus',
             'aturan_pakai' => '3 kali sehari', 'urutan' => 1]);
         $this->ingredient = $this->ingredient();
+        // These ingredient regressions use an explicit no-packaging fixture;
+        // packaging decisions are exercised through production routes in R3 tests.
+        RacikanPosGroup::create(['id_transaksi' => 'TRX-R2', 'e_resep_racikan_id' => 'RAC-R2',
+            'packaging_required' => false, 'packaging_resolved_at' => now()]);
     }
 
     public function test_final_ingredient_import_persists_exact_provenance_and_snapshots(): void
@@ -279,7 +287,7 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->assertNull($this->trx->refresh()->racikan_pos_resolved_at);
         $this->assertSame(1, $this->import([$unsafe->id => ['item_unit_id' => $this->tablet->id, 'qty' => 1]])['added']);
         $this->assertSame($before, $this->detail()->getAttributes());
-        $this->assertSame(2, $this->trx->detailTransaksis()->count());
+        $this->assertSame(2, $this->trx->detailTransaksis()->where('racikan_component_type', 'ingredient')->count());
         $this->assertNotNull($this->trx->refresh()->racikan_pos_resolved_at);
     }
 
@@ -289,7 +297,7 @@ class RacikanPosIngredientImportTest extends TestCase
             'nama_racikan' => 'Puyer Kedua', 'qty_hasil' => 3, 'satuan_hasil_snapshot' => 'bungkus', 'urutan' => 2]);
         $other = $this->ingredient(['id_racikan' => $second->id_racikan, 'qty' => '1.5']);
         $this->import();
-        $details = $this->trx->detailTransaksis()->get();
+        $details = $this->trx->detailTransaksis()->where('racikan_component_type', 'ingredient')->get();
         $this->assertCount(2, $details);
         $this->assertSame([$this->ingredient->id, $other->id], $details->pluck('e_resep_racikan_ingredient_id')->all());
         $this->assertSame([5, 5], $details->pluck('qty')->all());
@@ -304,9 +312,9 @@ class RacikanPosIngredientImportTest extends TestCase
         $before = $ordinaryDetail->getAttributes();
         $this->import();
         $this->assertSame($before, $ordinaryDetail->refresh()->getAttributes());
-        $this->assertSame(2, $this->trx->detailTransaksis()->count());
+        $this->assertSame(3, $this->trx->detailTransaksis()->count());
         $this->assertSame(5, $this->detail()->qty);
-        $this->assertSame(7000, $this->trx->refresh()->total);
+        $this->assertSame(8000, $this->trx->refresh()->total);
     }
 
     public function test_racikan_import_does_not_claim_ordinary_import_marker_early(): void
@@ -326,7 +334,7 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->post(route('kasir.pos.items.add', $this->trx->id_transaksi), ['id_item' => $this->item->id_item])->assertRedirect();
         $this->assertSame($racikanBefore, $this->detail()->getAttributes());
         $this->assertSame(2, $manual->refresh()->qty);
-        $this->assertSame(2, $this->trx->detailTransaksis()->count());
+        $this->assertSame(3, $this->trx->detailTransaksis()->count());
     }
 
     public function test_item_add_with_only_racikan_row_creates_separate_manual_row(): void
@@ -353,7 +361,7 @@ class RacikanPosIngredientImportTest extends TestCase
     public function test_resolved_retry_does_not_recreate_deliberately_removed_rows(): void
     {
         $this->import();
-        $this->post(route('kasir.pos.items.remove', [$this->trx->id_transaksi, $this->detail()->id_detail]))->assertRedirect();
+        $this->post(route('kasir.pos.racikan.remove', [$this->trx->id_transaksi, $this->group->id_racikan]))->assertRedirect();
         $this->assertSame(0, $this->import()['added']);
         $this->assertDatabaseCount('detail_transaksis', 0);
         $this->assertSame(0, $this->trx->refresh()->total);
@@ -402,6 +410,7 @@ class RacikanPosIngredientImportTest extends TestCase
         $ordinary = EResepItem::create(['id_eresep' => 'ER-R2', 'id_item' => $this->item->id_item,
             'satuan_snapshot' => 'strip', 'qty' => 1]);
         app(PosCartService::class)->attachEresep($this->trx, 'ER-R2', [$ordinary->id]);
+        $this->trx->racikanPosGroups()->delete();
         $strip->update(['factor_to_base' => 20]);
         app(TransaksiPostingService::class)->finalize($this->trx);
         $this->assertSame(980, $this->item->refresh()->stok);
@@ -418,8 +427,8 @@ class RacikanPosIngredientImportTest extends TestCase
         $expected = app(PosCartService::class)->resolveUnitInfo($this->item->fresh(), 'tablet');
         $this->import([$this->ingredient->id => ['item_unit_id' => $this->tablet->id, 'qty' => 5]]);
         $this->assertSame($expected['unit_price'], $this->detail()->harga_satuan);
-        $this->assertSame(5000, $this->trx->refresh()->subtotal);
-        $this->assertSame(4500, $this->trx->total);
+        $this->assertSame(6000, $this->trx->refresh()->subtotal);
+        $this->assertSame(5400, $this->trx->total);
         $this->assertSame(0, app(TransactionTotalService::class)->calculate($this->trx)['ppn']);
         $this->assertSame(10, $strip->factor_to_base);
     }
@@ -432,14 +441,14 @@ class RacikanPosIngredientImportTest extends TestCase
         $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi);
         app(PaymentService::class)->payCash($this->trx->id_transaksi);
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
-        $this->assertSame(4500, (int) $payment->gross_amount);
+        $this->assertSame(5400, (int) $payment->gross_amount);
         $this->assertSame(5000, (int) $entries->firstWhere('kode_akun', '411')->nominal);
         $this->assertSame('K', $entries->firstWhere('kode_akun', '411')->posisi_dr_cr);
-        $this->assertSame(500, (int) $entries->firstWhere('kode_akun', '414')->nominal);
+        $this->assertSame(600, (int) $entries->firstWhere('kode_akun', '414')->nominal);
         $this->assertSame('D', $entries->firstWhere('kode_akun', '414')->posisi_dr_cr);
-        $this->assertSame(5000, (int) $entries->where('posisi_dr_cr', 'D')->sum('nominal'));
-        $this->assertSame(5000, (int) $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
-        $this->assertCount(3, $entries);
+        $this->assertSame(6000, (int) $entries->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(6000, (int) $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertCount(4, $entries);
         $this->assertSame(995, $this->item->refresh()->stok);
         $this->assertSame(0, PrescriptionPickupQueue::count());
     }
@@ -450,23 +459,23 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->import();
         app(TransaksiPostingService::class)->finalize($this->trx);
         $payment = Pembayaran::create(['id_pembayaran' => 'PAY-R2-QRIS', 'id_transaksi' => $this->trx->id_transaksi,
-            'metode_pembayaran' => 'qris', 'status_pembayaran' => 'unpaid', 'gross_amount' => 4500,
-            'net_amount' => 4500, 'order_id' => 'ORDER-R2-QRIS']);
+            'metode_pembayaran' => 'qris', 'status_pembayaran' => 'unpaid', 'gross_amount' => 5400,
+            'net_amount' => 5400, 'order_id' => 'ORDER-R2-QRIS']);
         $this->assertDatabaseCount('jurnal_entries', 0);
         $payload = ['order_id' => 'ORDER-R2-QRIS', 'transaction_status' => 'settlement',
-            'gross_amount' => '4500', 'transaction_id' => 'MID-R2-QRIS', 'settlement_time' => '2026-10-06 12:00:00'];
+            'gross_amount' => '5400', 'transaction_id' => 'MID-R2-QRIS', 'settlement_time' => '2026-10-06 12:00:00'];
         app(MidtransWebhookService::class)->handle($payload);
         app(MidtransWebhookService::class)->handle($payload);
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
         $this->assertSame(5000, (int) $entries->firstWhere('kode_akun', '411')->nominal);
         $this->assertSame('K', $entries->firstWhere('kode_akun', '411')->posisi_dr_cr);
-        $this->assertSame(500, (int) $entries->firstWhere('kode_akun', '414')->nominal);
+        $this->assertSame(600, (int) $entries->firstWhere('kode_akun', '414')->nominal);
         $this->assertSame('D', $entries->firstWhere('kode_akun', '414')->posisi_dr_cr);
-        $this->assertSame(4468, (int) $entries->firstWhere('kode_akun', '113')->nominal);
-        $this->assertSame(32, (int) $entries->firstWhere('kode_akun', '521')->nominal);
+        $this->assertSame(5362, (int) $entries->firstWhere('kode_akun', '113')->nominal);
+        $this->assertSame(38, (int) $entries->firstWhere('kode_akun', '521')->nominal);
         $this->assertSame('D', $entries->firstWhere('kode_akun', '521')->posisi_dr_cr);
         $this->assertSame($entries->where('posisi_dr_cr', 'D')->sum('nominal'), $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
-        $this->assertCount(4, $entries);
+        $this->assertCount(5, $entries);
         $this->assertSame('paid', $this->trx->refresh()->status_pembayaran);
         $this->assertSame(995, $this->item->refresh()->stok);
         $this->assertSame(0, PrescriptionPickupQueue::count());
@@ -551,7 +560,7 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->item->update(['stok' => 5]);
         $this->post(route('kasir.pos.items.add', $this->trx->id_transaksi), ['id_item' => $this->item->id_item])
             ->assertSessionHasErrors('items');
-        $this->assertSame(1, $this->trx->detailTransaksis()->count());
+        $this->assertSame(2, $this->trx->detailTransaksis()->count());
         $this->assertSame(5, $this->detail()->qty);
     }
 

@@ -6,6 +6,7 @@ use App\Models\TransaksiPenjualan;
 use App\Models\Item;
 use App\Models\JurnalEntry;
 use App\Services\Kasir\PosCartService;
+use App\Services\Kasir\RacikanPosComponentService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
@@ -44,17 +45,13 @@ class TransaksiPostingService
                 throw new RuntimeException('Transaksi harus memiliki minimal 1 detail.');
             }
 
-            if ($trx->racikan_pos_resolved_at === null
-                && $trx->detailTransaksis->contains(fn ($detail) => $detail->e_resep_racikan_ingredient_id !== null)) {
-                throw new RuntimeException('Selesaikan resolusi seluruh bahan racikan sebelum finalisasi.');
-            }
+            app(RacikanPosComponentService::class)->assertFinalizable($trx);
 
             $qtyByItem = [];
             foreach ($trx->detailTransaksis as $detail) {
                 $item = $detail->item;
-                $isRacikanIngredient = $detail->racikan_component_type === 'ingredient'
-                    && $detail->e_resep_racikan_ingredient_id !== null;
-                if (! $item || (! $isRacikanIngredient && $item->tipe_item === 'jasa')) {
+                $isRacikanStock = in_array($detail->racikan_component_type, ['ingredient', 'packaging'], true);
+                if ($detail->racikan_component_type === 'fee' || ! $item || (! $isRacikanStock && $item->tipe_item === 'jasa')) {
                     continue;
                 }
                 $cartService = app(PosCartService::class);

@@ -10,7 +10,6 @@ use App\Models\Item;
 use App\Models\ItemUnit;
 use App\Models\TransaksiPenjualan;
 use App\Services\TransactionIdentityService;
-use App\Services\TransactionTotalService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Collection;
@@ -50,9 +49,10 @@ class RacikanIngredientImportService
             if ($ingredients->isEmpty()) {
                 throw new RuntimeException('Resep tidak memiliki bahan racikan.');
             }
-            if ($trx->racikan_pos_resolved_at !== null) {
-                return ['added' => 0, 'unresolved' => [], 'resolved' => true];
-            }
+            $trx->id_eresep = $prescriptionId;
+            $trx->save();
+            $components = app(RacikanPosComponentService::class);
+            $states = $components->selectGroups($trx, $groups);
 
             $items = Item::whereIn('id_item', $ingredients->pluck('id_item')->unique())
                 ->orderBy('id_item')->lockForUpdate()->get()->keyBy('id_item');
@@ -65,7 +65,18 @@ class RacikanIngredientImportService
             $added = 0;
             $unresolved = [];
             foreach ($ingredients as $ingredient) {
+                $state = $states->get($ingredient->id_racikan);
+                if ($state->is_removed) {
+                    if (isset($manual[$ingredient->id])) {
+                        throw ValidationException::withMessages(['racikan' => 'Racikan sudah dihapus dari pembelian.']);
+                    }
+                    continue;
+                }
                 if ($trx->detailTransaksis()->where('e_resep_racikan_ingredient_id', $ingredient->id)->exists()) {
+                    continue;
+                }
+                if ($state->ingredients_resolved_at !== null) {
+                    $unresolved[] = $ingredient->id;
                     continue;
                 }
                 $item = $items->get($ingredient->id_item);
@@ -116,16 +127,9 @@ class RacikanIngredientImportService
             }
 
             $trx->id_eresep = $prescriptionId;
-            if ($unresolved === []) {
-                $trx->racikan_pos_resolved_at = now();
-            }
-            $trx->unsetRelation('detailTransaksis');
-            $totals = app(TransactionTotalService::class)->calculate($trx);
-            $trx->subtotal = $totals['subtotal'];
-            $trx->total = $totals['total'];
-            $trx->save();
+            $trx = $components->synchronize($trx);
 
-            return ['added' => $added, 'unresolved' => $unresolved, 'resolved' => $unresolved === []];
+            return ['added' => $added, 'unresolved' => $unresolved, 'resolved' => $trx->racikan_pos_resolved_at !== null];
         });
     }
 
@@ -137,22 +141,25 @@ class RacikanIngredientImportService
         }
         $details = $trx->detailTransaksis()->whereNotNull('e_resep_racikan_ingredient_id')->get()
             ->keyBy('e_resep_racikan_ingredient_id');
+        $states = $trx->racikanPosGroups()->get()->keyBy('e_resep_racikan_id');
 
         return EResepRacikanIngredient::with(['racikan', 'item.itemUnits.satuan'])
             ->whereHas('racikan', fn ($query) => $query->where('id_eresep', $trx->id_eresep))
-            ->orderBy('id')->get()->map(function ($ingredient) use ($trx, $details) {
+            ->orderBy('id')->get()->map(function ($ingredient) use ($trx, $details, $states) {
                 $detail = $details->get($ingredient->id);
                 $item = $ingredient->item;
                 $total = $this->totalUsage($ingredient);
 
                 return [
                     'ingredient_id' => $ingredient->id,
+                    'group_id' => $ingredient->id_racikan,
                     'racikan_name' => $ingredient->racikan->nama_racikan,
                     'ingredient_name' => $ingredient->nama_item_snapshot ?: $item?->nama_item,
                     'total_usage' => (string) $total->stripTrailingZeros(),
                     'clinical_unit' => $ingredient->satuan_snapshot,
                     'detail' => $detail,
-                    'removed' => ! $detail && $trx->racikan_pos_resolved_at !== null,
+                    'removed' => (bool) $states->get($ingredient->id_racikan)?->is_removed
+                        || (! $detail && $trx->racikan_pos_resolved_at !== null),
                     'automatic' => ! $detail && $item && $item->is_active && $item->tipe_item === 'obat'
                         ? $this->automaticResolution($item, $ingredient, $total)
                         : null,

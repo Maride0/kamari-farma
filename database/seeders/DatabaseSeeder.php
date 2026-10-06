@@ -23,6 +23,7 @@ class DatabaseSeeder extends Seeder
             Icd10CodeSeeder::class,
             PasienSeeder::class,
             SettingSeeder::class,
+            RacikanPosMasterSeeder::class,
             // Nanti kalau sudah ada:
             // KasirSeeder::class,
         ]);
