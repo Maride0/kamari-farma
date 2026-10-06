@@ -225,7 +225,78 @@ class RmeMaterialPosImportTest extends TestCase
         $this->assertSame(10000, $parent->fresh()->harga_satuan);
         $this->assertSame(1, $this->trx->detailTransaksis()->where('id_item', 'JSA001')->count());
         $this->assertSame(1, $this->trx->detailTransaksis()->where('rme_layanan_material_id', $this->material->id)->count());
-        $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk()->assertSee('Pemakaian tercatat: 2 PCS')->assertSee('NEBULIZER')->assertSee('Tagihan: 2 pcs');
+        $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk()->assertSee('NEBULIZER')->assertSee('data-rme-material-row', false)->assertDontSee('Material Tindakan &amp; Layanan', false);
+    }
+
+    public function test_material_rows_are_inline_under_parent_without_generic_controls(): void
+    {
+        $this->import();
+        $response = $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk();
+        $html = $response->getContent();
+        $this->assertSame(1, substr_count($html, 'data-rme-material-row'));
+        $this->assertLessThan(strpos($html, 'data-rme-material-row'), strpos($html, 'NEBULIZER'));
+        $row = explode('</tr>', explode('data-rme-material-row>', $html, 2)[1], 2)[0];
+        $this->assertStringContainsString('Clinical mask', $row);
+        $this->assertStringNotContainsString('Otomatis', $row);
+        $this->assertStringNotContainsString('Manual', $row);
+        $this->assertStringNotContainsString('Pemakaian tercatat', $row);
+        $this->assertStringNotContainsString('data-qty-form', $row);
+        $this->assertStringNotContainsString('remove-item', $row);
+        $response->assertDontSee('Material Tindakan &amp; Layanan', false);
+    }
+
+    public function test_unresolved_material_has_compact_inline_resolution_controls(): void
+    {
+        $this->material->update(['qty' => '0.500']);
+        $this->import();
+        $response = $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk();
+        $response->assertSee('Perlu penyesuaian satuan tagihan')->assertSee('Satuan tagihan')->assertSee('Jumlah tagihan')->assertSee('Konfirmasi');
+        $this->assertSame(1, substr_count($response->getContent(), 'data-rme-material-row'));
+        $this->assertDatabaseMissing('detail_transaksis', ['rme_layanan_material_id' => $this->material->id]);
+    }
+
+    public function test_selecting_existing_draft_automatically_reconciles_missing_materials_idempotently(): void
+    {
+        $parent = $this->trx->detailTransaksis()->sole()->getAttributes();
+        $url = route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]);
+        $response = $this->get($url)->assertOk();
+        $before = $this->detail()->getAttributes();
+        $this->get($url)->assertOk();
+        $this->assertSame($before, $this->detail()->getAttributes());
+        $this->assertSame($parent, DetailTransaksi::find($parent['id_detail'])->getAttributes());
+        $this->assertDatabaseCount('transaksi_penjualans', 1);
+        $this->assertDatabaseCount('detail_transaksis', 2);
+        $this->assertSame(1, $this->detail()->stock_factor_snapshot);
+        $this->assertSame('automatic', $this->detail()->billing_resolution);
+        $this->assertSame(1000, $this->item->refresh()->stok);
+        foreach (['Sinkronkan material', 'Belum ditagihkan', 'Otomatis', 'Resolusi tagihan material selesai.'] as $text) {
+            $response->assertDontSee($text);
+        }
+        $response->assertSee('Clinical mask');
+        $this->assertDatabaseCount('pembayarans', 0);
+        $this->assertDatabaseCount('jurnal_entries', 0);
+    }
+
+    public function test_ambiguous_unit_on_page_load_shows_only_exception_controls_and_resolution_becomes_normal(): void
+    {
+        $this->material->update(['satuan_snapshot' => 'unknown']);
+        $url = route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]);
+        $this->get($url)->assertOk()->assertSee('Perlu penyesuaian satuan tagihan')->assertSee('Konfirmasi')->assertDontSee('Sinkronkan material');
+        $this->assertDatabaseMissing('detail_transaksis', ['rme_layanan_material_id' => $this->material->id]);
+        $this->post($this->url(), $this->manualPayload($this->unit->id, 2))->assertRedirect($url);
+        $response = $this->get($url)->assertOk()->assertDontSee('Perlu penyesuaian satuan tagihan')->assertDontSee('Resolusi tagihan material selesai.');
+        $row = explode('</tr>', explode('data-rme-material-row>', $response->getContent(), 2)[1], 2)[0];
+        $this->assertStringNotContainsString('Manual', $row);
+        $this->assertStringNotContainsString('Konfirmasi', $row);
+        $this->assertSame('manual', $this->detail()->billing_resolution);
+    }
+
+    public function test_selecting_finalized_transaction_does_not_reconstruct_missing_materials(): void
+    {
+        $this->trx->forceFill(['finalized_at' => now()])->save();
+        $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk();
+        $this->assertDatabaseCount('detail_transaksis', 1);
+        $this->assertSame(1000, $this->item->refresh()->stok);
     }
 
     #[DataProvider('genericActions')]

@@ -152,8 +152,10 @@
                         </div>
                     @endif
 
+                    @if ($materialLoadError)
+                        <div class="mt-4 text-sm text-amber-700">{{ $materialLoadError }}</div>
+                    @endif
                     @include('kasir.partials.racikan-billing')
-                    @include('kasir.partials.rme-material-billing')
 
                     <div class="mt-4">
                         @if (! $selected)
@@ -178,7 +180,7 @@
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100 bg-white">
-                                        @foreach ($cartItems as $detail)
+                                        @foreach ($cartItems->whereNull('rme_layanan_material_id') as $detail)
                                             <tr class="hover:bg-slate-50">
                                                 <td class="px-4 py-2">
                                                     <div class="flex min-w-0 items-start gap-2 text-sm font-semibold text-slate-800">
@@ -267,6 +269,15 @@
                                                     </form>
                                                 </td>
                                             </tr>
+                                            @if ($detail->rme_layanan_id)
+                                                @include('kasir.partials.rme-material-billing', ['materials' => $rmeMaterials->where('service_id', $detail->rme_layanan_id)])
+                                            @endif
+                                        @endforeach
+                                        @foreach ($rmeMaterials->groupBy('service_id') as $serviceId => $materials)
+                                            @if (! $cartItems->contains('rme_layanan_id', $serviceId))
+                                                <tr class="bg-slate-50"><td colspan="6" class="px-4 py-2 text-sm font-semibold text-slate-800">{{ $materials->first()['service_name'] }}</td></tr>
+                                                @include('kasir.partials.rme-material-billing', ['materials' => $materials])
+                                            @endif
                                         @endforeach
                                     </tbody>
                                 </table>

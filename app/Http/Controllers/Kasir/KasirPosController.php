@@ -115,7 +115,17 @@ class KasirPosController extends Controller
             'is_settled' => false,
         ];
 
+        $materialLoadError = null;
         if ($selected) {
+            try {
+                app(RmeMaterialImportService::class)->reconcile($selected);
+            } catch (\Illuminate\Database\QueryException $exception) {
+                report($exception);
+                $materialLoadError = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang dan coba kembali.';
+            } catch (RuntimeException $exception) {
+                $materialLoadError = $exception->getMessage();
+            }
+            $selected->refresh()->load('detailTransaksis.item.itemUnits.satuan');
             $cartItems = $selected->detailTransaksis;
             $totals = app(PaymentService::class)->calculateTotals($selected);
             $summary = [
@@ -180,6 +190,7 @@ class KasirPosController extends Controller
             'inProgressStatuses' => $inProgressStatuses,
             'paidTransaksi' => $paidTransaksi,
             'isPaidScreen' => $isPaidScreen,
+            'materialLoadError' => $materialLoadError,
             'rmeMaterials' => $selected ? app(RmeMaterialImportService::class)->describe($selected) : collect(),
             'racikanIngredients' => $selected ? app(RacikanIngredientImportService::class)->describe($selected) : collect(),
             'racikanGroupStates' => $selected ? $selected->racikanPosGroups()->with('racikan')->get()->keyBy('e_resep_racikan_id') : collect(),
@@ -1036,8 +1047,7 @@ class KasirPosController extends Controller
                 : back()->withErrors(['materials' => $exception->getMessage()]);
         }
         return $request->expectsJson() ? response()->json($result)
-            : redirect()->route('kasir.pos.index', ['trx' => $id_transaksi])->with('pos_warning', $result['resolved']
-                ? 'Resolusi tagihan material selesai.' : 'Material memerlukan pilihan satuan dan jumlah tagihan.');
+            : redirect()->route('kasir.pos.index', ['trx' => $id_transaksi]);
     }
 
     public function importRacikan(Request $request, string $id_transaksi, RacikanIngredientImportService $service): JsonResponse|RedirectResponse

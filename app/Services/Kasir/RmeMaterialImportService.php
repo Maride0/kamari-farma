@@ -96,7 +96,22 @@ class RmeMaterialImportService
         });
     }
 
-    /** Read-only presentation: no import or stock effects on POS page load. */
+    /** Reconcile an existing editable cart using its authoritative final RME. */
+    public function reconcile(TransaksiPenjualan $transaction): void
+    {
+        DB::transaction(function () use ($transaction) {
+            $trx = TransaksiPenjualan::whereKey($transaction->id_transaksi)->lockForUpdate()->firstOrFail();
+            if ($this->cart->isLocked($trx) || ! $trx->id_rme) {
+                return;
+            }
+            $rme = Rme::whereKey($trx->id_rme)->lockForUpdate()->first();
+            if ($rme?->status_rme === Rme::STATUS_FINAL && $rme->layanan()->whereHas('materials')->exists()) {
+                $this->import($trx, $rme->id_rme);
+            }
+        });
+    }
+
+    /** Read-only presentation of clinical and purchased material rows. */
     public function describe(TransaksiPenjualan $trx): Collection
     {
         if (! $trx->id_rme || $trx->rme?->status_rme !== Rme::STATUS_FINAL) {
