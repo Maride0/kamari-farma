@@ -60,7 +60,7 @@ class RacikanPosIngredientImportTest extends TestCase
             Coa::firstOrCreate(['kode_akun' => (string) $code], ['nama_akun' => $name]);
         }
         $this->seed(RacikanPosMasterSeeder::class);
-        Item::findOrFail('JSA_RACIK')->update(['harga_default' => 1000]);
+        Item::findOrFail('JSA010')->update(['harga_default' => 1000]);
         $user = User::factory()->create(['role' => 'kasir', 'status' => 'active', 'email_verified_at' => now()]);
         $this->cashier = Kasir::create(['id_kasir' => 'KS-R2', 'user_id' => $user->id, 'shift_jaga' => 1]);
         $this->actingAs($user);

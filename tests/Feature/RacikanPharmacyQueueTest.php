@@ -55,7 +55,7 @@ class RacikanPharmacyQueueTest extends TestCase
             Coa::firstOrCreate(['kode_akun' => (string) $code], ['nama_akun' => $name, 'tipe' => 'pendapatan']);
         }
         $this->seed(RacikanPosMasterSeeder::class);
-        Item::findOrFail('JSA_RACIK')->update(['harga_default' => 5000, 'stok' => 123]);
+        Item::findOrFail('JSA010')->update(['harga_default' => 5000, 'stok' => 123]);
         $this->packaging = Item::findOrFail('ITM_PERKAMEN');
         $this->packaging->update(['harga_default' => 200, 'stok' => 1000]);
         $this->sheet = $this->packaging->itemUnits()->firstOrFail();

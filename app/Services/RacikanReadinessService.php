@@ -96,7 +96,7 @@ class RacikanReadinessService
             $add('Account '.$code, $account && $account->status === 'aktif' && in_array($account->tipe, ['pendapatan', 'revenue'], true), 'Akun pendapatan master racikan.');
         }
         $feeErrors = $itemsReady ? $this->itemErrors(Item::find(RacikanPosComponentService::FEE_ITEM_ID), 'jasa') : ['Master schema belum tersedia.'];
-        $add('JSA_RACIK', $feeErrors === [], implode(' ', $feeErrors) ?: 'Master jasa siap.');
+        $add(RacikanPosComponentService::FEE_ITEM_ID, $feeErrors === [], implode(' ', $feeErrors) ?: 'Master jasa siap.');
         if ($packagingId !== null) {
             $errors = $itemsReady ? $this->itemErrors(Item::find($packagingId), 'lainnya', true) : ['Master schema belum tersedia.'];
             $add('Packaging '.$packagingId, $errors === [], implode(' ', $errors) ?: 'Master kemasan siap; stok kebutuhan transaksi tetap divalidasi saat penjualan.');

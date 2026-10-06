@@ -91,11 +91,11 @@ class ItemController extends Controller
     public function update(ItemUpdateRequest $request, Item $item): RedirectResponse
     {
         $validated = $request->validated();
-        if ($item->id_item === 'JSA_RACIK') {
+        if ($item->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID) {
             $request->validate([
                 'tipe_item' => ['required', Rule::in(['jasa'])],
                 'harga_default' => ['required', 'integer', 'min:1'],
-                'id_item' => ['sometimes', Rule::in(['JSA_RACIK'])],
+                'id_item' => ['sometimes', Rule::in([\App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID])],
                 'kode_akun_pendapatan' => ['sometimes', Rule::in(['415'])],
             ]);
             $account = \App\Models\Coa::find('415');

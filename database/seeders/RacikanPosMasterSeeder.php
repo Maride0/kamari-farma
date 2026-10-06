@@ -27,14 +27,17 @@ class RacikanPosMasterSeeder extends Seeder
                     throw new RuntimeException('Kode akun racikan sudah digunakan untuk akun lain: '.$code);
                 }
             }
+            if (Item::whereKey('JSA_RACIK')->exists()) {
+                throw new RuntimeException('Jalankan migrasi normalisasi Jasa Racik sebelum seeding master.');
+            }
             $fee = Item::firstOrCreate(['id_item' => RacikanPosComponentService::FEE_ITEM_ID], [
-                'nama_item' => 'Jasa Racik', 'tipe_item' => 'jasa', 'satuan' => 'layanan',
-                'harga_default' => 0, 'stok' => 0, 'kode_akun_pendapatan' => '415', 'is_active' => true,
+                'nama_item' => 'JASA RACIK', 'tipe_item' => 'jasa', 'satuan' => null,
+                'harga_default' => 10000, 'stok' => 0, 'kode_akun_pendapatan' => '415', 'is_active' => true,
             ]);
-            if ($fee->tipe_item !== 'jasa' || $fee->nama_item !== 'Jasa Racik') {
+            if ($fee->tipe_item !== 'jasa' || strtoupper(trim($fee->nama_item)) !== 'JASA RACIK') {
                 throw new RuntimeException('Identitas Jasa Racik sudah digunakan untuk Item lain.');
             }
-            $this->createUnitForNewItem($fee, 'layanan');
+            $this->createUnitForNewItem($fee, 'unit');
 
             // Reuse a suitable existing master instead of matching arbitrary notes
             // or manufacturing a second packaging identity. Ambiguity stays manual.

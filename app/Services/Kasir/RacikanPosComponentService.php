@@ -21,7 +21,7 @@ use RuntimeException;
 
 class RacikanPosComponentService
 {
-    public const FEE_ITEM_ID = 'JSA_RACIK';
+    public const FEE_ITEM_ID = 'JSA010';
 
     public function __construct(private PosCartService $cart) {}
 

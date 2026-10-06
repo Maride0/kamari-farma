@@ -83,10 +83,10 @@ choice. `--without-packaging` explicitly checks a no-additional-packaging deploy
 Stock sufficiency for the actual purchase quantity is still checked during POS
 resolution and finalization. Existing snapshots retain resolved price/unit/factor.
 
-JSA_RACIK is the dedicated jasa Item, default account 415. ITM_PERKAMEN is the
+JSA010 (JASA RACIK) is the dedicated jasa Item, default account 415.
+The TA/demo seed price is Rp10.000; transaction pricing still reads Item master. ITM_PERKAMEN is the
 seeded packaging identity, default account 416; an explicitly chosen/reused master
-may differ. Seeder defaults are zero price/stock: these are configuration blockers,
-not automatic defaults for sale. No JSA001 fallback exists.
+may differ. Packaging seeder defaults remain zero price/stock and must be configured before sale. No JSA001 fallback exists.
 
 ## Database/migration evidence and limits
 
@@ -113,7 +113,7 @@ required before release.
 1. Back up the database; prepare a restore plan before migration.
 2. Apply the approved migrations; verify R1 provenance and R3 group-state indexes/FKs.
 3. Run the master seeder only through the project's approved deployment process.
-4. Configure active JSA_RACIK, its positive price, valid default unit, and account 415.
+4. Configure active JSA010, its positive price, valid default unit, and account 415.
 5. If packaging is used, explicitly choose/configure its active lainnya Item,
    positive price, owned units/factors, opening stock, and account 416.
 6. Run the read-only readiness command for the actual chosen packaging/no-packaging policy.
@@ -136,3 +136,14 @@ QRIS gateway HTTP calls remain inside transaction locks, so gateway latency hold
 locks; remote success followed by local rollback is an existing reconciliation
 risk. No distributed lock, gateway redesign, refund/reversal, partial pharmacy
 status, or new business-feature phase is introduced.
+
+### Jasa Racik master normalization
+
+Apply `2026_10_06_030000_normalize_racikan_fee_master_identity` before running master seeders.
+It moves legacy JSA_RACIK to JSA010 with all actual Item foreign-key references,
+sets the approved TA/demo master price to Rp10.000, and uses a normal jasa unit.
+Transaction name/unit/price/account snapshots and payment records remain unchanged.
+An occupied JSA010 or invalid legacy master aborts the migration rather than merging Items.
+Back up the database and apply during maintenance; the data migration changes master identity.
+Rollback restores the legacy code and references, retaining the configured price/unit/name.
+The old application version must be deployed together with rollback. Seeding never overwrites a subsequently configured price.

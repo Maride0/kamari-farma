@@ -53,7 +53,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
             Coa::firstOrCreate(['kode_akun' => (string) $code], ['nama_akun' => $name, 'tipe' => 'pendapatan']);
         }
         $this->seed(RacikanPosMasterSeeder::class);
-        Item::findOrFail('JSA_RACIK')->update(['harga_default' => 5000, 'stok' => 123]);
+        Item::findOrFail('JSA010')->update(['harga_default' => 5000, 'stok' => 123]);
         $this->packaging = Item::findOrFail('ITM_PERKAMEN');
         $this->packaging->update(['harga_default' => 200, 'stok' => 1000]);
         $this->sheet = $this->packaging->itemUnits()->firstOrFail();
@@ -188,7 +188,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
         app(TransaksiPostingService::class)->finalize($this->trx);
         $this->assertSame(980, $this->medicine->refresh()->stok);
         $this->assertSame(980, $this->packaging->refresh()->stok);
-        $this->assertSame(123, Item::find('JSA_RACIK')->stok);
+        $this->assertSame(123, Item::find('JSA010')->stok);
     }
 
     #[DataProvider('paymentMethods')]
@@ -301,14 +301,14 @@ class RacikanConcurrencyReleaseTest extends TestCase
     #[DataProvider('masterFailures')]
     public function test_release_validator_and_operational_import_reject_fee_misconfiguration(string $case): void
     {
-        $fee = Item::find('JSA_RACIK');
+        $fee = Item::find('JSA010');
         match ($case) {
             'missing' => $fee->delete(), 'zero' => $fee->update(['harga_default' => 0]),
             'inactive' => $fee->update(['is_active' => false]), 'type' => $fee->update(['tipe_item' => 'obat']),
             'units' => $fee->itemUnits()->delete(), 'account' => Coa::find('415')->update(['status' => 'nonaktif']),
         };
         $checks = app(\App\Services\RacikanReadinessService::class)->inspect();
-        $this->assertSame('FAIL', collect($checks)->firstWhere('check', 'JSA_RACIK')['status']);
+        $this->assertSame('FAIL', collect($checks)->firstWhere('check', 'JSA010')['status']);
         $this->postJson(route('kasir.pos.racikan.import', 'TRX-R3'), ['id_eresep' => 'ER-R3'])->assertUnprocessable();
         $this->assertSame(0, $this->trx->detailTransaksis()->count());
     }
@@ -328,10 +328,10 @@ class RacikanConcurrencyReleaseTest extends TestCase
 
     public function test_release_command_reports_zero_prices_and_stock_without_fixing_them(): void
     {
-        Item::find('JSA_RACIK')->update(['harga_default' => 0]);
+        Item::find('JSA010')->update(['harga_default' => 0]);
         $this->packaging->update(['harga_default' => 0, 'stok' => 0]);
         $this->artisan('racikan:check')->expectsOutputToContain('FAIL')->assertExitCode(1);
-        $this->assertSame(0, Item::find('JSA_RACIK')->harga_default);
+        $this->assertSame(0, Item::find('JSA010')->harga_default);
         $this->assertSame(0, $this->packaging->refresh()->stok);
     }
 
@@ -341,7 +341,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
         $choice = $this->choice();
         match ($case) {
-            'obat' => $choice['id_item'] = 'OB-R3', 'jasa' => $choice['id_item'] = 'JSA_RACIK',
+            'obat' => $choice['id_item'] = 'OB-R3', 'jasa' => $choice['id_item'] = 'JSA010',
             'foreign unit' => $choice['item_unit_id'] = $this->medicine->itemUnits()->sole()->id,
             'zero price' => $this->packaging->update(['harga_default' => 0]),
             'stock' => $this->packaging->update(['stok' => 0]),
@@ -586,7 +586,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
     {
         $this->purchase();
         app(TransaksiPostingService::class)->finalize($this->trx);
-        Item::find('JSA_RACIK')->update(['tipe_item' => 'obat', 'harga_default' => 9999]);
+        Item::find('JSA010')->update(['tipe_item' => 'obat', 'harga_default' => 9999]);
         $this->medicine->update(['tipe_item' => 'jasa', 'harga_default' => 9999]);
         $this->packaging->update(['tipe_item' => 'obat', 'harga_default' => 9999]);
         $payment = app(PaymentService::class)->payCash('TRX-R3');

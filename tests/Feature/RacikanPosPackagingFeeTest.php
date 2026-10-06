@@ -64,7 +64,7 @@ class RacikanPosPackagingFeeTest extends TestCase
             Coa::firstOrCreate(['kode_akun' => (string) $code], ['nama_akun' => $name, 'tipe' => 'pendapatan']);
         }
         $this->seed(RacikanPosMasterSeeder::class);
-        Item::findOrFail('JSA_RACIK')->update(['harga_default' => 5000, 'stok' => 123]);
+        Item::findOrFail('JSA010')->update(['harga_default' => 5000, 'stok' => 123]);
         $this->packaging = Item::findOrFail('ITM_PERKAMEN');
         $this->packaging->update(['harga_default' => 200, 'stok' => 1000]);
         $this->sheet = $this->packaging->itemUnits()->firstOrFail();
@@ -88,9 +88,9 @@ class RacikanPosPackagingFeeTest extends TestCase
     {
         $this->import();
         $fee = $this->fee();
-        $this->assertSame('JSA_RACIK', $fee->id_item);
+        $this->assertSame('JSA010', $fee->id_item);
         $this->assertNotSame('JSA001', $fee->id_item);
-        $this->assertSame('Jasa Racik', $fee->nama_item_snapshot);
+        $this->assertSame('JASA RACIK', $fee->nama_item_snapshot);
         $this->assertSame(1, $fee->qty);
         $this->assertSame(1, $fee->racikan_fee_slot);
         $this->assertSame(5000, $fee->harga_satuan);
@@ -133,7 +133,7 @@ class RacikanPosPackagingFeeTest extends TestCase
 
     public function test_master_zero_price_blocks_charging_until_explicit_configuration(): void
     {
-        Item::findOrFail('JSA_RACIK')->update(['harga_default' => 0]);
+        Item::findOrFail('JSA010')->update(['harga_default' => 0]);
         $this->postJson($this->importUrl(), ['id_eresep' => 'ER-R3'])->assertUnprocessable();
         $this->assertDatabaseCount('detail_transaksis', 0);
         $this->assertDatabaseCount('racikan_pos_groups', 0);
@@ -380,7 +380,7 @@ class RacikanPosPackagingFeeTest extends TestCase
 
     public function test_reserved_fee_item_cannot_be_added_manually(): void
     {
-        $this->post(route('kasir.pos.items.add', $this->trx->id_transaksi), ['id_item' => 'JSA_RACIK'])->assertSessionHasErrors('items');
+        $this->post(route('kasir.pos.items.add', $this->trx->id_transaksi), ['id_item' => 'JSA010'])->assertSessionHasErrors('items');
         $this->assertDatabaseCount('detail_transaksis', 0);
     }
 
@@ -401,7 +401,7 @@ class RacikanPosPackagingFeeTest extends TestCase
         app(TransaksiPostingService::class)->finalize($this->trx);
         $this->assertSame(990, $this->packaging->refresh()->stok);
         $this->assertSame(995, $this->medicine->refresh()->stok);
-        $this->assertSame(123, Item::findOrFail('JSA_RACIK')->stok);
+        $this->assertSame(123, Item::findOrFail('JSA010')->stok);
         $this->assertDatabaseCount('jurnal_entries', 0);
     }
 
@@ -471,7 +471,7 @@ class RacikanPosPackagingFeeTest extends TestCase
     {
         $this->import();
         $before = $this->fee()->getAttributes();
-        Item::findOrFail('JSA_RACIK')->update(['harga_default' => 7500]);
+        Item::findOrFail('JSA010')->update(['harga_default' => 7500]);
         $this->import();
         $this->assertSame($before, $this->fee()->getAttributes());
     }
@@ -558,7 +558,7 @@ class RacikanPosPackagingFeeTest extends TestCase
 
     public function test_master_seeder_is_idempotent_and_preserves_configured_prices_stock_and_units(): void
     {
-        $fee = Item::findOrFail('JSA_RACIK');
+        $fee = Item::findOrFail('JSA010');
         $this->seed(RacikanPosMasterSeeder::class);
         $this->assertSame(5000, $fee->refresh()->harga_default);
         $this->assertSame(123, $fee->stok);
@@ -572,7 +572,7 @@ class RacikanPosPackagingFeeTest extends TestCase
     {
         $this->seed(SatuanSeeder::class);
         $beforePackaging = $this->packaging->itemUnits()->get()->toArray();
-        $fee = Item::findOrFail('JSA_RACIK');
+        $fee = Item::findOrFail('JSA010');
         $beforeFee = $fee->itemUnits()->get()->toArray();
         $this->seed(ItemUnitSeeder::class);
         $this->assertSame($beforePackaging, $this->packaging->itemUnits()->get()->toArray());
