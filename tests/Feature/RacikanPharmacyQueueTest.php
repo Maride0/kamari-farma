@@ -77,11 +77,10 @@ class RacikanPharmacyQueueTest extends TestCase
 
     private function purchase(bool $packaging = true): void
     {
-        app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
-        foreach ($this->trx->racikanPosGroups()->where('is_removed', false)->get() as $state) {
-            app(RacikanPosComponentService::class)->resolvePackaging($this->trx, $state->e_resep_racikan_id,
-                $packaging ? ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $this->sheet->id, 'qty' => 10] : ['mode' => 'none']);
+        if (! $packaging) {
+            $this->prescription->racikans()->update(['satuan_hasil_snapshot' => 'kapsul']);
         }
+        app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
     }
 
     private function paid(): PrescriptionPickupQueue
@@ -149,7 +148,6 @@ class RacikanPharmacyQueueTest extends TestCase
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3', [
             $this->ingredient->id => ['item_unit_id' => $this->medicine->itemUnits()->sole()->id, 'qty' => 5],
         ]);
-        app(RacikanPosComponentService::class)->resolvePackaging($this->trx, 'RAC-A', ['mode' => 'none']);
         $this->page($this->paid())->assertSee('250 mg')->assertSee('Total kebutuhan klinis: 2500 mg')
             ->assertSee('Jumlah dibeli/disiapkan: 5 tablet')->assertSee('Resolusi penjualan: manual')
             ->assertDontSee('Total kebutuhan klinis: 2500 tablet');
@@ -303,9 +301,8 @@ class RacikanPharmacyQueueTest extends TestCase
 
     public function test_packaging_is_scoped_to_its_purchased_group(): void
     {
-        $this->group('RAC-B');
+        $this->group('RAC-B')->update(['satuan_hasil_snapshot' => 'kapsul']);
         $this->purchase();
-        app(RacikanPosComponentService::class)->resolvePackaging($this->trx, 'RAC-B', ['mode' => 'none']);
         $html = $this->page($this->paid())->getContent();
         $first = strpos($html, 'Racikan: Puyer RAC-A');
         $second = strpos($html, 'Racikan: Puyer RAC-B');
@@ -372,7 +369,6 @@ class RacikanPharmacyQueueTest extends TestCase
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3', [
             $this->ingredient->id => ['item_unit_id' => $this->medicine->itemUnits()->sole()->id, 'qty' => 1],
         ]);
-        app(RacikanPosComponentService::class)->resolvePackaging($this->trx, 'RAC-A', ['mode' => 'none']);
         $this->page($this->paid())->assertSee('Total kebutuhan klinis: 1.25 mL')->assertSee('Jumlah dibeli/disiapkan: 1 tablet')
             ->assertDontSee('Total kebutuhan klinis: 1.25 tablet');
     }

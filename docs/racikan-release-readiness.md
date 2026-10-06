@@ -3,7 +3,7 @@
 ## Scope
 
 R5 hardens R0–R4. Clinical per-output quantities, batch billing, one fee,
-packaging decisions, payment/accounting timing, and pharmacy statuses are unchanged.
+automatic canonical packaging, payment/accounting timing, and pharmacy statuses are unchanged.
 No historical purchase backfill or production database mutation is performed.
 
 ## Authoritative mutation and lock audit
@@ -15,7 +15,7 @@ read before the transaction are not the authority for mutation.
 | --- | --- |
 | `RacikanIngredientImportService::import` (automatic/manual) | Sales transaction reload + editability → relevant Items sorted by ID → final prescription → clinical groups/ingredients sorted → group state → owned units. Existing ingredient source rows are reused; removed groups stay removed. |
 | `RacikanPosComponentService::selectGroups/synchronize` | Sales transaction reload + editability → relevant Items sorted → authoritative clinical/group state → persisted detail rows. Fee ensure/remove and marker/totals writes remain atomic. Selection reloads supplied clinical models. |
-| `resolvePackaging` | Sales transaction → sorted Item set including explicit choice → current clinical group → state → selected ItemUnit. POS forms require a packaging-state fingerprint. Conflicting stale choices reject; identical retries reuse persisted rows. Internal callers may omit the fingerprint while still taking authoritative locks. |
+| Packaging reconciliation | Sales transaction → sorted Items including ITM005 → clinical/group state → persisted details. Exact output units `bungkus`/`puyer` (trimmed, case-insensitive) automatically receive `qty_hasil` lembar. Other forms receive none. The old selection endpoint rejects all requests. |
 | `removeGroup` | Sales transaction → sorted relevant Items → clinical group/state → delete only its ingredient/packaging details → synchronize fee/marker/totals. Removal state survives retries. |
 | `TransaksiPostingService::finalize` | Sales transaction → early finalized-marker return, or sorted racikan Items → identity/completeness guards → persisted details → sorted stock Items → deduct stock and mark finalized atomically. |
 | `PaymentService::payCash` | Sales transaction → valid finalization → existing/new payment → invoice/journal → pharmacy reconciliation. Existing successful cash returns unchanged; another successful method rejects. |
@@ -29,8 +29,7 @@ read before the transaction are not the authority for mutation.
 Shared Item locks intentionally precede clinical/group locks. Locking an ingredient
 Item first and a packaging Item later could invert finalization's sorted stock
 order across two transactions. Relevant Items include the attached prescription's
-components, current details, configured output mappings, fee, and explicit packaging
-choice; unrelated inventory is not locked.
+components, current details, canonical ITM005 and fee; unrelated inventory is not locked.
 
 Customer journal writers now reload transaction → payment → detail state and
 reject unfinalized racikan even when invoked directly. Bank payout retains its
@@ -70,7 +69,6 @@ existing-attempt reuse, and under-lock journal checks enforce those boundaries.
 
 ```
 php artisan racikan:check
-php artisan racikan:check --packaging=YOUR_EXPLICIT_PACKAGING_ITEM
 php artisan racikan:check --without-packaging
 ```
 
@@ -85,7 +83,8 @@ resolution and finalization. Existing snapshots retain resolved price/unit/facto
 
 JSA010 (JASA RACIK) is the dedicated jasa Item, default account 415.
 The TA/demo seed price is Rp10.000; transaction pricing still reads Item master. ITM005 is the
-canonical Kertas Perkamen identity, account 416; the normal master is reused. Packaging seeder defaults remain zero price/stock and must be configured before sale. No JSA001 fallback exists.
+canonical Kertas Perkamen identity, account 416; the normal master is reused.
+Only ITM005 is supported; legacy packaging mappings are ignored. Packaging seeder defaults remain zero price/stock and must be configured before sale. No JSA001 fallback exists.
 
 ## Database/migration evidence and limits
 
@@ -113,9 +112,9 @@ required before release.
 2. Apply the approved migrations; verify R1 provenance and R3 group-state indexes/FKs.
 3. Run the master seeder only through the project's approved deployment process.
 4. Configure active JSA010, its positive price, valid default unit, and account 415.
-5. If packaging is used, explicitly choose/configure its active lainnya Item,
-   positive price, owned units/factors, opening stock, and account 416.
-6. Run the read-only readiness command for the actual chosen packaging/no-packaging policy.
+5. Configure ITM005 as active lainnya, positive price, default lembar with factor 1,
+   opening stock, and account 416 when divided racikan is sold.
+6. Run the read-only readiness command for the automatic ITM005 policy.
 7. In an isolated MariaDB test database, verify fresh migrations, reverse-order
    rollback/reapply, unique fee slot, and overlapping import/packaging/removal/payment requests.
 8. Test a cash racikan purchase and a QRIS racikan purchase (including duplicate callback/recovery).
@@ -167,3 +166,14 @@ This is forward-only data normalization: `down()` intentionally does not rename 
 administrator's existing ITM005 or reset configuration. No schema is added.
 Older application code can use `racikan:check --packaging=ITM005` after rollback.
 No live migration or master-data write is performed by the implementation/tests.
+
+### Automatic packaging policy
+
+The cashier cannot select, omit, or change packaging. Exact trimmed, case-insensitive
+output units `bungkus` and `puyer` use one ITM005 lembar per output unit. `qty_hasil`
+must be a positive whole quantity; unsupported/fractional counts fail without rounding.
+Other output units receive no packaging. Missing/inactive/misconfigured ITM005 fails
+atomically; no other Item is substituted. Existing editable group decisions are
+reconciled to this rule; removed groups stay removed and finalized carts stay frozen.
+Valid resolved packaging snapshots survive retries and later master-factor changes.
+Legacy mapping settings are neither consulted nor newly seeded.

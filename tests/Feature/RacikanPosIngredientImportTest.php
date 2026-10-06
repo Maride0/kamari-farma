@@ -71,7 +71,7 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->item = $this->item('OB-R2');
         $this->tablet = $this->unit($this->item, 'tablet', 1, true);
         $this->group = EResepRacikan::create(['id_racikan' => 'RAC-R2', 'id_eresep' => 'ER-R2',
-            'nama_racikan' => 'Puyer Demam', 'qty_hasil' => 10, 'satuan_hasil_snapshot' => 'bungkus',
+            'nama_racikan' => 'Puyer Demam', 'qty_hasil' => 10, 'satuan_hasil_snapshot' => 'kapsul',
             'aturan_pakai' => '3 kali sehari', 'urutan' => 1]);
         $this->ingredient = $this->ingredient();
         // These ingredient regressions use an explicit no-packaging fixture;
@@ -294,7 +294,7 @@ class RacikanPosIngredientImportTest extends TestCase
     public function test_same_item_from_two_groups_remains_two_distinct_rows(): void
     {
         $second = EResepRacikan::create(['id_racikan' => 'RAC-B', 'id_eresep' => 'ER-R2',
-            'nama_racikan' => 'Puyer Kedua', 'qty_hasil' => 3, 'satuan_hasil_snapshot' => 'bungkus', 'urutan' => 2]);
+            'nama_racikan' => 'Puyer Kedua', 'qty_hasil' => 3, 'satuan_hasil_snapshot' => 'kapsul', 'urutan' => 2]);
         $other = $this->ingredient(['id_racikan' => $second->id_racikan, 'qty' => '1.5']);
         $this->import();
         $details = $this->trx->detailTransaksis()->where('racikan_component_type', 'ingredient')->get();
@@ -595,15 +595,58 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->assertDatabaseCount('detail_transaksis', 0);
     }
 
-    public function test_cashier_ui_displays_clinical_batch_and_billing_resolution_without_importing_on_read(): void
+    public function test_opening_linked_cart_automatically_adds_normal_racikan_rows_idempotently(): void
     {
         $this->trx->update(['id_eresep' => 'ER-R2', 'id_pasien' => 'PS-R2']);
-        $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk()
-            ->assertSee('Puyer Demam')->assertSee('Total klinis: 5 tablet')->assertSee('Tagihan otomatis tersedia: 5 tablet');
-        $this->assertDatabaseCount('detail_transaksis', 0);
+        $url = route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]);
+        $response = $this->get($url)->assertOk()->assertSee('RACIKAN: Puyer Demam')
+            ->assertSee('data-racikan-component="ingredient"', false)->assertSee('data-racikan-component="fee"', false);
+        foreach (['Impor bahan', 'Tagihan otomatis tersedia', 'Bahan belum diimpor', 'Total klinis:', 'Resolusi bahan racikan selesai.'] as $text) {
+            $response->assertDontSee($text);
+        }
+        $before = $this->detail()->getAttributes();
+        $total = $this->trx->refresh()->total;
+        $this->get($url)->assertOk();
+        $this->assertSame($before, $this->detail()->getAttributes());
+        $this->assertSame(5, $this->detail()->qty);
+        $this->assertSame('automatic', $this->detail()->billing_resolution);
+        $this->assertSame($total, $this->trx->refresh()->total);
+        $this->assertSame(6000, $total);
+        $this->assertDatabaseCount('detail_transaksis', 2);
+        $this->assertDatabaseCount('transaksi_penjualans', 1);
+        $this->assertDatabaseCount('pembayarans', 0);
+        $this->assertDatabaseCount('jurnal_entries', 0);
+    }
+
+    public function test_manually_resolved_exception_becomes_a_normal_cart_row(): void
+    {
+        $this->ingredient->update(['satuan_snapshot' => 'mg']);
+        $this->trx->update(['id_eresep' => 'ER-R2', 'id_pasien' => 'PS-R2']);
+        $url = route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]);
+        $this->get($url)->assertOk()->assertSee('Perlu penyesuaian satuan')->assertSee('Konfirmasi');
+        $this->post($this->url(), $this->manualPayload($this->tablet->id, 2))->assertRedirect($url);
+        $response = $this->get($url)->assertOk()->assertDontSee('data-racikan-unresolved', false);
+        $row = explode('</tr>', explode('data-racikan-component="ingredient"', $response->getContent(), 2)[1], 2)[0];
+        $this->assertStringNotContainsString('manual', $row);
+        $this->assertStringNotContainsString('otomatis', $row);
+        $this->assertStringNotContainsString('data-qty-form', $row);
+        $this->assertStringNotContainsString('remove-item', $row);
+        $this->assertSame('manual', $this->detail()->billing_resolution);
+        $this->assertSame(2, $this->detail()->qty);
+    }
+
+    public function test_page_reconciliation_does_not_restore_removed_group_or_change_finalized_cart(): void
+    {
         $this->import();
-        $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk()
-            ->assertSee('Tagihan: 5 tablet')->assertSee('otomatis');
+        app(\App\Services\Kasir\RacikanPosComponentService::class)->removeGroup($this->trx, $this->group->id_racikan);
+        $url = route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]);
+        $this->get($url)->assertOk()->assertDontSee('data-racikan-component', false);
+        $this->assertDatabaseCount('detail_transaksis', 0);
+        $this->trx->forceFill(['finalized_at' => now()])->save();
+        $before = $this->trx->fresh()->getAttributes();
+        $this->get($url)->assertOk();
+        $this->assertSame($before, $this->trx->fresh()->getAttributes());
+        $this->assertDatabaseCount('detail_transaksis', 0);
     }
 
     public function test_manual_control_cannot_override_proven_automatic_batch_quantity(): void
@@ -620,7 +663,7 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->ingredient->update(['satuan_snapshot' => 'mg']);
         $this->import();
         $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk()
-            ->assertSee('Tetapkan tagihan')->assertSee('Satuan tagihan')->assertSee('Jumlah tagihan');
+            ->assertSee('Perlu penyesuaian satuan')->assertSee('Konfirmasi')->assertSee('Satuan tagihan')->assertSee('Jumlah tagihan');
         $this->assertDatabaseCount('detail_transaksis', 0);
     }
 

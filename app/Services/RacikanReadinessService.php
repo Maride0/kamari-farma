@@ -103,6 +103,13 @@ class RacikanReadinessService
             if ($packaging && $packaging->kode_akun_pendapatan !== '416') {
                 $errors[] = 'Akun pendapatan kemasan harus 416.';
             }
+            if ($packagingId !== RacikanPosComponentService::PACKAGING_ITEM_ID) {
+                $errors[] = 'Kemasan racikan harus ITM005 — Kertas Perkamen.';
+            }
+            $default = $packaging?->itemUnits()->with('satuan')->where('is_default', true)->first();
+            if (! $default || $default->satuan?->kode !== 'lembar' || (int) $default->factor_to_base !== 1) {
+                $errors[] = 'Satuan jual Kertas Perkamen harus lembar dengan faktor 1.';
+            }
             $add('Packaging '.$packagingId, $errors === [], implode(' ', $errors) ?: 'Master kemasan siap; stok kebutuhan transaksi tetap divalidasi saat penjualan.');
         }
 

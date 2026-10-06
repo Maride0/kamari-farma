@@ -139,7 +139,7 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertDatabaseCount('racikan_pos_groups', 0);
     }
 
-    public function test_manual_packaging_persists_group_provenance_and_billing_snapshots(): void
+    public function test_automatic_packaging_persists_group_provenance_and_billing_snapshots(): void
     {
         $this->import();
         $this->package();
@@ -151,7 +151,7 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame('packaging', $detail->racikan_component_type);
         $this->assertSame('eresep', $detail->source);
         $this->assertSame('lainnya', $detail->item_type_snapshot);
-        $this->assertSame('manual', $detail->billing_resolution);
+        $this->assertSame('automatic', $detail->billing_resolution);
         $this->assertSame(1, $detail->stock_factor_snapshot);
         $this->assertSame(10, $detail->qty);
         $this->assertSame(200, $detail->harga_satuan);
@@ -162,9 +162,8 @@ class RacikanPosPackagingFeeTest extends TestCase
     #[DataProvider('invalidPackagingTypes')]
     public function test_packaging_rejects_obat_and_jasa(string $type): void
     {
-        $this->import();
         $this->packaging->update(['tipe_item' => $type]);
-        $this->postPackaging( $this->choice())->assertUnprocessable();
+        $this->postJson($this->importUrl(), ['id_eresep' => 'ER-R3'])->assertUnprocessable();
         $this->assertSame(0, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
     }
 
@@ -204,7 +203,7 @@ class RacikanPosPackagingFeeTest extends TestCase
         return ['zero' => [0], 'fraction' => [1.5], 'fraction string' => ['1.5'], 'negative' => [-1], 'missing' => [null]];
     }
 
-    public function test_automatic_packaging_uses_explicit_mapping_and_whole_output_count(): void
+    public function test_automatic_packaging_uses_canonical_item_and_whole_output_count(): void
     {
         $this->mapping();
         $result = $this->import();
@@ -214,22 +213,22 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame('lembar', $this->pack()->satuan_snapshot);
     }
 
-    public function test_no_mapping_does_not_infer_sheets_from_bungkus(): void
+    public function test_bungkus_automatically_uses_perkamen_without_mapping(): void
     {
-        $this->assertFalse($this->import()['resolved']);
-        $this->assertSame(0, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
-        $this->postPackaging( ['mode' => 'automatic'])->assertUnprocessable();
+        $this->assertTrue($this->import()['resolved']);
+        $this->assertSame(10, $this->pack()->qty);
+        $this->postPackaging(['mode' => 'none'])->assertUnprocessable();
     }
 
     public function test_fractional_output_or_non_single_sheet_sale_unit_is_not_automatic(): void
     {
-        $this->mapping();
         $this->group->update(['qty_hasil' => '10.5']);
-        $this->assertFalse($this->import()['resolved']);
-        $this->postPackaging( ['mode' => 'automatic'])->assertUnprocessable();
+        $this->postJson($this->importUrl(), ['id_eresep' => 'ER-R3'])->assertUnprocessable();
+        $this->assertDatabaseCount('detail_transaksis', 0);
         $this->group->update(['qty_hasil' => 10]);
         $this->sheet->update(['factor_to_base' => 10]);
-        $this->postPackaging( ['mode' => 'automatic'])->assertUnprocessable();
+        $this->postJson($this->importUrl(), ['id_eresep' => 'ER-R3'])->assertUnprocessable();
+        $this->assertDatabaseCount('detail_transaksis', 0);
     }
 
     public function test_packaging_without_purchased_ingredient_is_rejected(): void
@@ -239,23 +238,20 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertDatabaseCount('detail_transaksis', 0);
     }
 
-    public function test_marker_waits_for_packaging_decision_then_completes(): void
+    public function test_marker_completes_with_automatic_packaging(): void
     {
         $this->import();
         $state = $this->trx->racikanPosGroups()->sole();
         $this->assertNotNull($state->ingredients_resolved_at);
-        $this->assertNull($state->packaging_required);
-        $this->assertNull($this->trx->refresh()->racikan_pos_resolved_at);
-        $this->package();
-        $this->assertTrue($state->refresh()->packaging_required);
+        $this->assertTrue($state->packaging_required);
         $this->assertNotNull($state->packaging_resolved_at);
         $this->assertNotNull($this->trx->refresh()->racikan_pos_resolved_at);
     }
 
-    public function test_explicit_no_packaging_decision_is_persisted_without_fabricating_materials(): void
+    public function test_bottle_output_records_no_packaging_without_cashier_decision(): void
     {
+        $this->group->update(['satuan_hasil_snapshot' => 'botol']);
         $this->import();
-        $this->postPackaging( ['mode' => 'none'])->assertOk()->assertJson(['resolved' => true]);
         $this->assertFalse($this->trx->racikanPosGroups()->sole()->packaging_required);
         $this->assertSame(0, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
     }
@@ -273,28 +269,28 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame(1, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
     }
 
-    public function test_packaging_correction_changes_qty_only_through_resolution_flow(): void
+    public function test_cashier_cannot_override_output_derived_packaging_quantity(): void
     {
         $this->import();
         $this->package();
         $id = $this->pack()->id_detail;
         $choice = $this->choice();
         $choice['qty'] = 12;
-        $this->postPackaging( $choice)->assertOk();
+        $this->postPackaging( $choice)->assertUnprocessable();
         $this->assertSame($id, $this->pack()->id_detail);
-        $this->assertSame(12, $this->pack()->qty);
-        $this->assertSame(12400, $this->trx->refresh()->total);
+        $this->assertSame(10, $this->pack()->qty);
+        $this->assertSame(12000, $this->trx->refresh()->total);
     }
 
-    public function test_explicit_packaging_re_resolution_can_replace_item_identity_atomically(): void
+    public function test_cashier_cannot_substitute_another_packaging_item(): void
     {
         $this->import();
         $this->package();
         $other = Item::create(['id_item' => 'ITM-B', 'nama_item' => 'Kemasan lain', 'tipe_item' => 'lainnya',
             'satuan' => 'pcs', 'harga_default' => 300, 'stok' => 1000, 'kode_akun_pendapatan' => '416', 'is_active' => true]);
         $unit = $this->unit($other, 'pcs', 1, true);
-        $this->postPackaging( ['mode' => 'manual', 'id_item' => 'ITM-B', 'item_unit_id' => $unit->id, 'qty' => 2])->assertOk();
-        $this->assertSame('ITM-B', $this->pack()->id_item);
+        $this->postPackaging( ['mode' => 'manual', 'id_item' => 'ITM-B', 'item_unit_id' => $unit->id, 'qty' => 2])->assertUnprocessable();
+        $this->assertSame('ITM005', $this->pack()->id_item);
         $this->assertSame(1, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
     }
 
@@ -336,12 +332,13 @@ class RacikanPosPackagingFeeTest extends TestCase
 
     public function test_removal_is_remembered_while_other_group_still_unresolved(): void
     {
-        $this->group('RAC-B');
+        $other = $this->group('RAC-B');
+        $other->ingredients()->update(['satuan_snapshot' => 'mg']);
         $this->import();
         $this->postJson($this->removeUrl(), [])->assertOk()->assertJson(['resolved' => false]);
         $this->import();
         $this->assertSame(0, $this->trx->detailTransaksis()->where('e_resep_racikan_ingredient_id', $this->ingredient->id)->count());
-        $this->assertSame(1, $this->trx->detailTransaksis()->where('racikan_component_type', 'fee')->count());
+        $this->assertSame(0, $this->trx->detailTransaksis()->where('racikan_component_type', 'fee')->count());
     }
 
     #[DataProvider('genericComponentMutations')]
@@ -405,15 +402,15 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertDatabaseCount('jurnal_entries', 0);
     }
 
-    public function test_owned_nondefault_packaging_unit_uses_existing_price_and_stock_factor(): void
+    public function test_cashier_cannot_replace_lembar_with_nondefault_packaging_unit(): void
     {
         $this->import();
         $unit = $this->unit($this->packaging, 'pak', 10, false);
-        $this->postPackaging( ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $unit->id, 'qty' => 2])->assertOk();
-        $this->assertSame(10, $this->pack()->stock_factor_snapshot);
-        $this->assertSame(2000, $this->pack()->harga_satuan);
+        $this->postPackaging( ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $unit->id, 'qty' => 2])->assertUnprocessable();
+        $this->assertSame(1, $this->pack()->stock_factor_snapshot);
+        $this->assertSame(200, $this->pack()->harga_satuan);
         app(TransaksiPostingService::class)->finalize($this->trx);
-        $this->assertSame(980, $this->packaging->refresh()->stok);
+        $this->assertSame(990, $this->packaging->refresh()->stok);
     }
 
     public function test_finalized_cart_rejects_group_removal_packaging_and_fee_sync(): void
@@ -462,6 +459,7 @@ class RacikanPosPackagingFeeTest extends TestCase
     public function test_pending_packaging_blocks_finalization_even_if_marker_is_forged(): void
     {
         $this->import();
+        $this->trx->racikanPosGroups()->update(['packaging_required' => null, 'packaging_resolved_at' => null]);
         $this->trx->update(['racikan_pos_resolved_at' => now()]);
         $this->postJson(route('kasir.transaksi.finalize', $this->trx->id_transaksi))->assertUnprocessable();
         $this->assertSame(1000, $this->medicine->refresh()->stok);
@@ -478,10 +476,9 @@ class RacikanPosPackagingFeeTest extends TestCase
 
     public function test_insufficient_packaging_stock_rolls_back_resolution_and_marker(): void
     {
-        $this->import();
         $this->packaging->update(['stok' => 9]);
-        $this->postPackaging( $this->choice())->assertUnprocessable();
-        $this->assertSame(0, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
+        $this->postJson($this->importUrl(), ['id_eresep' => 'ER-R3'])->assertUnprocessable();
+        $this->assertDatabaseCount('detail_transaksis', 0);
         $this->assertNull($this->trx->refresh()->racikan_pos_resolved_at);
     }
 
@@ -565,7 +562,7 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame(200, $this->packaging->refresh()->harga_default);
         $this->assertSame(1000, $this->packaging->stok);
         $this->assertSame(1, $this->packaging->itemUnits()->count());
-        $this->assertSame('{}', Setting::get('racikan_packaging_mappings'));
+        $this->assertNull(Setting::get('racikan_packaging_mappings'));
     }
 
     public function test_legacy_unit_seeder_rerun_preserves_explicit_racikan_master_units(): void
@@ -632,9 +629,15 @@ class RacikanPosPackagingFeeTest extends TestCase
     {
         $this->import();
         $this->get(route('kasir.pos.index', ['trx' => 'TRX-R3']))->assertOk()->assertSee('Puyer RAC-A')
-            ->assertSee('Keputusan kemasan belum selesai')->assertSee('Hapus seluruh racikan')->assertSee('Tetapkan kemasan');
+            ->assertSee('<tr class="hover:bg-slate-50" data-racikan-group>', false)
+            ->assertDontSee('<tr class="bg-slate-50" data-racikan-group>', false)
+            ->assertSee('RACIKAN: Puyer RAC-A')->assertSee('py-2 pl-8 pr-4', false)
+            ->assertDontSee('Pilih kemasan')->assertSee('Hapus')->assertDontSee('Hapus racikan')
+            ->assertSee('action="'.$this->removeUrl().'"', false)
+            ->assertSee('<button type="submit" class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap">Hapus</button>', false)
+            ->assertDontSee('Tidak memerlukan kemasan');
         $this->package();
-        $this->get(route('kasir.pos.index', ['trx' => 'TRX-R3']))->assertOk()->assertSee('Kertas Perkamen')->assertSee('1 kali per transaksi');
+        $this->get(route('kasir.pos.index', ['trx' => 'TRX-R3']))->assertOk()->assertSee('Kertas Perkamen')->assertSee('data-racikan-component="packaging"', false)->assertSee('data-racikan-component="fee"', false)->assertSee('JASA RACIK')->assertDontSee('1 kali per transaksi');
     }
 
     public function test_new_group_state_migration_rollback_preserves_existing_transactions(): void
@@ -648,6 +651,60 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertDatabaseCount('racikan_pos_groups', 0);
     }
 
+    #[DataProvider('outputUnits')]
+    public function test_output_unit_rule_is_exact_and_case_insensitive(string $unit, bool $required): void
+    {
+        $this->group->update(['satuan_hasil_snapshot' => $unit]);
+        $this->assertTrue($this->import()['resolved']);
+        $this->assertSame($required ? 1 : 0, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
+        $this->assertSame($required, $this->trx->racikanPosGroups()->sole()->packaging_required);
+    }
+
+    public static function outputUnits(): array
+    {
+        return [[' BUNGKUS ', true], ['puyer', true], ['Puyer', true], ['botol', false], ['kapsul', false], ['bungkus besar', false]];
+    }
+
+    public function test_unrelated_legacy_mapping_does_not_select_other_materials(): void
+    {
+        Setting::set('racikan_packaging_mappings', json_encode(['bungkus' => ['id_item' => 'OB-R3', 'unit_code' => 'tablet', 'units_per_output' => 4]]));
+        $this->import();
+        $this->assertSame('ITM005', $this->pack()->id_item);
+        $this->assertSame(10, $this->pack()->qty);
+    }
+
+    public function test_missing_canonical_master_fails_atomically_without_substitution(): void
+    {
+        $this->packaging->delete();
+        $this->postJson($this->importUrl(), ['id_eresep' => 'ER-R3'])->assertUnprocessable()->assertDontSee('SQLSTATE');
+        $this->assertDatabaseCount('detail_transaksis', 0);
+        $this->assertDatabaseCount('racikan_pos_groups', 0);
+    }
+
+    public function test_old_cashier_omission_is_replaced_by_automatic_policy(): void
+    {
+        $this->import();
+        $this->pack()->delete();
+        $this->trx->racikanPosGroups()->update(['packaging_required' => false]);
+        $this->package();
+        $this->assertSame('ITM005', $this->pack()->id_item);
+        $this->assertSame(10, $this->pack()->qty);
+        $this->assertTrue($this->trx->racikanPosGroups()->sole()->packaging_required);
+    }
+
+    public function test_legacy_unrelated_packaging_is_replaced_only_on_editable_reconciliation(): void
+    {
+        $this->import();
+        $other = Item::create(['id_item' => 'ITM-GLOVES', 'nama_item' => 'Sarung Tangan', 'tipe_item' => 'lainnya',
+            'satuan' => 'pcs', 'harga_default' => 300, 'stok' => 1000, 'kode_akun_pendapatan' => '416', 'is_active' => true]);
+        $this->pack()->update(['id_item' => $other->id_item, 'satuan_snapshot' => 'pcs']);
+        $this->package();
+        $this->assertSame('ITM005', $this->pack()->id_item);
+        $this->assertSame(1, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
+        $this->get(route('kasir.pos.index', ['trx' => 'TRX-R3']))->assertOk()->assertDontSee('Sarung Tangan')
+            ->assertDontSee('name="mode"', false)->assertDontSee('name="expected_packaging"', false);
+    }
+
     private function import(): array
     {
         return app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
@@ -655,7 +712,7 @@ class RacikanPosPackagingFeeTest extends TestCase
 
     private function package(string $groupId = 'RAC-A'): void
     {
-        app(RacikanPosComponentService::class)->resolvePackaging($this->trx, $groupId, $this->choice());
+        app(RacikanPosComponentService::class)->synchronize($this->trx);
     }
 
     private function choice(): array
@@ -680,7 +737,6 @@ class RacikanPosPackagingFeeTest extends TestCase
 
     private function postPackaging(array $choice)
     {
-        $choice['expected_packaging'] ??= app(RacikanPosComponentService::class)->packagingToken($this->trx, 'RAC-A');
         return $this->postJson($this->packageUrl(), $choice);
     }
 

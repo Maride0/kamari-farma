@@ -116,6 +116,7 @@ class KasirPosController extends Controller
         ];
 
         $materialLoadError = null;
+        $racikanLoadError = null;
         if ($selected) {
             try {
                 app(RmeMaterialImportService::class)->reconcile($selected);
@@ -124,6 +125,14 @@ class KasirPosController extends Controller
                 $materialLoadError = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang dan coba kembali.';
             } catch (RuntimeException $exception) {
                 $materialLoadError = $exception->getMessage();
+            }
+            try {
+                app(RacikanIngredientImportService::class)->reconcile($selected);
+            } catch (\Illuminate\Database\QueryException $exception) {
+                report($exception);
+                $racikanLoadError = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang dan coba kembali.';
+            } catch (RuntimeException $exception) {
+                $racikanLoadError = $exception->getMessage();
             }
             $selected->refresh()->load('detailTransaksis.item.itemUnits.satuan');
             $cartItems = $selected->detailTransaksis;
@@ -191,12 +200,10 @@ class KasirPosController extends Controller
             'paidTransaksi' => $paidTransaksi,
             'isPaidScreen' => $isPaidScreen,
             'materialLoadError' => $materialLoadError,
+            'racikanLoadError' => $racikanLoadError,
             'rmeMaterials' => $selected ? app(RmeMaterialImportService::class)->describe($selected) : collect(),
             'racikanIngredients' => $selected ? app(RacikanIngredientImportService::class)->describe($selected) : collect(),
             'racikanGroupStates' => $selected ? $selected->racikanPosGroups()->with('racikan')->get()->keyBy('e_resep_racikan_id') : collect(),
-            'packagingItems' => $selected && ! $isLocked
-                ? Item::with('itemUnits.satuan')->where('tipe_item', 'lainnya')->where('is_active', true)->orderBy('nama_item')->get()
-                : collect(),
             'racikanPrescriptions' => $selected && ! $selected->id_eresep && ! $isLocked
                 ? EResep::with('pasien')->where('status_eresep', 'final')->whereHas('racikans')
                     ->whereDoesntHave('items')->latest()->limit(30)->get()
@@ -1082,23 +1089,13 @@ class KasirPosController extends Controller
         if ($request->expectsJson()) {
             return response()->json($result);
         }
-        return redirect()->route('kasir.pos.index', ['trx' => $id_transaksi])
-            ->with('pos_warning', $result['resolved']
-                ? 'Resolusi bahan racikan selesai.'
-                : 'Resolusi racikan belum lengkap. Periksa bahan dan keputusan kemasan setiap kelompok.');
+        return redirect()->route('kasir.pos.index', ['trx' => $id_transaksi]);
     }
 
     public function resolveRacikanPackaging(Request $request, string $id_transaksi, string $racikan, RacikanPosComponentService $service): JsonResponse|RedirectResponse
     {
         $this->requireKasir();
-        $choice = $request->validate([
-            'mode' => ['required', 'in:manual,automatic,none'],
-            'expected_packaging' => ['required', 'string', 'size:64'],
-            'id_item' => ['required_if:mode,manual', 'string'],
-            'item_unit_id' => ['required_if:mode,manual', 'integer', 'min:1'],
-            'qty' => ['required_if:mode,manual', 'integer', 'min:1', 'max:2147483647'],
-        ]);
-        return $this->racikanAction($request, $id_transaksi, fn ($trx) => $service->resolvePackaging($trx, $racikan, $choice));
+        return $this->racikanAction($request, $id_transaksi, fn ($trx) => $service->resolvePackaging($trx, $racikan, []));
     }
 
     public function removeRacikanGroup(Request $request, string $id_transaksi, string $racikan, RacikanPosComponentService $service): JsonResponse|RedirectResponse
@@ -1365,6 +1362,7 @@ class KasirPosController extends Controller
 
         if ($eResep && $eResep->status_eresep === 'final') {
             $this->importPrescriptionOnce($trx, $eResep);
+            app(RacikanIngredientImportService::class)->reconcile($trx->fresh());
         }
 
         if ($rme->layanan()->whereHas('materials')->exists()) {

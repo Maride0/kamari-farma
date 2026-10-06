@@ -1,0 +1,94 @@
+<tr class="hover:bg-slate-50" @if ($detail->racikan_component_type) data-racikan-component="{{ $detail->racikan_component_type }}" @endif>
+    <td class="{{ ($subordinate ?? false) ? 'py-2 pl-8 pr-4' : 'px-4 py-2' }}">
+        <div class="flex min-w-0 items-start gap-2 text-sm font-semibold text-slate-800">
+            <span class="min-w-0 flex-1 font-semibold leading-snug whitespace-normal break-words">
+                {{ $detail->nama_item_snapshot ?? $detail->item?->nama_item ?? '-' }}
+            </span>
+        </div>
+        <div class="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-slate-500">
+            @if ($detail->racikan_component_type === null && $detail->rme_layanan_material_id === null)
+                <span class="min-w-0 whitespace-normal break-words">ID: {{ $detail->id_item ?? '-' }}</span>
+            @endif
+            @if ($detail->source === 'eresep' && $detail->racikan_component_type === null)
+                <span class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                    E-Resep
+                </span>
+            @endif
+            @if (! empty($detail->keterangan))
+                <span class="min-w-0 whitespace-normal break-words text-xs text-slate-500">
+                    {{ $detail->keterangan }}
+                </span>
+            @endif
+        </div>
+    </td>
+    <td class="px-4 py-2 text-right text-sm text-slate-700 tabular-nums whitespace-nowrap">
+        Rp {{ number_format($detail->harga_satuan ?? 0, 0, ',', '.') }}
+    </td>
+    <td class="px-4 py-2 text-center">
+        @php
+            $isServiceItem = ($detail->item?->tipe_item ?? '') === 'jasa'
+                || str_starts_with((string) $detail->id_item, 'JSA');
+            $defaultUnit = collect($detail->item?->itemUnits ?? [])
+                ->firstWhere('is_default', true)
+                ?? collect($detail->item?->itemUnits ?? [])->first();
+            $unitSelected = strtolower(
+                $detail->satuan_snapshot
+                ?? $defaultUnit?->satuan?->kode
+                ?? $detail->item?->satuan
+                ?? 'unit'
+            );
+        @endphp
+        @if ($detail->racikan_component_type !== null)
+            <span class="text-sm text-slate-700 tabular-nums">{{ $detail->qty }}</span>
+        @else
+        <form
+            method="POST"
+            action="{{ route('kasir.pos.items.qty', [$selected->id_transaksi, $detail->id_detail]) }}"
+            class="flex items-center justify-center"
+            data-qty-form
+        >
+            @csrf
+            <input
+                type="number"
+                name="qty"
+                min="1"
+                value="{{ $detail->qty }}"
+                class="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-sm tabular-nums focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                data-qty-input
+                data-cart-control="quantity"
+                @if ($cartEditingDisabled || $detail->racikan_component_type !== null || $detail->rme_layanan_material_id !== null) disabled @endif
+            />
+        </form>
+        @endif
+    </td>
+    <td class="px-4 py-2 text-sm text-slate-700">
+        @if ($isServiceItem)
+            <span class="text-slate-400">-</span>
+        @else
+            <span class="text-slate-700" data-cart-control="unit">
+                {{ strtoupper($unitSelected) }}
+            </span>
+        @endif
+    </td>
+    <td class="px-4 py-2 text-right text-sm font-semibold text-slate-800 tabular-nums whitespace-nowrap">
+        Rp {{ number_format($detail->subtotal ?? 0, 0, ',', '.') }}
+    </td>
+    <td class="px-4 py-2 text-right whitespace-nowrap">
+        @if ($detail->racikan_component_type === null)
+        <form
+            method="POST"
+            action="{{ route('kasir.pos.items.remove', [$selected->id_transaksi, $detail->id_detail]) }}"
+        >
+            @csrf
+            <button
+                type="submit"
+                data-cart-control="remove-item"
+                class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap"
+                @if ($cartEditingDisabled || $detail->racikan_component_type !== null || $detail->rme_layanan_material_id !== null) disabled @endif
+            >
+                Hapus
+            </button>
+        </form>
+        @endif
+    </td>
+</tr>

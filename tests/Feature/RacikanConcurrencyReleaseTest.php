@@ -76,16 +76,13 @@ class RacikanConcurrencyReleaseTest extends TestCase
     private function purchase(): void
     {
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
-        foreach ($this->trx->racikanPosGroups()->where('is_removed', false)->get() as $state) {
-            app(RacikanPosComponentService::class)->resolvePackaging($this->trx, $state->e_resep_racikan_id,
-                ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $this->sheet->id, 'qty' => 10]);
-        }
+
     }
 
     private function choice(): array
     {
         return ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $this->sheet->id, 'qty' => 10,
-            'expected_packaging' => app(RacikanPosComponentService::class)->packagingToken($this->trx, 'RAC-A')];
+            'expected_packaging' => str_repeat('0', 64)];
     }
 
     public function test_ingredient_and_fee_retries_preserve_distinct_sources(): void
@@ -134,22 +131,22 @@ class RacikanConcurrencyReleaseTest extends TestCase
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
         $choice = $this->choice();
         $url = route('kasir.pos.racikan.packaging', ['TRX-R3', 'RAC-A']);
-        $this->postJson($url, $choice)->assertOk();
+        $this->postJson($url, $choice)->assertUnprocessable();
         $id = $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->sole()->id_detail;
-        $this->postJson($url, $choice)->assertOk();
+        $this->postJson($url, $choice)->assertUnprocessable();
         $choice['qty'] = 9;
-        $this->postJson($url, $choice)->assertUnprocessable()->assertJsonFragment(['message' => 'Pilihan kemasan sudah berubah. Muat ulang transaksi sebelum memperbarui kemasan.']);
+        $this->postJson($url, $choice)->assertUnprocessable();
         $row = $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->sole();
         $this->assertSame($id, $row->id_detail);
         $this->assertSame(10, $row->qty);
     }
 
-    public function test_packaging_http_requires_current_token(): void
+    public function test_retired_packaging_http_rejects_without_any_selection_payload(): void
     {
         $this->purchase();
         $choice = $this->choice();
         unset($choice['expected_packaging']);
-        $this->postJson(route('kasir.pos.racikan.packaging', ['TRX-R3', 'RAC-A']), $choice)->assertUnprocessable()->assertJsonValidationErrors('expected_packaging');
+        $this->postJson(route('kasir.pos.racikan.packaging', ['TRX-R3', 'RAC-A']), $choice)->assertUnprocessable()->assertJsonValidationErrors('racikan');
     }
 
     public function test_removal_wins_before_packaging_or_import_retry(): void
@@ -181,19 +178,20 @@ class RacikanConcurrencyReleaseTest extends TestCase
         $bundle = $this->unit($this->packaging, 'bundle', 10, false);
         $this->ingredient->update(['satuan_snapshot' => 'mg', 'qty' => 250]);
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3', [$this->ingredient->id => ['item_unit_id' => $strip->id, 'qty' => 2]]);
-        app(RacikanPosComponentService::class)->resolvePackaging($this->trx, 'RAC-A', ['mode' => 'manual', 'id_item' => 'ITM005', 'item_unit_id' => $bundle->id, 'qty' => 2]);
+
         $strip->update(['factor_to_base' => 12]);
-        $bundle->update(['factor_to_base' => 12]);
+        $this->sheet->update(['factor_to_base' => 12]);
         app(TransaksiPostingService::class)->finalize($this->trx);
         app(TransaksiPostingService::class)->finalize($this->trx);
         $this->assertSame(980, $this->medicine->refresh()->stok);
-        $this->assertSame(980, $this->packaging->refresh()->stok);
+        $this->assertSame(990, $this->packaging->refresh()->stok);
         $this->assertSame(123, Item::find('JSA010')->stok);
     }
 
     #[DataProvider('paymentMethods')]
     public function test_incomplete_racikan_cannot_initiate_payment(string $method): void
     {
+        $this->ingredient->update(['satuan_snapshot' => 'mg']);
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
         try {
             app(PaymentService::class)->{$method}('TRX-R3');
@@ -347,7 +345,8 @@ class RacikanConcurrencyReleaseTest extends TestCase
             'stock' => $this->packaging->update(['stok' => 0]),
         };
         $this->postJson(route('kasir.pos.racikan.packaging', ['TRX-R3', 'RAC-A']), $choice)->assertUnprocessable()->assertDontSee('SQLSTATE');
-        $this->assertSame(0, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
+        $this->assertSame(1, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
+        $this->assertSame('ITM005', $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->sole()->id_item);
     }
 
     public static function packagingFailures(): array

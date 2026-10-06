@@ -7,7 +7,6 @@ use App\Models\CoaHeader;
 use App\Models\Item;
 use App\Models\ItemUnit;
 use App\Models\Satuan;
-use App\Models\Setting;
 use App\Services\Kasir\RacikanPosComponentService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -59,7 +58,6 @@ class RacikanPosMasterSeeder extends Seeder
                 $packaging->update(['kode_akun_pendapatan' => '416']);
             }
             $this->createUnitForNewItem($packaging, 'lembar');
-            Setting::firstOrCreate(['key' => 'racikan_packaging_mappings'], ['value' => '{}']);
         });
     }
 

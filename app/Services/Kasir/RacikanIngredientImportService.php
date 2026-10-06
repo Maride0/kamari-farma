@@ -136,13 +136,28 @@ class RacikanIngredientImportService
         });
     }
 
-    /** Read-only information for the cashier; visiting POS never imports. */
+    /** Reconcile only the prescription already authoritatively linked to this cart. */
+    public function reconcile(TransaksiPenjualan $transaction): void
+    {
+        DB::transaction(function () use ($transaction) {
+            $trx = TransaksiPenjualan::whereKey($transaction->id_transaksi)->lockForUpdate()->firstOrFail();
+            if ($this->cart->isLocked($trx) || ! $trx->id_eresep) {
+                return;
+            }
+            $prescription = EResep::whereKey($trx->id_eresep)->first();
+            if ($prescription?->status_eresep === 'final' && $prescription->racikans()->whereHas('ingredients')->exists()) {
+                $this->import($trx, $prescription->id_eresep);
+            }
+        });
+    }
+
+    /** Read-only information for the transaction list. */
     public function describe(TransaksiPenjualan $trx): Collection
     {
         if (! $trx->id_eresep || $trx->eResep?->status_eresep !== 'final') {
             return collect();
         }
-        $details = $trx->detailTransaksis()->whereNotNull('e_resep_racikan_ingredient_id')->get()
+        $details = $trx->detailTransaksis()->with('item.itemUnits.satuan')->whereNotNull('e_resep_racikan_ingredient_id')->get()
             ->keyBy('e_resep_racikan_ingredient_id');
         $states = $trx->racikanPosGroups()->get()->keyBy('e_resep_racikan_id');
 

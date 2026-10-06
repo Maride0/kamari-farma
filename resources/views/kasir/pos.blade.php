@@ -155,14 +155,30 @@
                     @if ($materialLoadError)
                         <div class="mt-4 text-sm text-amber-700">{{ $materialLoadError }}</div>
                     @endif
-                    @include('kasir.partials.racikan-billing')
+                    @if ($racikanLoadError)
+                        <div class="mt-4 text-sm text-amber-700">{{ $racikanLoadError }}</div>
+                    @endif
+                    @if ($selected && ! $selected->id_eresep && $racikanPrescriptions->isNotEmpty() && ! $cartEditingDisabled)
+                        <form method="POST" action="{{ route('kasir.pos.racikan.import', $selected->id_transaksi) }}" class="mt-4 flex flex-wrap items-center gap-2">
+                            @csrf
+                            <label class="text-sm text-slate-700">Resep
+                                <select name="id_eresep" required class="rounded border border-slate-200 p-2">
+                                    <option value="">Pilih resep</option>
+                                    @foreach ($racikanPrescriptions as $prescription)
+                                        <option value="{{ $prescription->id_eresep }}">{{ $prescription->pasien?->nama_pasien ?? 'Resep' }} — {{ $prescription->tgl_eresep?->format('d-m-Y') }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <button class="rounded border border-slate-300 px-3 py-2 text-sm text-slate-700">Gunakan resep</button>
+                        </form>
+                    @endif
 
                     <div class="mt-4">
                         @if (! $selected)
                             <div class="flex min-h-[320px] h-full items-center justify-center rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
                                 Pilih transaksi di sisi kiri untuk mulai.
                             </div>
-                        @elseif ($cartItems->isEmpty())
+                        @elseif ($cartItems->isEmpty() && $racikanIngredients->isEmpty() && $rmeMaterials->isEmpty())
                             <div class="flex min-h-[320px] h-full items-center justify-center rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
                                 Belum ada barang di transaksi ini.
                             </div>
@@ -180,95 +196,8 @@
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100 bg-white">
-                                        @foreach ($cartItems->whereNull('rme_layanan_material_id') as $detail)
-                                            <tr class="hover:bg-slate-50">
-                                                <td class="px-4 py-2">
-                                                    <div class="flex min-w-0 items-start gap-2 text-sm font-semibold text-slate-800">
-                                                        <span class="min-w-0 flex-1 font-semibold leading-snug whitespace-normal break-words">
-                                                            {{ $detail->nama_item_snapshot ?? $detail->item?->nama_item ?? '-' }}
-                                                        </span>
-                                                    </div>
-                                                    <div class="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-slate-500">
-                                                        @if ($detail->racikan_component_type === null && $detail->rme_layanan_material_id === null)
-                                                            <span class="min-w-0 whitespace-normal break-words">ID: {{ $detail->id_item ?? '-' }}</span>
-                                                        @endif
-                                                        @if ($detail->source === 'eresep')
-                                                            <span class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
-                                                                E-Resep
-                                                            </span>
-                                                        @endif
-                                                        @if (! empty($detail->keterangan))
-                                                            <span class="min-w-0 whitespace-normal break-words text-xs text-slate-500">
-                                                                {{ $detail->keterangan }}
-                                                            </span>
-                                                        @endif
-                                                    </div>
-                                                </td>
-                                                <td class="px-4 py-2 text-right text-sm text-slate-700 tabular-nums whitespace-nowrap">
-                                                    Rp {{ number_format($detail->harga_satuan ?? 0, 0, ',', '.') }}
-                                                </td>
-                                                <td class="px-4 py-2 text-center">
-                                                    @php
-                                                        $isServiceItem = ($detail->item?->tipe_item ?? '') === 'jasa'
-                                                            || str_starts_with((string) $detail->id_item, 'JSA');
-                                                        $defaultUnit = collect($detail->item?->itemUnits ?? [])
-                                                            ->firstWhere('is_default', true)
-                                                            ?? collect($detail->item?->itemUnits ?? [])->first();
-                                                        $unitSelected = strtolower(
-                                                            $detail->satuan_snapshot
-                                                            ?? $defaultUnit?->satuan?->kode
-                                                            ?? $detail->item?->satuan
-                                                            ?? 'unit'
-                                                        );
-                                                    @endphp
-                                                    <form
-                                                        method="POST"
-                                                        action="{{ route('kasir.pos.items.qty', [$selected->id_transaksi, $detail->id_detail]) }}"
-                                                        class="flex items-center justify-center"
-                                                        data-qty-form
-                                                    >
-                                                        @csrf
-                                                        <input
-                                                            type="number"
-                                                            name="qty"
-                                                            min="1"
-                                                            value="{{ $detail->qty }}"
-                                                            class="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-sm tabular-nums focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
-                                                            data-qty-input
-                                                            data-cart-control="quantity"
-                                                            @if ($cartEditingDisabled || $detail->racikan_component_type !== null || $detail->rme_layanan_material_id !== null) disabled @endif
-                                                        />
-                                                    </form>
-                                                </td>
-                                                <td class="px-4 py-2 text-sm text-slate-700">
-                                                    @if ($isServiceItem)
-                                                        <span class="text-slate-400">-</span>
-                                                    @else
-                                                        <span class="text-slate-700" data-cart-control="unit">
-                                                            {{ strtoupper($unitSelected) }}
-                                                        </span>
-                                                    @endif
-                                                </td>
-                                                <td class="px-4 py-2 text-right text-sm font-semibold text-slate-800 tabular-nums whitespace-nowrap">
-                                                    Rp {{ number_format($detail->subtotal ?? 0, 0, ',', '.') }}
-                                                </td>
-                                                <td class="px-4 py-2 text-right whitespace-nowrap">
-                                                    <form
-                                                        method="POST"
-                                                        action="{{ route('kasir.pos.items.remove', [$selected->id_transaksi, $detail->id_detail]) }}"
-                                                    >
-                                                        @csrf
-                                                        <button
-                                                            type="submit"
-                                                            data-cart-control="remove-item"
-                                                            class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap"
-                                                            @if ($cartEditingDisabled || $detail->racikan_component_type !== null || $detail->rme_layanan_material_id !== null) disabled @endif
-                                                        >
-                                                            Hapus
-                                                        </button>
-                                                    </form>
-                                                </td>
-                                            </tr>
+                                        @foreach ($cartItems->whereNull('rme_layanan_material_id')->whereNull('racikan_component_type') as $detail)
+                                            @include('kasir.partials.pos-item-row', ['detail' => $detail])
                                             @if ($detail->rme_layanan_id)
                                                 @include('kasir.partials.rme-material-billing', ['materials' => $rmeMaterials->where('service_id', $detail->rme_layanan_id)])
                                             @endif
@@ -278,6 +207,10 @@
                                                 <tr class="bg-slate-50"><td colspan="6" class="px-4 py-2 text-sm font-semibold text-slate-800">{{ $materials->first()['service_name'] }}</td></tr>
                                                 @include('kasir.partials.rme-material-billing', ['materials' => $materials])
                                             @endif
+                                        @endforeach
+                                        @include('kasir.partials.racikan-billing')
+                                        @foreach ($cartItems->where('racikan_component_type', 'fee') as $detail)
+                                            @include('kasir.partials.pos-item-row', ['detail' => $detail])
                                         @endforeach
                                     </tbody>
                                 </table>

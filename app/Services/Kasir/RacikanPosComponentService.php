@@ -9,7 +9,6 @@ use App\Models\EResepRacikanIngredient;
 use App\Models\Item;
 use App\Models\ItemUnit;
 use App\Models\RacikanPosGroup;
-use App\Models\Setting;
 use App\Models\TransaksiPenjualan;
 use App\Services\TransactionIdentityService;
 use App\Services\TransactionTotalService;
@@ -78,10 +77,37 @@ class RacikanPosComponentService
                 $state->ingredients_resolved_at = now();
                 $state->save();
             }
-            if (in_array($state->e_resep_racikan_id, $purchased, true) && $state->packaging_required === null) {
-                $automatic = $this->automaticPackaging($state->racikan);
-                if ($automatic !== null) {
-                    $this->writePackaging($trx, $state, $automatic['item'], $automatic['unit_id'], $automatic['qty'], 'automatic');
+            if (in_array($state->e_resep_racikan_id, $purchased, true)) {
+                $packaging = $trx->detailTransaksis()->where('racikan_component_type', 'packaging')
+                    ->where('e_resep_racikan_id', $state->e_resep_racikan_id)->get();
+                if (! $this->requiresPerkamen($state->racikan)) {
+                    $trx->detailTransaksis()->whereIn('id_detail', $packaging->pluck('id_detail'))->delete();
+                    if ($state->packaging_required !== false || ! $state->packaging_resolved_at) {
+                        $state->update(['packaging_required' => false, 'packaging_resolved_at' => now()]);
+                    }
+                } else {
+                    $qty = $this->packagingQuantity($state->racikan);
+                    $item = Item::whereKey(self::PACKAGING_ITEM_ID)->lockForUpdate()->first();
+                    if (! $item || ! $item->is_active || $item->tipe_item !== 'lainnya' || $item->harga_default <= 0
+                        || $item->kode_akun_pendapatan !== '416') {
+                        throw new RuntimeException('Kertas Perkamen (ITM005) belum siap: periksa tipe, status, harga, dan akun 416 pada master Item.');
+                    }
+                    $this->assertRevenue($item);
+                    $existing = $packaging->firstWhere('id_item', self::PACKAGING_ITEM_ID);
+                    if ($existing && $existing->qty === $qty && $existing->satuan_snapshot === 'lembar'
+                        && $existing->stock_factor_snapshot >= 1 && $existing->item_type_snapshot === 'lainnya'
+                        && $existing->kode_akun_pendapatan === '416') {
+                        // Keep already resolved price/unit/factor snapshots across retries.
+                        $trx->detailTransaksis()->whereIn('id_detail', $packaging->where('id_item', '!=', self::PACKAGING_ITEM_ID)->pluck('id_detail'))->delete();
+                        if ($state->packaging_required !== true || ! $state->packaging_resolved_at) {
+                            $state->update(['packaging_required' => true, 'packaging_resolved_at' => now()]);
+                        }
+                    } else {
+                        $automatic = $this->automaticPackaging($state->racikan);
+                        $this->writePackaging($trx, $state, $automatic['item'], $automatic['unit_id'], $automatic['qty'], 'automatic');
+                        $trx->detailTransaksis()->where('racikan_component_type', 'packaging')->where('e_resep_racikan_id', $state->e_resep_racikan_id)
+                            ->where('id_item', '!=', self::PACKAGING_ITEM_ID)->delete();
+                    }
                 }
             }
         }
@@ -117,69 +143,13 @@ class RacikanPosComponentService
         $trx->save();
     }
 
-    /** A packaging resolution explicitly replaces this group's previous choice. */
+    /** Retired cashier selection API: no request may substitute or omit packaging. */
     public function resolvePackaging(TransaksiPenjualan $transaction, string $groupId, array $choice): void
     {
-        DB::transaction(function () use ($transaction, $groupId, $choice) {
-            $trx = $this->lockEditable($transaction, [$choice['id_item'] ?? null]);
-            $group = $this->clinicalGroup($trx, $groupId);
-            $purchased = $this->purchasedGroups($trx, $this->details($trx));
-            if (! in_array($groupId, $purchased, true)) {
-                throw new RuntimeException('Kemasan memerlukan bahan racikan yang sudah dibeli.');
-            }
-            $state = $this->selectGroups($trx, collect([$group]))->get($groupId);
-            if ($state->is_removed) {
-                throw new RuntimeException('Racikan sudah dihapus dari pembelian.');
-            }
-            if (isset($choice['expected_packaging'])
-                && ! hash_equals($this->packagingToken($trx, $groupId), $choice['expected_packaging'])) {
-                // An identical replay can reuse the current row; conflicting stale choices cannot replace it.
-                $existing = $trx->detailTransaksis()->where('racikan_component_type', 'packaging')->where('e_resep_racikan_id', $groupId)->first();
-                $unit = ItemUnit::with('satuan')->find($choice['item_unit_id'] ?? null);
-                $identical = ($choice['mode'] ?? '') === 'none' && $state->packaging_required === false;
-                $identical = $identical || (($choice['mode'] ?? '') === 'manual' && $existing
-                    && $existing->id_item === ($choice['id_item'] ?? null)
-                    && $existing->qty === (int) ($choice['qty'] ?? 0)
-                    && $unit?->id_item === $existing->id_item
-                    && strtolower(trim((string) $unit?->satuan?->kode)) === $existing->satuan_snapshot);
-                if (! $identical) {
-                    throw new RuntimeException('Pilihan kemasan sudah berubah. Muat ulang transaksi sebelum memperbarui kemasan.');
-                }
-
-                return;
-            }
-            $mode = $choice['mode'] ?? '';
-            if ($mode === 'none') {
-                $trx->detailTransaksis()->where('racikan_component_type', 'packaging')->where('e_resep_racikan_id', $groupId)->delete();
-                $state->update(['packaging_required' => false, 'packaging_resolved_at' => now()]);
-            } elseif ($mode === 'automatic') {
-                $automatic = $this->automaticPackaging($group);
-                if ($automatic === null) {
-                    throw new RuntimeException('Pemetaan kemasan otomatis belum terverifikasi. Pilih kemasan dan jumlah secara manual.');
-                }
-                $this->writePackaging($trx, $state, $automatic['item'], $automatic['unit_id'], $automatic['qty'], 'automatic');
-            } elseif ($mode === 'manual') {
-                $item = Item::whereKey($choice['id_item'] ?? '')->lockForUpdate()->first();
-                if (! $item) {
-                    throw new RuntimeException('Item kemasan tidak ditemukan.');
-                }
-                $this->writePackaging($trx, $state, $item, $choice['item_unit_id'] ?? null, $choice['qty'] ?? null, 'manual');
-            } else {
-                throw ValidationException::withMessages(['racikan' => 'Pilih resolusi kemasan yang valid.']);
-            }
-            $this->synchronizeLocked($trx);
+        DB::transaction(function () use ($transaction) {
+            $this->lockEditable($transaction);
+            throw ValidationException::withMessages(['racikan' => 'Kemasan racikan ditentukan otomatis dari bentuk hasil racikan.']);
         });
-    }
-
-    /** Read-only optimistic token; no timestamp precision or schema dependency. */
-    public function packagingToken(TransaksiPenjualan $trx, string $groupId): string
-    {
-        $state = $trx->racikanPosGroups()->where('e_resep_racikan_id', $groupId)->first();
-        $rows = $trx->detailTransaksis()->where('racikan_component_type', 'packaging')
-            ->where('e_resep_racikan_id', $groupId)->orderBy('id_detail')
-            ->get(['id_detail', 'id_item', 'qty', 'satuan_snapshot', 'stock_factor_snapshot', 'harga_satuan', 'billing_resolution']);
-
-        return hash('sha256', json_encode([$state?->is_removed, $state?->packaging_required, $rows->toArray()]));
     }
 
     public function removeGroup(TransaksiPenjualan $transaction, string $groupId): void
@@ -227,6 +197,22 @@ class RacikanPosComponentService
                 }
 
                 continue;
+            }
+            $expectedPackaging = $this->requiresPerkamen($state->racikan);
+            if ($state->packaging_required !== $expectedPackaging) {
+                return false;
+            }
+            if ($expectedPackaging) {
+                $row = $groupPackaging->first();
+                try {
+                    $qty = $this->packagingQuantity($state->racikan);
+                } catch (RuntimeException $exception) {
+                    return false;
+                }
+                if (! $row || $row->id_item !== self::PACKAGING_ITEM_ID || $row->qty !== $qty
+                    || $row->satuan_snapshot !== 'lembar' || $row->kode_akun_pendapatan !== '416') {
+                    return false;
+                }
             }
             $required = $state->racikan->ingredients->modelKeys();
             if ($required === [] || ! $state->ingredients_resolved_at
@@ -357,26 +343,32 @@ class RacikanPosComponentService
         $state->update(['packaging_required' => true, 'packaging_resolved_at' => now()]);
     }
 
-    private function automaticPackaging(EResepRacikan $group): ?array
+    private function requiresPerkamen(EResepRacikan $group): bool
     {
-        $mappings = json_decode((string) Setting::get('racikan_packaging_mappings', '{}'), true);
-        $mapping = is_array($mappings) ? ($mappings[strtolower(trim($group->satuan_hasil_snapshot))] ?? null) : null;
-        if (! is_array($mapping) || ($mapping['units_per_output'] ?? null) !== 1) {
-            return null;
-        }
-        $total = BigDecimal::of($group->qty_hasil)->stripTrailingZeros();
-        if ($total->getScale() > 0 || $total->isLessThan(1) || $total->isGreaterThan(2147483647)) {
-            return null;
-        }
-        $item = Item::with('itemUnits.satuan')->whereKey($mapping['id_item'] ?? '')->lockForUpdate()->first();
-        $unit = $item?->sellingUnit();
-        if (! $item || $item->tipe_item !== 'lainnya' || ! $item->is_active || ! $unit || $unit->factor_to_base !== 1
-            || $item->itemUnits->where('is_default', true)->count() !== 1
-            || strtolower(trim((string) $unit->satuan?->kode)) !== strtolower(trim((string) ($mapping['unit_code'] ?? '')))) {
-            return null;
+        return in_array(strtolower(trim($group->satuan_hasil_snapshot)), ['bungkus', 'puyer'], true);
+    }
+
+    private function packagingQuantity(EResepRacikan $group): int
+    {
+        $qty = BigDecimal::of($group->qty_hasil)->stripTrailingZeros();
+        if ($qty->getScale() > 0 || $qty->isLessThan(1) || $qty->isGreaterThan(2147483647)) {
+            throw new RuntimeException('Jumlah hasil racikan bungkus/puyer harus bilangan bulat positif untuk Kertas Perkamen.');
         }
 
-        return ['item' => $item, 'unit_id' => $unit->id, 'qty' => $total->toInt()];
+        return $qty->toInt();
+    }
+
+    private function automaticPackaging(EResepRacikan $group): array
+    {
+        $qty = $this->packagingQuantity($group);
+        $item = Item::with('itemUnits.satuan')->whereKey(self::PACKAGING_ITEM_ID)->lockForUpdate()->first();
+        $unit = $item?->sellingUnit();
+        if (! $item || ! $unit || ! $unit->is_default || $unit->factor_to_base !== 1
+            || strtolower(trim((string) $unit->satuan?->kode)) !== 'lembar') {
+            throw new RuntimeException('ITM005 harus memiliki satuan penjualan lembar dengan faktor stok yang valid.');
+        }
+
+        return ['item' => $item, 'unit_id' => $unit->id, 'qty' => $qty];
     }
 
     private function clinicalGroup(TransaksiPenjualan $trx, string $groupId): EResepRacikan
@@ -406,13 +398,7 @@ class RacikanPosComponentService
         $ids[] = self::FEE_ITEM_ID;
         $groups = EResepRacikan::where('id_eresep', $prescriptionId)->get(['id_racikan', 'satuan_hasil_snapshot']);
         $ids = array_merge($ids, EResepRacikanIngredient::whereIn('id_racikan', $groups->modelKeys())->pluck('id_item')->all(), $additionalItems);
-        $mappings = json_decode((string) Setting::get('racikan_packaging_mappings', '{}'), true);
-        foreach ($groups as $group) {
-            $mapping = is_array($mappings) ? ($mappings[strtolower(trim((string) $group->satuan_hasil_snapshot))] ?? null) : null;
-            if (is_array($mapping)) {
-                $ids[] = $mapping['id_item'] ?? null;
-            }
-        }
+        $ids[] = self::PACKAGING_ITEM_ID;
         Item::whereIn('id_item', array_values(array_unique(array_filter($ids))))->orderBy('id_item')->lockForUpdate()->get();
     }
 
