@@ -155,6 +155,18 @@
                                     $historyIcd10 = $history->icd10Code
                                         ? $history->icd10Code->code.' - '.$history->icd10Code->name
                                         : '-';
+                                    $historyVitals = collect([
+                                        'tekanan_darah' => ['TD', 'mmHg'],
+                                        'nadi' => ['Nadi', 'kali/menit'],
+                                        'suhu' => ['Suhu', '°C'],
+                                        'rr' => ['RR', 'kali/menit'],
+                                        'spo2' => ['SpO2', '%'],
+                                        'berat_badan' => ['BB', 'kg'],
+                                        'lingkar_kepala' => ['Lingkar Kepala', 'cm'],
+                                        'lingkar_perut' => ['Lingkar Perut', 'cm'],
+                                        'lokasi_nyeri' => ['Lokasi Nyeri', ''],
+                                        'skala_nyeri' => ['Skala Nyeri', '/10'],
+                                    ])->filter(fn ($definition, $field) => $history->{$field} !== null && trim((string) $history->{$field}) !== '');
                                 @endphp
                                 <details class="group rounded-lg border border-slate-200 bg-slate-50" data-rme-history-entry="{{ $history->id_rme }}">
                                     <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm text-slate-700 [&::-webkit-details-marker]:hidden">
@@ -173,6 +185,19 @@
                                             <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Dokter</p>
                                             <p class="mt-1 whitespace-pre-line text-slate-800">{{ $historyDoctor }}</p>
                                         </div>
+                                        @if ($historyVitals->isNotEmpty())
+                                            <div class="rounded-lg border border-slate-100 bg-slate-50 p-3 sm:col-span-2" data-rme-history-vitals>
+                                                <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tanda Vital</p>
+                                                <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+                                                    @foreach ($historyVitals as $field => [$label, $unit])
+                                                        <div>
+                                                            <dt class="text-xs text-slate-500">{{ $label }}</dt>
+                                                            <dd class="font-medium text-slate-800">{{ $history->{$field} }}{{ $unit !== '' ? ' '.$unit : '' }}</dd>
+                                                        </div>
+                                                    @endforeach
+                                                </dl>
+                                            </div>
+                                        @endif
                                         <div>
                                             <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Subjective</p>
                                             <p class="mt-1 whitespace-pre-line text-slate-800">{{ $history->keluhan ?: '-' }}</p>

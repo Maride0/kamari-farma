@@ -105,6 +105,61 @@ class RmeMedicalHistoryTest extends TestCase
         $this->assertSame(1, substr_count($html, '>Riwayat Rekam Medis</p>'));
     }
 
+    public function test_historical_vitals_are_displayed_without_modifying_the_visit(): void
+    {
+        $doctor = $this->doctor('VITALS');
+        $patient = $this->patient('VITALS');
+        $current = $this->rme($doctor, $patient, Rme::STATUS_CLAIMED, 'CURRENT-VITALS');
+        $previous = $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'PREVIOUS-VITALS', 'Keluhan lama', [
+            'tekanan_darah' => '120/80', 'nadi' => 82, 'suhu' => 36.7, 'rr' => 18,
+            'spo2' => 98, 'berat_badan' => 65.5, 'lingkar_kepala' => 54.25,
+            'lingkar_perut' => 80.25, 'lokasi_nyeri' => 'Perut kanan', 'skala_nyeri' => 4,
+            'pemeriksaan' => 'Pemeriksaan lama', 'assessment' => 'Assessment lama', 'tindakan' => 'Plan lama',
+        ]);
+        $before = $previous->fresh()->getAttributes();
+        $history = $this->historyMarkup($this->getCurrentRme($doctor, $current));
+        foreach (['Tanda Vital', 'TD', '120/80 mmHg', 'Nadi', '82 kali/menit', 'Suhu', '36.7 °C',
+            'RR', '18 kali/menit', 'SpO2', '98 %', 'BB', '65.5 kg', 'Lingkar Kepala', '54.25 cm',
+            'Lingkar Perut', '80.25 cm', 'Lokasi Nyeri', 'Perut kanan', 'Skala Nyeri', '4 /10',
+            'Keluhan lama', 'Pemeriksaan lama', 'Assessment lama', 'Plan lama', 'Diagnosis PREVIOUS-VITALS', 'ICD-10', 'Lihat Detail'] as $text) {
+            $this->assertStringContainsString($text, $history);
+        }
+        $this->assertStringNotContainsString('<input', $history);
+        $this->assertStringNotContainsString('CURRENT-VITALS', $history);
+        $this->assertSame($before, $previous->fresh()->getAttributes());
+    }
+
+    public function test_partial_vitals_render_only_populated_fields_including_zero(): void
+    {
+        $doctor = $this->doctor('PARTIAL');
+        $patient = $this->patient('PARTIAL');
+        $current = $this->rme($doctor, $patient, Rme::STATUS_CLAIMED, 'CURRENT-PARTIAL');
+        $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'PREVIOUS-PARTIAL', null, [
+            'nadi' => 76, 'skala_nyeri' => 0, 'tekanan_darah' => '', 'lokasi_nyeri' => '   ',
+        ]);
+        $history = $this->historyMarkup($this->getCurrentRme($doctor, $current));
+        $this->assertStringContainsString('Tanda Vital', $history);
+        $this->assertStringContainsString('76 kali/menit', $history);
+        $this->assertStringContainsString('0 /10', $history);
+        foreach (['TD', 'Suhu', 'RR', 'SpO2', 'BB', 'Lingkar Kepala', 'Lingkar Perut', 'Lokasi Nyeri'] as $label) {
+            $this->assertStringNotContainsString('>'.$label.'</dt>', $history);
+        }
+        $this->assertSame(2, substr_count($history, '<dt '));
+    }
+
+    public function test_legacy_history_without_vitals_omits_the_vital_section(): void
+    {
+        $doctor = $this->doctor('NO-VITALS');
+        $patient = $this->patient('NO-VITALS');
+        $current = $this->rme($doctor, $patient, Rme::STATUS_CLAIMED, 'CURRENT-NO-VITALS');
+        $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'PREVIOUS-NO-VITALS', 'Keluhan lama');
+        $history = $this->historyMarkup($this->getCurrentRme($doctor, $current));
+        $this->assertStringNotContainsString('data-rme-history-vitals', $history);
+        $this->assertStringNotContainsString('Tanda Vital', $history);
+        $this->assertStringContainsString('Keluhan lama', $history);
+        $this->assertStringContainsString('Lihat Detail', $history);
+    }
+
     private function getCurrentRme(Dokter $doctor, Rme $rme): string
     {
         return $this->actingAs($doctor->user)
