@@ -49,9 +49,7 @@ class ItemController extends Controller
             ->paginate(10)
             ->withQueryString();
 
-        $racikanFee = Item::find('JSA_RACIK');
-
-        return view('admin.items.index', compact('items', 'search', 'tipeItem', 'isActive', 'racikanFee'));
+        return view('admin.items.index', compact('items', 'search', 'tipeItem', 'isActive'));
     }
 
     public function create(): View
@@ -109,6 +107,13 @@ class ItemController extends Controller
             $this->itemService->update($item, $validated, $request->boolean('is_active'));
 
             return redirect()->route('admin.items.index')->with('success', 'Harga Jasa Racik berhasil diperbarui.');
+        }
+        if ($item->tipe_item === 'jasa' && $validated['tipe_item'] === 'jasa' && $item->itemUnits()->exists()) {
+            // A price edit must not rebuild an existing service's unit configuration.
+            unset($validated['stok'], $validated['satuan']);
+            $this->itemService->update($item, $validated, $request->boolean('is_active'));
+
+            return redirect()->route('admin.items.index')->with('success', 'Item berhasil diperbarui.');
         }
         unset($validated['satuan']);
         $unitPayload = $this->validateUnitPayload($request, $validated['tipe_item'] ?? null);
