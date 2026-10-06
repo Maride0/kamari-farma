@@ -6,6 +6,7 @@ use App\Models\TransaksiPenjualan;
 use App\Models\Item;
 use App\Models\JurnalEntry;
 use App\Services\Kasir\PosCartService;
+use App\Services\Kasir\RmeMaterialImportService;
 use App\Services\Kasir\RacikanPosComponentService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -49,12 +50,13 @@ class TransaksiPostingService
             }
 
             app(RacikanPosComponentService::class)->assertFinalizable($trx);
+            app(RmeMaterialImportService::class)->assertFinalizable($trx);
 
             $qtyByItem = [];
             foreach ($trx->detailTransaksis as $detail) {
                 $item = $detail->item;
-                $isRacikanStock = in_array($detail->racikan_component_type, ['ingredient', 'packaging'], true);
-                if ($detail->racikan_component_type === 'fee' || ! $item || (! $isRacikanStock && $item->tipe_item === 'jasa')) {
+                $usesStockSnapshot = $detail->rme_layanan_material_id !== null || in_array($detail->racikan_component_type, ['ingredient', 'packaging'], true);
+                if ($detail->racikan_component_type === 'fee' || ! $item || (! $usesStockSnapshot && $item->tipe_item === 'jasa')) {
                     continue;
                 }
                 $cartService = app(PosCartService::class);

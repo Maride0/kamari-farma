@@ -15,6 +15,7 @@ use App\Models\Pembayaran;
 use App\Models\Rme;
 use App\Models\TransaksiPenjualan;
 use App\Services\Kasir\PosCartService;
+use App\Services\Kasir\RmeMaterialImportService;
 use App\Services\Kasir\RacikanIngredientImportService;
 use App\Services\Kasir\RacikanPosComponentService;
 use App\Services\PaymentService;
@@ -179,6 +180,7 @@ class KasirPosController extends Controller
             'inProgressStatuses' => $inProgressStatuses,
             'paidTransaksi' => $paidTransaksi,
             'isPaidScreen' => $isPaidScreen,
+            'rmeMaterials' => $selected ? app(RmeMaterialImportService::class)->describe($selected) : collect(),
             'racikanIngredients' => $selected ? app(RacikanIngredientImportService::class)->describe($selected) : collect(),
             'racikanGroupStates' => $selected ? $selected->racikanPosGroups()->with('racikan')->get()->keyBy('e_resep_racikan_id') : collect(),
             'packagingItems' => $selected && ! $isLocked
@@ -665,6 +667,8 @@ class KasirPosController extends Controller
 
                 $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
                     ->where('id_item', $item->id_item)
+                    ->whereNull('rme_layanan_material_id')
+                    ->whereNull('rme_layanan_id')
                     ->whereNull('e_resep_racikan_ingredient_id')
                     ->whereNull('racikan_component_type')
                     ->first();
@@ -1009,6 +1013,33 @@ class KasirPosController extends Controller
         ]);
     }
 
+    public function importMaterials(Request $request, string $id_transaksi, RmeMaterialImportService $service): JsonResponse|RedirectResponse
+    {
+        $this->requireKasir();
+        $payload = $request->validate([
+            'id_rme' => ['required', 'string', 'exists:rmes,id_rme'],
+            'manual' => ['sometimes', 'array'],
+            'manual.*' => ['array:item_unit_id,qty'],
+            'manual.*.item_unit_id' => ['required', 'integer', 'min:1'],
+            'manual.*.qty' => ['required', 'integer', 'min:1', 'max:2147483647'],
+        ]);
+        $trx = TransaksiPenjualan::findOrFail($id_transaksi);
+        try {
+            $result = $service->import($trx, $payload['id_rme'], $payload['manual'] ?? []);
+        } catch (\Illuminate\Database\QueryException $exception) {
+            report($exception);
+            $message = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang dan coba kembali.';
+            return $request->expectsJson() ? response()->json(['message' => $message], 409) : back()->withErrors(['materials' => $message]);
+        } catch (RuntimeException $exception) {
+            return $request->expectsJson()
+                ? response()->json(['message' => $exception->getMessage()], app(PosCartService::class)->isLocked($trx->refresh()) ? 409 : 422)
+                : back()->withErrors(['materials' => $exception->getMessage()]);
+        }
+        return $request->expectsJson() ? response()->json($result)
+            : redirect()->route('kasir.pos.index', ['trx' => $id_transaksi])->with('pos_warning', $result['resolved']
+                ? 'Resolusi tagihan material selesai.' : 'Material memerlukan pilihan satuan dan jumlah tagihan.');
+    }
+
     public function importRacikan(Request $request, string $id_transaksi, RacikanIngredientImportService $service): JsonResponse|RedirectResponse
     {
         $this->requireKasir();
@@ -1324,6 +1355,10 @@ class KasirPosController extends Controller
 
         if ($eResep && $eResep->status_eresep === 'final') {
             $this->importPrescriptionOnce($trx, $eResep);
+        }
+
+        if ($rme->layanan()->whereHas('materials')->exists()) {
+            app(RmeMaterialImportService::class)->import($trx, $rme->id_rme);
         }
 
         $this->refreshTotals($trx->refresh());

@@ -253,7 +253,7 @@ class PaymentJournalService
 
             $totalGross += $gross;
 
-            $itemType = $detail->racikan_component_type !== null
+            $itemType = $detail->rme_layanan_material_id !== null || $detail->racikan_component_type !== null
                 ? ($detail->item_type_snapshot ?? $detail->item?->tipe_item)
                 : $detail->item?->tipe_item;
             if ($itemType === 'obat') {

@@ -256,6 +256,7 @@ class PosCartService
             $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
                 ->where('id_item', $item->id_item)
                 ->where('source', 'eresep')
+                ->whereNull('rme_layanan_material_id')
                 ->whereNull('e_resep_racikan_ingredient_id')
                 ->whereNull('racikan_component_type')
                 ->first();
@@ -460,12 +461,13 @@ class PosCartService
         return $qty * $factorToBase;
     }
 
-    /** Racikan billing freezes its stock factor; ordinary rows keep the existing lookup. */
+    /** Generated material/racikan billing freezes stock factors; ordinary rows retain master lookup. */
     public function stockBaseQty(DetailTransaksi $detail, Item $item): int
     {
-        if (in_array($detail->racikan_component_type, ['ingredient', 'packaging'], true)) {
+        if ($detail->rme_layanan_material_id !== null || in_array($detail->racikan_component_type, ['ingredient', 'packaging'], true)) {
             if ($detail->stock_factor_snapshot === null || $detail->stock_factor_snapshot < 1 || $detail->qty < 1) {
-                throw new RuntimeException('Resolusi stok bahan racikan tidak valid.');
+                throw new RuntimeException($detail->rme_layanan_material_id !== null
+                    ? 'Resolusi stok material RME tidak valid.' : 'Resolusi stok bahan racikan tidak valid.');
             }
             return $this->toBaseQty($detail->qty, $detail->stock_factor_snapshot);
         }
@@ -475,6 +477,9 @@ class PosCartService
 
     public function assertGenericDetailEditable(DetailTransaksi $detail): void
     {
+        if ($detail->rme_layanan_material_id !== null) {
+            throw new RuntimeException('Material RME dikelola melalui resolusi tagihan material; perubahan atau penghapusan langsung tidak tersedia.');
+        }
         if ($detail->racikan_component_type !== null || $detail->e_resep_racikan_ingredient_id !== null
             || $detail->e_resep_racikan_id !== null || $detail->id_item === RacikanPosComponentService::FEE_ITEM_ID) {
             throw new RuntimeException('Komponen racikan dikelola melalui resolusi kemasan atau penghapusan seluruh kelompok racikan.');

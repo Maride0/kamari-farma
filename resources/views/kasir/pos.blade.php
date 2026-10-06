@@ -153,6 +153,7 @@
                     @endif
 
                     @include('kasir.partials.racikan-billing')
+                    @include('kasir.partials.rme-material-billing')
 
                     <div class="mt-4">
                         @if (! $selected)
@@ -186,7 +187,7 @@
                                                         </span>
                                                     </div>
                                                     <div class="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-slate-500">
-                                                        @if ($detail->racikan_component_type === null)
+                                                        @if ($detail->racikan_component_type === null && $detail->rme_layanan_material_id === null)
                                                             <span class="min-w-0 whitespace-normal break-words">ID: {{ $detail->id_item ?? '-' }}</span>
                                                         @endif
                                                         @if ($detail->source === 'eresep')
@@ -233,7 +234,7 @@
                                                             class="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-sm tabular-nums focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
                                                             data-qty-input
                                                             data-cart-control="quantity"
-                                                            @if ($cartEditingDisabled || $detail->racikan_component_type !== null) disabled @endif
+                                                            @if ($cartEditingDisabled || $detail->racikan_component_type !== null || $detail->rme_layanan_material_id !== null) disabled @endif
                                                         />
                                                     </form>
                                                 </td>
@@ -259,7 +260,7 @@
                                                             type="submit"
                                                             data-cart-control="remove-item"
                                                             class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap"
-                                                            @if ($cartEditingDisabled || $detail->racikan_component_type !== null) disabled @endif
+                                                            @if ($cartEditingDisabled || $detail->racikan_component_type !== null || $detail->rme_layanan_material_id !== null) disabled @endif
                                                         >
                                                             Hapus
                                                         </button>
