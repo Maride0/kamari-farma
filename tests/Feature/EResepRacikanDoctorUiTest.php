@@ -27,7 +27,10 @@ class EResepRacikanDoctorUiTest extends TestCase
             ->get(route('dokter.ui.eresep.show', $eresep))
             ->assertOk()
             ->assertSee('Obat Racikan')
-            ->assertSee('Tambah Racikan');
+            ->assertSee('+ Tambah Racikan')
+            ->assertSee('<details data-add-racikan>', false)
+            ->assertDontSee('<details data-add-racikan open', false)
+            ->assertSee('data-cancel-racikan', false);
 
         $response = $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.racikan.store', $eresep), [
             'nama_racikan' => 'Puyer Anak',
@@ -41,6 +44,10 @@ class EResepRacikanDoctorUiTest extends TestCase
         ]);
 
         $response->assertRedirect();
+        $this->get(route('dokter.ui.eresep.show', $eresep))->assertOk()
+            ->assertSee('Puyer Anak')->assertSee('Simpan Racikan')
+            ->assertSee('<details data-add-racikan>', false)
+            ->assertDontSee('<details data-add-racikan open', false);
         $this->assertDatabaseCount('e_resep_racikans', 1);
         $this->assertDatabaseCount('e_resep_racikan_ingredients', 2);
         $this->assertDatabaseHas('e_resep_racikan_ingredients', ['qty' => '0.500', 'satuan_snapshot' => 'mg']);
@@ -60,7 +67,9 @@ class EResepRacikanDoctorUiTest extends TestCase
             ->assertSee('Puyer')
             ->assertSee('0.500 mg')
             ->assertDontSee('Simpan Racikan')
-            ->assertDontSee('Hapus Racikan');
+            ->assertDontSee('Hapus Racikan')
+            ->assertDontSee('data-add-racikan', false)
+            ->assertDontSee('data-cancel-racikan', false);
 
         $other = $this->doctor('OTHER');
         $this->actingAs($other->user)->put(route('dokter.ui.eresep.racikan.update', [$eresep, $racikan]), [

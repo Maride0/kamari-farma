@@ -290,7 +290,9 @@
                 </form>
             @endforeach
 
-            <form method="POST" action="{{ route('dokter.ui.eresep.racikan.store', $eresep) }}" class="rounded-lg border-2 border-dashed border-slate-300 p-4" data-racikan-form>
+            <details data-add-racikan>
+                <summary class="cursor-pointer text-sm font-semibold text-blue-700">+ Tambah Racikan</summary>
+            <form method="POST" action="{{ route('dokter.ui.eresep.racikan.store', $eresep) }}" class="mt-3 rounded-lg border-2 border-dashed border-slate-300 p-4" data-racikan-form>
                 @csrf
                 <h3 class="text-sm font-semibold text-slate-900">Tambah Racikan</h3>
                 <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -304,8 +306,9 @@
                 <div class="mt-3 space-y-3" data-ingredients>
                     @include('dokter.ui._racikan_ingredient_row', ['ingredient' => null, 'index' => 0])
                 </div>
-                <div class="mt-4 text-right"><button type="submit" class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Tambah Racikan</button></div>
+                <div class="mt-4 flex justify-end gap-3"><button type="button" data-cancel-racikan class="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700">Batal</button><button type="submit" class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Tambah Racikan</button></div>
             </form>
+            </details>
         </x-ui.card>
 
         <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6">
@@ -486,6 +489,17 @@
                         results.classList.add('hidden');
                     });
                 };
+
+                const addRacikan = document.querySelector('[data-add-racikan]');
+                addRacikan?.querySelector('[data-cancel-racikan]')?.addEventListener('click', () => {
+                    const form = addRacikan.querySelector('form');
+                    form.reset();
+                    const container = form.querySelector('[data-ingredients]');
+                    container.innerHTML = rowHtml(0);
+                    setupSearch(container.firstElementChild);
+                    addRacikan.open = false;
+                    addRacikan.querySelector('summary').focus();
+                });
 
                 document.querySelectorAll('[data-racikan-form]').forEach((form) => {
                     const container = form.querySelector('[data-ingredients]');
