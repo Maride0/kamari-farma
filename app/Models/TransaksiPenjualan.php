@@ -14,7 +14,9 @@ class TransaksiPenjualan extends Model
     use HasFactory;
 
     protected $primaryKey = 'id_transaksi';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [
@@ -31,6 +33,7 @@ class TransaksiPenjualan extends Model
         'total',
         'status_pembayaran',
         'display_token',
+        'racikan_pos_resolved_at',
     ];
 
     protected function casts(): array
@@ -41,6 +44,7 @@ class TransaksiPenjualan extends Model
             'diskon' => 'integer',
             'total' => 'integer',
             'finalized_at' => 'datetime',
+            'racikan_pos_resolved_at' => 'datetime',
         ];
     }
 
