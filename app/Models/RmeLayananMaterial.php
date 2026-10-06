@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class RmeLayananMaterial extends Model
 {
@@ -28,6 +29,12 @@ class RmeLayananMaterial extends Model
     public function rmeLayanan(): BelongsTo
     {
         return $this->belongsTo(RmeLayanan::class, 'rme_layanan_id');
+    }
+
+    /** POS references are intended for finalized RME sources only; claimed rows may be replaced. */
+    public function detailTransaksis(): HasMany
+    {
+        return $this->hasMany(DetailTransaksi::class, 'rme_layanan_material_id');
     }
 
     public function item(): BelongsTo

@@ -23,6 +23,7 @@ class DetailTransaksi extends Model
         'item_type_snapshot',
         'billing_resolution',
         'rme_layanan_id',
+        'rme_layanan_material_id',
         'nama_item_snapshot',
         'satuan_snapshot',
         'qty',
@@ -61,6 +62,11 @@ class DetailTransaksi extends Model
     public function rmeLayanan(): BelongsTo
     {
         return $this->belongsTo(RmeLayanan::class, 'rme_layanan_id');
+    }
+
+    public function rmeLayananMaterial(): BelongsTo
+    {
+        return $this->belongsTo(RmeLayananMaterial::class, 'rme_layanan_material_id');
     }
 
     public function racikanIngredient(): BelongsTo
