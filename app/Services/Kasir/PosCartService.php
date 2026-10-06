@@ -129,8 +129,7 @@ class PosCartService
                         ->where('id_item', $item->id_item)
                         ->get();
                     $currentQty = $currentDetails->sum(function ($detail) use ($item) {
-                        $unitInfo = $this->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
-                        return $this->toBaseQty((int) $detail->qty, $unitInfo['factor_to_base']);
+                        return $this->stockBaseQty($detail, $item);
                     });
                     $baseQty = $this->toBaseQty($qty, $unitInfo['factor_to_base']);
                     if ($currentQty + $baseQty > $available) {
@@ -243,8 +242,7 @@ class PosCartService
                     ->where('id_item', $item->id_item)
                     ->get();
                 $currentQty = $currentDetails->sum(function ($detail) use ($item) {
-                    $unitInfo = $this->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
-                    return $this->toBaseQty((int) $detail->qty, $unitInfo['factor_to_base']);
+                    return $this->stockBaseQty($detail, $item);
                 });
                 $unitInfo = $this->defaultUnitInfo($item);
                 $baseQty = $this->toBaseQty($qty, $unitInfo['factor_to_base']);
@@ -255,6 +253,8 @@ class PosCartService
             $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
                 ->where('id_item', $item->id_item)
                 ->where('source', 'eresep')
+                ->whereNull('e_resep_racikan_ingredient_id')
+                ->whereNull('racikan_component_type')
                 ->first();
 
             if ($detail && $detail->eresep_item_id) {
@@ -454,6 +454,19 @@ class PosCartService
         $factorToBase = max(1, $factorToBase);
 
         return $qty * $factorToBase;
+    }
+
+    /** Racikan billing freezes its stock factor; ordinary rows keep the existing lookup. */
+    public function stockBaseQty(DetailTransaksi $detail, Item $item): int
+    {
+        if ($detail->racikan_component_type === 'ingredient' && $detail->e_resep_racikan_ingredient_id !== null) {
+            if ($detail->stock_factor_snapshot === null || $detail->stock_factor_snapshot < 1 || $detail->qty < 1) {
+                throw new RuntimeException('Resolusi stok bahan racikan tidak valid.');
+            }
+            return $this->toBaseQty($detail->qty, $detail->stock_factor_snapshot);
+        }
+        $info = $this->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
+        return $this->toBaseQty((int) $detail->qty, $info['factor_to_base']);
     }
 
     private function unitFactor(string $unit, int $stripSize): int

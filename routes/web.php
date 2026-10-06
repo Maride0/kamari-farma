@@ -159,6 +159,8 @@ Route::middleware(['auth', 'verified'])
             ->name('pos.transaksi.destroy');
 
         // POS Items
+        Route::post('/pos/transaksi/{id_transaksi}/racikan/import', [KasirPosController::class, 'importRacikan'])
+            ->name('pos.racikan.import');
         Route::get('/pos/items/search', [KasirPosController::class, 'searchItems'])
             ->name('pos.items.search');
         Route::post('/pos/transaksi/{id_transaksi}/items', [KasirPosController::class, 'addItem'])

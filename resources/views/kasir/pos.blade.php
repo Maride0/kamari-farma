@@ -152,6 +152,8 @@
                         </div>
                     @endif
 
+                    @include('kasir.partials.racikan-billing')
+
                     <div class="mt-4">
                         @if (! $selected)
                             <div class="flex min-h-[320px] h-full items-center justify-center rounded-lg border border-dashed border-slate-200 px-6 py-10 text-center text-sm text-slate-500">
@@ -229,7 +231,7 @@
                                                             class="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-sm tabular-nums focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
                                                             data-qty-input
                                                             data-cart-control="quantity"
-                                                            @if ($cartEditingDisabled) disabled @endif
+                                                            @if ($cartEditingDisabled || $detail->e_resep_racikan_ingredient_id !== null) disabled @endif
                                                         />
                                                     </form>
                                                 </td>

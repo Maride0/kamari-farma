@@ -44,15 +44,21 @@ class TransaksiPostingService
                 throw new RuntimeException('Transaksi harus memiliki minimal 1 detail.');
             }
 
+            if ($trx->racikan_pos_resolved_at === null
+                && $trx->detailTransaksis->contains(fn ($detail) => $detail->e_resep_racikan_ingredient_id !== null)) {
+                throw new RuntimeException('Selesaikan resolusi seluruh bahan racikan sebelum finalisasi.');
+            }
+
             $qtyByItem = [];
             foreach ($trx->detailTransaksis as $detail) {
                 $item = $detail->item;
-                if (! $item || $item->tipe_item === 'jasa') {
+                $isRacikanIngredient = $detail->racikan_component_type === 'ingredient'
+                    && $detail->e_resep_racikan_ingredient_id !== null;
+                if (! $item || (! $isRacikanIngredient && $item->tipe_item === 'jasa')) {
                     continue;
                 }
                 $cartService = app(PosCartService::class);
-                $unitInfo = $cartService->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
-                $baseQty = $cartService->toBaseQty((int) $detail->qty, $unitInfo['factor_to_base']);
+                $baseQty = $cartService->stockBaseQty($detail, $item);
                 $qtyByItem[$detail->id_item] = ($qtyByItem[$detail->id_item] ?? 0) + $baseQty;
             }
 

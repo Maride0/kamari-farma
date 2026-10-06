@@ -15,6 +15,7 @@ use App\Models\Pembayaran;
 use App\Models\Rme;
 use App\Models\TransaksiPenjualan;
 use App\Services\Kasir\PosCartService;
+use App\Services\Kasir\RacikanIngredientImportService;
 use App\Services\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -177,6 +178,11 @@ class KasirPosController extends Controller
             'inProgressStatuses' => $inProgressStatuses,
             'paidTransaksi' => $paidTransaksi,
             'isPaidScreen' => $isPaidScreen,
+            'racikanIngredients' => $selected ? app(RacikanIngredientImportService::class)->describe($selected) : collect(),
+            'racikanPrescriptions' => $selected && ! $selected->id_eresep && ! $isLocked
+                ? EResep::with('pasien')->where('status_eresep', 'final')->whereHas('racikans')
+                    ->whereDoesntHave('items')->latest()->limit(30)->get()
+                : collect(),
         ]);
     }
 
@@ -651,6 +657,8 @@ class KasirPosController extends Controller
 
                 $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
                     ->where('id_item', $item->id_item)
+                    ->whereNull('e_resep_racikan_ingredient_id')
+                    ->whereNull('racikan_component_type')
                     ->first();
 
                 $nextQty = $detail ? $detail->qty + 1 : 1;
@@ -659,7 +667,10 @@ class KasirPosController extends Controller
                     : $cartService->defaultUnitInfo($item);
                 if (! $cartService->isServiceItem($item)) {
                     $available = (int) ($item->stok ?? 0);
-                    $baseQty = $cartService->toBaseQty($nextQty, $unitInfo['factor_to_base']);
+                    $otherQty = $trx->detailTransaksis()->where('id_item', $item->id_item)
+                        ->when($detail, fn ($query) => $query->where('id_detail', '!=', $detail->id_detail))
+                        ->get()->sum(fn ($row) => $cartService->stockBaseQty($row, $item));
+                    $baseQty = $otherQty + $cartService->toBaseQty($nextQty, $unitInfo['factor_to_base']);
                     if ($available < $baseQty) {
                         throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
                     }
@@ -721,6 +732,9 @@ class KasirPosController extends Controller
                     ->first();
 
                 if ($detail) {
+                    if ($detail->e_resep_racikan_ingredient_id !== null) {
+                        throw new RuntimeException('Jumlah bahan racikan yang sudah diimpor tidak dapat diedit pada tahap ini.');
+                    }
                     $item = Item::whereKey($detail->id_item)->first();
                     if ($item) {
                         $unitInfo = $detail->source === 'eresep'
@@ -780,6 +794,9 @@ class KasirPosController extends Controller
                     ->first();
 
                 if ($detail) {
+                    if ($detail->e_resep_racikan_ingredient_id !== null) {
+                        throw new RuntimeException('Satuan bahan racikan yang sudah diimpor tidak dapat diedit pada tahap ini.');
+                    }
                     $item = Item::whereKey($detail->id_item)->first();
                     if ($item) {
                         if (! $cartService->isDefaultUnit($item, $payload['satuan'])) {
@@ -982,6 +999,38 @@ class KasirPosController extends Controller
             'success' => true,
             'added' => $added,
         ]);
+    }
+
+    public function importRacikan(Request $request, string $id_transaksi, RacikanIngredientImportService $service): JsonResponse|RedirectResponse
+    {
+        $this->requireKasir();
+        $payload = $request->validate([
+            'id_eresep' => ['required', 'string'],
+            'manual' => ['sometimes', 'array'],
+            'manual.*' => ['array:item_unit_id,qty'],
+            'manual.*.item_unit_id' => ['required', 'integer', 'min:1'],
+            'manual.*.qty' => ['required', 'integer', 'min:1', 'max:2147483647'],
+        ]);
+        $trx = TransaksiPenjualan::findOrFail($id_transaksi);
+        $cart = app(PosCartService::class);
+        if ($cart->isLocked($trx)) {
+            abort(409, 'Transaksi terkunci. Tidak bisa mengimpor bahan racikan.');
+        }
+        try {
+            $result = $service->import($trx, $payload['id_eresep'], $payload['manual'] ?? []);
+        } catch (RuntimeException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $exception->getMessage()], $cart->isLocked($trx->refresh()) ? 409 : 422);
+            }
+            return back()->withErrors(['racikan' => $exception->getMessage()]);
+        }
+        if ($request->expectsJson()) {
+            return response()->json($result);
+        }
+        return redirect()->route('kasir.pos.index', ['trx' => $id_transaksi])
+            ->with('pos_warning', $result['resolved']
+                ? 'Resolusi bahan racikan selesai.'
+                : 'Sebagian bahan belum ditagihkan. Pilih satuan dan jumlah tagihan secara eksplisit.');
     }
 
     private function refreshTotals(TransaksiPenjualan $trx): void
@@ -1257,9 +1306,7 @@ class KasirPosController extends Controller
                         ->where('id_item', $item->id_item)
                         ->get();
                     $currentQty = $currentDetails->sum(function ($detail) use ($item, $cartService) {
-                        $detailUnit = $cartService->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
-
-                        return $cartService->toBaseQty((int) $detail->qty, $detailUnit['factor_to_base']);
+                        return $cartService->stockBaseQty($detail, $item);
                     });
                     $baseQty = $cartService->toBaseQty($qty, $unitInfo['factor_to_base']);
                     if ($currentQty + $baseQty > $available) {
