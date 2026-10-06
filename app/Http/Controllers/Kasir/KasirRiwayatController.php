@@ -162,6 +162,7 @@ class KasirRiwayatController extends Controller
                 }]);
 
                 foreach ($transactions as $trx) {
+                    app(\App\Services\Kasir\PosCartService::class)->assertNotFinalized($trx);
                     $latestPayment = $trx->pembayarans->first();
                     $status = $latestPayment?->status_pembayaran ?? 'draft';
                     $forbidden = $postedIds->has($trx->id_transaksi)

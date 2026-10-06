@@ -21,7 +21,7 @@ class PosCartService
 
     public function isLocked(TransaksiPenjualan $trx): bool
     {
-        if ($this->hasRevenuePosting($trx)) {
+        if ($trx->finalized_at !== null || $this->hasRevenuePosting($trx)) {
             return true;
         }
 
@@ -33,7 +33,7 @@ class PosCartService
 
         $latestQris = Pembayaran::where('id_transaksi', $trx->id_transaksi)
             ->where('metode_pembayaran', 'qris')
-            ->latest('created_at')
+            ->latestAttempt()
             ->first();
 
         return $latestQris
@@ -42,12 +42,21 @@ class PosCartService
 
     public function assertEditable(TransaksiPenjualan $trx): void
     {
+        $this->assertNotFinalized($trx);
+
         if ($this->hasRevenuePosting($trx)) {
             throw new RuntimeException('Transaksi sudah diposting dan keranjang tidak dapat diubah.');
         }
 
         if ($this->isLocked($trx)) {
             throw new RuntimeException('Pembayaran sudah dibuat. Batalkan/reset pembayaran dulu untuk mengubah keranjang.');
+        }
+    }
+
+    public function assertNotFinalized(TransaksiPenjualan $trx): void
+    {
+        if ($trx->finalized_at !== null) {
+            throw new RuntimeException('Transaksi sudah difinalisasi dan keranjang tidak dapat diubah atau dihapus.');
         }
     }
 
@@ -293,6 +302,9 @@ class PosCartService
     public function removeEresepDetail(TransaksiPenjualan $trx, int $detailId): void
     {
         DB::transaction(function () use ($trx, $detailId) {
+            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)->lockForUpdate()->firstOrFail();
+            $this->assertEditable($trx);
+
             $detail = DetailTransaksi::whereKey($detailId)
                 ->where('id_transaksi', $trx->id_transaksi)
                 ->where('source', 'eresep')

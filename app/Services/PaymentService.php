@@ -54,7 +54,7 @@ class PaymentService
 
             $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
                 ->where('status_pembayaran', 'unpaid')
-                ->latest('created_at')
+                ->latestAttempt()
                 ->first();
 
             if (! $pembayaran) {
@@ -89,23 +89,45 @@ class PaymentService
     public function payQris(string $id_transaksi): Pembayaran
     {
         return DB::transaction(function () use ($id_transaksi) {
-            $trx = TransaksiPenjualan::with(['detailTransaksis', 'pasien'])
-                ->findOrFail($id_transaksi);
+            // Match cash/recovery/webhook lock order: transaction before payment.
+            // Read the cart only after obtaining the authoritative transaction lock.
+            $trx = TransaksiPenjualan::whereKey($id_transaksi)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $trx->load(['detailTransaksis', 'pasien']);
+
+            if ($trx->status_pembayaran !== 'unpaid') {
+                $paidQris = Pembayaran::where('id_transaksi', $trx->id_transaksi)
+                    ->where('metode_pembayaran', 'qris')
+                    ->whereIn('status_pembayaran', ['paid_by_customer', 'settled_to_bank'])
+                    ->latestAttempt()->lockForUpdate()->first();
+                if ($trx->status_pembayaran === 'paid' && $paidQris) {
+                    return $paidQris;
+                }
+                throw new RuntimeException('Transaksi tidak dapat dibuatkan pembayaran QRIS baru.');
+            }
 
             if ($trx->detailTransaksis->isEmpty()) {
                 throw new RuntimeException('Transaksi harus memiliki minimal 1 detail.');
             }
 
             $this->ensureFinalized($trx);
+            $trx->refresh()->load(['detailTransaksis', 'pasien']);
 
             $totalTagihan = (int) $this->resolveTotalTagihan($trx);
 
-            // Reuse latest unpaid QRIS payment if exists (optional), else create new
+            // An active attempt already has an authoritative order/token. A retry
+            // returns it unchanged; resetPayment explicitly retires it for retry.
             $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
-                ->where('status_pembayaran', 'unpaid')
+                ->whereIn('status_pembayaran', ['unpaid', 'pending', 'created', 'authorize'])
                 ->where('metode_pembayaran', 'qris')
-                ->latest('created_at')
+                ->latestAttempt()
+                ->lockForUpdate()
                 ->first();
+
+            if ($pembayaran && $pembayaran->order_id && $pembayaran->snap_token) {
+                return $pembayaran;
+            }
 
             if (! $pembayaran) {
                 $pembayaran = new Pembayaran([
@@ -169,7 +191,7 @@ class PaymentService
 
             $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
                 ->where('metode_pembayaran', 'qris')
-                ->latest('created_at')
+                ->latestAttempt()
                 ->lockForUpdate()
                 ->first();
 
@@ -274,7 +296,7 @@ class PaymentService
         return DB::transaction(function () use ($idTransaksi) {
             $trx = TransaksiPenjualan::whereKey($idTransaksi)->lockForUpdate()->firstOrFail();
             $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
-                ->latest('created_at')->lockForUpdate()->firstOrFail();
+                ->latestAttempt()->lockForUpdate()->firstOrFail();
 
             if ($pembayaran->metode_pembayaran !== 'qris') {
                 throw new RuntimeException('Status sinkronisasi hanya tersedia untuk pembayaran QRIS.');
@@ -344,7 +366,7 @@ class PaymentService
     {
         $base = $trx->no_transaksi ?: $trx->id_transaksi;
 
-        return $base.'-'.now()->format('YmdHis');
+        return $base.'-'.now()->format('YmdHis').'-'.Str::upper(Str::random(6));
     }
 
     private function buildSnapPayload(TransaksiPenjualan $trx, string $orderId, int $grossAmount): array

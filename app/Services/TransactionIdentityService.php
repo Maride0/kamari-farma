@@ -13,6 +13,10 @@ class TransactionIdentityService
     /** Call inside the transaction lock; validate everything before filling null fields. */
     public function inherit(TransaksiPenjualan $trx, ?Rme $rme = null, ?EResep $prescription = null): void
     {
+        if ($trx->exists) {
+            $current = TransaksiPenjualan::whereKey($trx->id_transaksi)->lockForUpdate()->firstOrFail();
+            app(\App\Services\Kasir\PosCartService::class)->assertEditable($current);
+        }
         $trx->fill($this->resolve($trx, $rme, $prescription));
     }
 

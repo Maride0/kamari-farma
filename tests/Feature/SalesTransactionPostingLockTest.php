@@ -111,7 +111,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertNotNull($first->finalized_at);
         $this->assertSame(98, $fixture['item']->refresh()->stok);
         $this->assertSame([], $journalSnapshot);
-        $this->assertFalse(app(PosCartService::class)->isLocked($first));
+        $this->assertTrue(app(PosCartService::class)->isLocked($first));
 
         $second = $service->finalize($fixture['trx']);
 
@@ -132,7 +132,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame('unpaid', $result->status_pembayaran);
         $this->assertNotNull($result->finalized_at);
         $this->assertSame(98, $fixture['item']->refresh()->stok);
-        $this->assertFalse(app(PosCartService::class)->isLocked($result));
+        $this->assertTrue(app(PosCartService::class)->isLocked($result));
         $this->assertDatabaseMissing('jurnal_entries', ['ref_id' => $result->id_transaksi]);
         $this->assertNull($result->id_pasien);
         $this->assertNull($result->id_dokter);
@@ -1652,6 +1652,390 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertStringContainsString('Sudah Dibayar', $html);
         $this->assertStringContainsString($settlementRef, $html);
         $this->assertGreaterThanOrEqual(3, substr_count($html, '>Detail</summary>'));
+    }
+
+
+    #[DataProvider('r0FinalizedMutations')]
+    public function test_r0_finalized_cart_rejects_crafted_mutations(string $operation, string $state): void
+    {
+        $fixture = $this->fixture(withRme: $operation !== 'identity');
+        $prescription = new \App\Models\EResep([
+            'id_eresep' => 'ERSP-R0', 'id_rme' => $fixture['rme']?->id_rme,
+            'id_pasien' => $fixture['patient']->id_pasien,
+        ]);
+        $prescription->status_eresep = 'final';
+        $prescription->source = $fixture['rme'] ? 'internal' : 'external';
+        $prescription->save();
+        $eItem = \App\Models\EResepItem::create([
+            'id_eresep' => $prescription->id_eresep, 'id_item' => $fixture['item']->id_item,
+            'qty' => 2, 'nama_item_snapshot' => 'Obat resep', 'satuan_snapshot' => 'tablet',
+        ]);
+        $fixture['trx']->update(['id_eresep' => $prescription->id_eresep]);
+        $fixture['detail']->update(['source' => 'eresep', 'eresep_item_id' => $eItem->id]);
+        $otherPrescription = new \App\Models\EResep(['id_eresep' => 'ERSP-OTHER', 'id_pasien' => $fixture['patient']->id_pasien]);
+        $otherPrescription->status_eresep = 'final';
+        $otherPrescription->source = 'external';
+        $otherPrescription->save();
+        $otherItem = \App\Models\EResepItem::create([
+            'id_eresep' => $otherPrescription->id_eresep, 'id_item' => $fixture['item']->id_item, 'qty' => 1,
+        ]);
+        // Exercise dormant controller actions without adding production routes.
+        \Illuminate\Support\Facades\Route::middleware(['web', 'auth', 'role:kasir'])->group(function () {
+            foreach (['attachRme', 'attachEresep', 'copyEresepToTransaksi', 'addEresepItem'] as $method) {
+                \Illuminate\Support\Facades\Route::post('/r0/'.$method.'/{id_transaksi}', [\App\Http\Controllers\Kasir\KasirPosController::class, $method])->name('r0.'.$method);
+            }
+            \Illuminate\Support\Facades\Route::post('/r0/remove/{id_transaksi}/{id_detail}', [\App\Http\Controllers\Kasir\KasirPosController::class, 'removeEresepItem'])->name('r0.remove');
+        });
+        \Illuminate\Support\Facades\Route::getRoutes()->refreshNameLookups();
+        if ($operation === 'identity') {
+            $prescription->id_pasien = null;
+            $prescription->save();
+            $fixture['trx']->update(['id_pasien' => null, 'id_dokter' => null]);
+        }
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        if ($state === 'qris') {
+            $this->payment($fixture['trx'], 'unpaid');
+        } elseif ($state === 'pending') {
+            $fixture['trx']->update(['status_pembayaran' => 'pending']);
+        } elseif ($state === 'paid') {
+            app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        }
+        $id = $fixture['trx']->id_transaksi;
+        $detailId = $fixture['detail']->id_detail;
+        $before = $this->r0Snapshot($fixture);
+        $this->actingAs($fixture['cashier']->user);
+        $response = match ($operation) {
+            'add' => $this->post(route('kasir.pos.items.add', $id), ['id_item' => $fixture['item']->id_item]),
+            'remove' => $this->post(route('kasir.pos.items.remove', [$id, $detailId])),
+            'quantity' => $this->post(route('kasir.pos.items.qty', [$id, $detailId]), ['qty' => 9]),
+            'unit' => $this->post(route('kasir.pos.items.unit', [$id, $detailId]), ['satuan' => 'tablet']),
+            'discount' => $this->post(route('kasir.pos.transaksi.discount', $id), ['discount_percent' => 40]),
+            'identity' => $this->post(route('kasir.pos.transaksi.identity', $id), ['id_pasien' => $fixture['patient']->id_pasien, 'id_dokter' => $fixture['doctor']->id_dokter]),
+            'rme' => $this->post(route('r0.attachRme', $id), ['id_rme' => $fixture['rme']->id_rme]),
+            'attach' => $this->post(route('r0.attachEresep', $id), ['id_eresep' => $otherPrescription->id_eresep, 'selected_item_ids' => [$otherItem->id]]),
+            'copy' => $this->post(route('r0.copyEresepToTransaksi', $id)),
+            'prescription-add' => $this->post(route('r0.addEresepItem', $id), ['id_item' => $fixture['item']->id_item]),
+            'prescription-remove' => $this->post(route('r0.remove', [$id, $detailId])),
+            'delete' => $this->delete(route('kasir.pos.transaksi.destroy', $id)),
+            'bulk-delete' => $this->postJson(route('kasir.riwayat.bulk-delete'), ['ids' => [$id]]),
+        };
+        if ($operation === 'discount') {
+            $response->assertRedirect()->assertSessionHasErrors('transaksi');
+        } else {
+            $response->assertStatus($operation === 'bulk-delete' ? 422 : 409);
+        }
+        $this->assertSame($before, $this->r0Snapshot($fixture));
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
+    }
+
+    public static function r0FinalizedMutations(): array
+    {
+        $cases = [];
+        foreach (['unpaid', 'qris', 'pending', 'paid'] as $state) {
+            foreach (['add', 'remove', 'quantity', 'unit', 'discount', 'identity', 'rme', 'attach', 'copy', 'prescription-add', 'prescription-remove', 'delete', 'bulk-delete'] as $operation) {
+                $cases[$state.' '.$operation] = [$operation, $state];
+            }
+        }
+        return $cases;
+    }
+
+    #[DataProvider('r0ServiceMutations')]
+    public function test_r0_finalized_services_reload_and_reject_stale_transactions(string $operation): void
+    {
+        $fixture = $this->fixture();
+        $stale = $fixture['trx']->fresh();
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $before = $this->r0Snapshot($fixture);
+        try {
+            match ($operation) {
+                'remove' => app(PosCartService::class)->removeEresepDetail($stale, $fixture['detail']->id_detail),
+                'draft' => app(PosCartService::class)->ensureEresepDraft($stale),
+                'add' => app(PosCartService::class)->addEresepItem($stale, $fixture['item']->id_item),
+            };
+            $this->fail('A stale model must not bypass finalization.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('difinalisasi', $exception->getMessage());
+        }
+        $this->assertSame($before, $this->r0Snapshot($fixture));
+    }
+
+    public static function r0ServiceMutations(): array
+    {
+        return [['remove'], ['draft'], ['add']];
+    }
+
+    public function test_r0_finalized_visit_reselection_skips_service_and_prescription_reconstruction(): void
+    {
+        $fixture = $this->fixture();
+        $service = $this->serviceItem('JSA001', 200000);
+        \App\Models\RmeLayanan::create([
+            'id_rme' => $fixture['rme']->id_rme, 'id_item' => $service->id_item,
+            'jenis_layanan' => 'konsultasi', 'nama_layanan' => 'Layanan baru', 'qty' => 1, 'tarif' => 200000,
+        ]);
+        $prescription = new \App\Models\EResep(['id_eresep' => 'ERSP-R0', 'id_rme' => $fixture['rme']->id_rme, 'id_pasien' => $fixture['patient']->id_pasien]);
+        $prescription->status_eresep = 'final';
+        $prescription->save();
+        \App\Models\EResepItem::create(['id_eresep' => $prescription->id_eresep, 'id_item' => $fixture['item']->id_item, 'qty' => 5]);
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $fixture['item']->update(['harga_default' => 9999]);
+        $before = $this->r0Snapshot($fixture);
+        $this->actingAs($fixture['cashier']->user)->post(route('kasir.pos.transaksi.create'), ['id_rme' => $fixture['rme']->id_rme])
+            ->assertRedirect(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]))->assertSessionHas('pos_warning');
+        $this->assertSame($before, $this->r0Snapshot($fixture));
+        $this->assertDatabaseCount('transaksi_penjualans', 1);
+        $this->get(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]))->assertOk()->assertViewHas('isLocked', true);
+    }
+
+    public function test_r0_finalized_identity_service_rejects_inheritance(): void
+    {
+        $fixture = $this->fixture();
+        $stale = $fixture['trx']->fresh();
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $before = $this->r0Snapshot($fixture);
+        try {
+            DB::transaction(fn () => app(\App\Services\TransactionIdentityService::class)->inherit($stale, $fixture['rme']));
+            $this->fail('Finalized identity must be immutable.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('difinalisasi', $exception->getMessage());
+        }
+        $this->assertSame($before, $this->r0Snapshot($fixture));
+    }
+
+    public function test_r0_finalized_bulk_deletion_preserves_an_entire_mixed_selection(): void
+    {
+        $finalized = $this->fixture();
+        $draft = $this->fixture();
+        app(TransaksiPostingService::class)->finalize($finalized['trx']);
+        $before = [$this->r0Snapshot($finalized), $this->r0Snapshot($draft)];
+        $this->actingAs($finalized['cashier']->user)->postJson(route('kasir.riwayat.bulk-delete'), ['ids' => [$draft['trx']->id_transaksi, $finalized['trx']->id_transaksi]])->assertStatus(422);
+        $this->assertSame($before, [$this->r0Snapshot($finalized), $this->r0Snapshot($draft)]);
+    }
+
+    public function test_r0_finalized_guard_keeps_draft_editing_and_deletion_available(): void
+    {
+        $fixture = $this->fixture(withRme: false);
+        $id = $fixture['trx']->id_transaksi;
+        $this->actingAs($fixture['cashier']->user);
+        $this->post(route('kasir.pos.items.add', $id), ['id_item' => $fixture['item']->id_item])->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('kasir.pos.items.qty', [$id, $fixture['detail']->id_detail]), ['qty' => 4])->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('kasir.pos.items.unit', [$id, $fixture['detail']->id_detail]), ['satuan' => 'tablet'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('kasir.pos.transaksi.discount', $id), ['discount_percent' => 10])->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('kasir.pos.transaksi.identity', $id), ['id_pasien' => $fixture['patient']->id_pasien, 'id_dokter' => $fixture['doctor']->id_dokter])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(3600, $fixture['trx']->refresh()->total);
+        $this->assertSame(100, $fixture['item']->refresh()->stok);
+        $this->deleteJson(route('kasir.pos.transaksi.destroy', $id))->assertOk();
+        $this->assertNull($fixture['trx']->fresh());
+    }
+
+    public function test_r0_finalized_cash_retry_preserves_stock_and_cart(): void
+    {
+        $fixture = $this->fixture();
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $before = $this->r0Snapshot($fixture);
+        $this->assertSame($payment->id_pembayaran, app(PaymentService::class)->payCash($fixture['trx']->id_transaksi)->id_pembayaran);
+        $this->assertSame($before, $this->r0Snapshot($fixture));
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
+    }
+
+    public function test_r0_finalized_failure_rolls_back_stock_already_deducted_for_another_item(): void
+    {
+        $fixture = $this->fixture();
+        $shortItem = $this->item();
+        $shortItem->update(['stok' => 0]);
+        DetailTransaksi::create([
+            'id_transaksi' => $fixture['trx']->id_transaksi, 'id_item' => $shortItem->id_item,
+            'nama_item_snapshot' => $shortItem->nama_item, 'satuan_snapshot' => 'tablet',
+            'qty' => 1, 'harga_satuan' => 1000, 'subtotal' => 1000,
+            'kode_akun_pendapatan' => '411', 'source' => 'manual',
+        ]);
+        $before = $this->r0Snapshot($fixture);
+        try {
+            app(TransaksiPostingService::class)->finalize($fixture['trx']);
+            $this->fail('Insufficient stock must roll back the entire finalization.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('Stok tidak cukup', $exception->getMessage());
+        }
+        $this->assertSame($before, $this->r0Snapshot($fixture));
+        $this->assertSame(100, $fixture['item']->refresh()->stok);
+        $this->assertNull($fixture['trx']->fresh()->finalized_at);
+    }
+
+    public function test_r0_finalized_totals_helper_rejects_a_stale_transaction(): void
+    {
+        $fixture = $this->fixture();
+        $stale = $fixture['trx']->fresh();
+        app(TransaksiPostingService::class)->finalize($fixture['trx']);
+        $before = $this->r0Snapshot($fixture);
+        $method = new \ReflectionMethod(\App\Http\Controllers\Kasir\KasirPosController::class, 'refreshTotals');
+        try {
+            $method->invoke(app(\App\Http\Controllers\Kasir\KasirPosController::class), $stale);
+            $this->fail('Totals must not be persisted after finalization.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('difinalisasi', $exception->getMessage());
+        }
+        $this->assertSame($before, $this->r0Snapshot($fixture));
+    }
+
+    private function r0Snapshot(array $fixture): array
+    {
+        return [
+            ...$this->snapshot($fixture),
+            'allStocks' => Item::orderBy('id_item')->pluck('stok', 'id_item')->all(),
+            'allJournals' => JurnalEntry::orderBy('id')->get()->toArray(),
+            'clinical' => [\App\Models\EResep::orderBy('id_eresep')->get()->toArray(), \App\Models\EResepItem::orderBy('id')->get()->toArray()],
+        ];
+    }
+
+    #[DataProvider('r0AccountingCases')]
+    public function test_r0_accounting_discount_is_represented_once(string $method, array $components, int $discount, array $expectedCredits, int $expectedContra, int $expectedPayment): void
+    {
+        $fixture = $this->fixture();
+        Setting::set('doctor_fee_percent', 60);
+        DB::table('coas')->insert(['kode_akun' => '415', 'nama_akun' => 'Pendapatan Lainnya']);
+        $fixture['detail']->delete();
+        foreach ($components as $type => $amount) {
+            $item = match ($type) {
+                'medicine' => $fixture['item'],
+                'consultation' => $this->serviceItem('JSA001', $amount),
+                'other' => $this->serviceItem('JSA002', $amount, '413'),
+                'material' => Item::create(['id_item' => 'ITM001', 'nama_item' => 'Barang lainnya', 'tipe_item' => 'lainnya', 'harga_default' => $amount, 'stok' => 100, 'satuan' => 'unit', 'kode_akun_pendapatan' => '415']),
+            };
+            DetailTransaksi::create([
+                'id_transaksi' => $fixture['trx']->id_transaksi, 'id_item' => $item->id_item,
+                'nama_item_snapshot' => $item->nama_item, 'satuan_snapshot' => $item->satuan,
+                'qty' => 1, 'harga_satuan' => $amount, 'subtotal' => $amount,
+                'kode_akun_pendapatan' => $item->kode_akun_pendapatan, 'source' => 'manual',
+            ]);
+        }
+        $fixture['trx']->update(['diskon' => $discount]);
+        $service = app(PaymentService::class);
+        if ($method === 'cash') {
+            $payment = $service->payCash($fixture['trx']->id_transaksi);
+        } else {
+            config(['midtrans.fake' => true]);
+            $payment = $service->payQris($fixture['trx']->id_transaksi);
+            $this->assertDatabaseCount('jurnal_entries', 0);
+            app(MidtransWebhookService::class)->handle(['order_id' => $payment->order_id, 'transaction_status' => 'settlement', 'gross_amount' => (string) $expectedPayment]);
+        }
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+        $this->assertSame($expectedCredits, $entries->where('posisi_dr_cr', 'K')->sortBy('kode_akun')->pluck('nominal', 'kode_akun')->map(fn ($amount) => (int) $amount)->all());
+        $this->assertSame($expectedContra, (int) $entries->where('kode_akun', '414')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame($expectedPayment, (int) $payment->refresh()->gross_amount);
+        $this->assertSame((int) $entries->where('posisi_dr_cr', 'D')->sum('nominal'), (int) $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(0, app(PaymentService::class)->calculateTotals($fixture['trx']->fresh())['ppn']);
+        $expectedDebits = ['414' => $expectedContra];
+        if ($method === 'cash') {
+            $expectedDebits['111'] = $expectedPayment;
+        } else {
+            $mdr = (int) round($expectedPayment * 0.007);
+            $expectedDebits['113'] = $expectedPayment - $mdr;
+            $expectedDebits['521'] = $mdr;
+        }
+        $expectedDebits = array_filter($expectedDebits);
+        ksort($expectedDebits);
+        $this->assertSame($expectedDebits, $entries->where('posisi_dr_cr', 'D')->sortBy('kode_akun')->pluck('nominal', 'kode_akun')->map(fn ($amount) => (int) $amount)->all());
+        $before = $this->r0Snapshot($fixture);
+        if ($method === 'cash') {
+            $service->payCash($fixture['trx']->id_transaksi);
+        } else {
+            app(MidtransWebhookService::class)->handle(['order_id' => $payment->order_id, 'transaction_status' => 'settlement', 'gross_amount' => (string) $expectedPayment]);
+        }
+        $this->assertSame($before, $this->r0Snapshot($fixture));
+    }
+
+    public static function r0AccountingCases(): array
+    {
+        $scenarios = [
+            'medicine' => [['medicine' => 100000], 10, ['411' => 100000], 10000, 90000],
+            'consultation' => [['consultation' => 100000], 10, ['212' => 54000, '412' => 36000], 0, 90000],
+            'other jasa' => [['other' => 100000], 10, ['413' => 100000], 10000, 90000],
+            'lainnya' => [['material' => 100000], 10, ['415' => 100000], 10000, 90000],
+            'mixed' => [['medicine' => 100000, 'consultation' => 100000, 'other' => 100000, 'material' => 100000], 10, ['212' => 54000, '411' => 100000, '412' => 36000, '413' => 100000, '415' => 100000], 30000, 360000],
+            'zero discount' => [['medicine' => 100000, 'consultation' => 100000, 'other' => 100000, 'material' => 100000], 0, ['212' => 60000, '411' => 100000, '412' => 40000, '413' => 100000, '415' => 100000], 0, 400000],
+            'rounding remainder' => [['medicine' => 100001, 'consultation' => 99999, 'other' => 10000, 'material' => 5000], 7, ['212' => 55800, '411' => 100001, '412' => 37200, '413' => 10000, '415' => 5000], 8051, 199950],
+            'reported defect' => [['medicine' => 100000, 'other' => 10000], 10, ['411' => 100000, '413' => 10000], 11000, 99000],
+        ];
+        $cases = [];
+        foreach (['cash', 'qris'] as $method) {
+            foreach ($scenarios as $name => $arguments) {
+                $cases[$method.' '.$name] = [$method, ...$arguments];
+            }
+        }
+        return $cases;
+    }
+
+    public function test_r0_qris_reads_cart_after_transaction_lock_and_reuses_the_authoritative_attempt(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['detail']->update(['qty' => 3, 'subtotal' => 3000]);
+        $fixture['trx']->update(['diskon' => 10]);
+        $connection = DB::connection();
+        $originalGrammar = $connection->getQueryGrammar();
+        $grammar = new class($connection) extends \Illuminate\Database\Query\Grammars\SQLiteGrammar {
+            public array $reads = [];
+            public function compileSelect(\Illuminate\Database\Query\Builder $query)
+            {
+                $this->reads[] = [$query->from, $query->lock, $query->getConnection()->transactionLevel()];
+                return parent::compileSelect($query);
+            }
+        };
+        $connection->setQueryGrammar($grammar);
+        $client = Mockery::mock(MidtransHttpClient::class);
+        $client->shouldReceive('createSnapTransaction')->once()->withArgs(function (array $payload) use ($fixture) {
+            $this->assertSame(2700, $payload['transaction_details']['gross_amount']);
+            $this->assertSame(3, $payload['item_details'][0]['quantity']);
+            $this->assertSame(-300, $payload['item_details'][1]['price']);
+            $this->assertNotNull($fixture['trx']->fresh()->finalized_at);
+            $this->actingAs($fixture['cashier']->user)->post(route('kasir.pos.items.qty', [$fixture['trx']->id_transaksi, $fixture['detail']->id_detail]), ['qty' => 9])->assertStatus(409);
+            return true;
+        })->andReturn(['snap_token' => 'r0-token', 'raw' => ['transaction_id' => 'r0-mid']]);
+        $this->app->instance(MidtransHttpClient::class, $client);
+        try {
+            $first = app(PaymentService::class)->payQris($fixture['trx']->id_transaksi);
+            $before = $this->r0Snapshot($fixture);
+            $second = app(PaymentService::class)->payQris($fixture['trx']->id_transaksi);
+        } finally {
+            $connection->setQueryGrammar($originalGrammar);
+        }
+        $this->assertSame(['transaksi_penjualans', true], array_slice($grammar->reads[0], 0, 2));
+        $this->assertGreaterThan(0, $grammar->reads[0][2]);
+        $firstPaymentRead = array_search('pembayarans', array_column($grammar->reads, 0));
+        $firstDetailRead = array_search('detail_transaksis', array_column($grammar->reads, 0));
+        $this->assertGreaterThan(0, $firstDetailRead);
+        $this->assertGreaterThan($firstDetailRead, $firstPaymentRead);
+        $this->assertTrue($grammar->reads[$firstPaymentRead][1]);
+        $this->assertSame($first->toArray(), $second->toArray());
+        $this->assertSame($before, $this->r0Snapshot($fixture));
+        $this->assertSame(2700, (int) $second->gross_amount);
+        $this->assertSame(97, $fixture['item']->refresh()->stok);
+        $this->assertDatabaseCount('pembayarans', 1);
+        $this->assertDatabaseCount('jurnal_entries', 0);
+    }
+
+    public function test_r0_qris_reset_and_recovery_preserve_finalized_stock_and_cart(): void
+    {
+        $fixture = $this->fixture();
+        config(['midtrans.fake' => true]);
+        $service = app(PaymentService::class);
+        $first = $service->payQris($fixture['trx']->id_transaksi);
+        $cart = $fixture['detail']->fresh()->toArray();
+        $service->resetPayment($fixture['trx']->id_transaksi);
+        $this->assertTrue(app(PosCartService::class)->isLocked($fixture['trx']->fresh()));
+        $second = $service->payQris($fixture['trx']->id_transaksi);
+        $this->assertNotSame($first->order_id, $second->order_id);
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
+        config(['midtrans.server_key' => 'test-key']);
+        Http::fake(['*' => Http::response(['order_id' => $second->order_id, 'gross_amount' => '2000', 'transaction_status' => 'settlement'], 200)]);
+        $service->syncQrisStatus($fixture['trx']->id_transaksi);
+        $before = $this->r0Snapshot($fixture);
+        $service->syncQrisStatus($fixture['trx']->id_transaksi);
+        app(MidtransWebhookService::class)->handle(['order_id' => $second->order_id, 'gross_amount' => '2000', 'transaction_status' => 'settlement']);
+        $this->assertSame($before, $this->r0Snapshot($fixture));
+        $this->assertSame($cart, $fixture['detail']->fresh()->toArray());
+        $this->assertSame(98, $fixture['item']->refresh()->stok);
+        $this->assertSame($second->id_pembayaran, $service->payQris($fixture['trx']->id_transaksi)->id_pembayaran);
+        $this->assertSame($before, $this->r0Snapshot($fixture));
     }
 
     private function fixture(bool $accounts = true, bool $withRme = true): array

@@ -485,7 +485,7 @@ class PrescriptionToPosImportTest extends TestCase
         }
         $result = app(TransaksiPostingService::class)->finalize($transaction);
         $this->assertSame('unpaid', $result->status_pembayaran);
-        $this->assertFalse(app(PosCartService::class)->isLocked($result));
+        $this->assertTrue(app(PosCartService::class)->isLocked($result));
         $this->assertDatabaseMissing('jurnal_entries', ['ref_id' => $result->id_transaksi]);
         $this->assertSame(98, $fixture['item']->refresh()->stok);
         $this->assertSame($fixture['doctor']->id_dokter, $result->id_dokter);

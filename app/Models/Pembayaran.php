@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -41,5 +42,14 @@ class Pembayaran extends Model
     public function transaksiPenjualan(): BelongsTo
     {
         return $this->belongsTo(TransaksiPenjualan::class, 'id_transaksi', 'id_transaksi');
+    }
+
+    public function scopeLatestAttempt(Builder $query): Builder
+    {
+        // Timestamps have second precision. A replacement created in the same
+        // second as a retired attempt must win the tie for display/recovery.
+        return $query->latest('created_at')
+            ->orderByRaw("CASE WHEN status_pembayaran IN ('expired', 'failed') THEN 1 ELSE 0 END")
+            ->orderByDesc('id_pembayaran');
     }
 }

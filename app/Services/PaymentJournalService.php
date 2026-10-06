@@ -323,7 +323,9 @@ class PaymentJournalService
         }
 
         foreach ($otherGross as $account => $gross) {
-            $credits[$account] = ($credits[$account] ?? 0) + max($gross - ($discountAllocations[$account] ?? 0), 0);
+            // Other revenue, like medicine, stays gross: its allocated discount
+            // is represented once by the explicit contra-revenue debit below.
+            $credits[$account] = ($credits[$account] ?? 0) + $gross;
         }
 
         $discountSummary = $discountTotal > 0
