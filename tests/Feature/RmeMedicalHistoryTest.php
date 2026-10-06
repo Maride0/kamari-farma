@@ -97,7 +97,12 @@ class RmeMedicalHistoryTest extends TestCase
             ->get(route('dokter.ui.rme.show', $current))
             ->assertOk()
             ->assertSee('Catat Rekam Medis')
-            ->assertSee('Riwayat Rekam Medis');
+            ->assertSee('Riwayat Rekam Medis')
+            ->assertSeeInOrder(['Informasi Pasien &amp; Dokter', 'Riwayat Alergi', 'Riwayat Rekam Medis', 'Keluhan utama'], false);
+
+        $html = $this->getCurrentRme($doctor, $current);
+        $this->assertSame(1, substr_count($html, 'data-rme-history>'));
+        $this->assertSame(1, substr_count($html, '>Riwayat Rekam Medis</p>'));
     }
 
     private function getCurrentRme(Dokter $doctor, Rme $rme): string
@@ -111,7 +116,7 @@ class RmeMedicalHistoryTest extends TestCase
     private function historyMarkup(string $html): string
     {
         return Str::before(
-            Str::after($html, '<section class="mt-8 rounded-xl border border-slate-200 bg-white p-5 shadow-sm" data-rme-history>'),
+            Str::after($html, 'data-rme-history>'),
             '</section>'
         );
     }

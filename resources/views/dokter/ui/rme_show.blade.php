@@ -135,6 +135,75 @@
                         <p class="text-xs font-semibold uppercase tracking-widest text-amber-700">Riwayat Alergi</p>
                         <p class="mt-1 whitespace-pre-line text-sm text-slate-800">{{ $rme->pasien?->alergi ?: 'Tidak ada informasi alergi.' }}</p>
                     </div>
+                    <section class="mb-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm" data-rme-history>
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Riwayat Rekam Medis</p>
+                                <p class="mt-1 text-sm text-slate-600">Kunjungan final pasien yang sama, ditampilkan sebagai referensi.</p>
+                            </div>
+                        </div>
+
+                        <div class="mt-4 space-y-3">
+                            @forelse ($medicalHistory as $history)
+                                @php
+                                    $historyDate = $history->registered_at?->format('d/m/Y')
+                                        ?? $history->tgl_kunjungan?->format('d/m/Y')
+                                        ?? '-';
+                                    $historyDoctor = $history->dokter?->user?->name ?? '-';
+                                    $historyDiagnosis = $history->diagnosis
+                                        ?: ($history->diagnosis_text ?: ($history->icd10Code?->name ?? '-'));
+                                    $historyIcd10 = $history->icd10Code
+                                        ? $history->icd10Code->code.' - '.$history->icd10Code->name
+                                        : '-';
+                                @endphp
+                                <details class="group rounded-lg border border-slate-200 bg-slate-50" data-rme-history-entry="{{ $history->id_rme }}">
+                                    <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm text-slate-700 [&::-webkit-details-marker]:hidden">
+                                        <span class="font-semibold text-slate-900">{{ $historyDate }}</span>
+                                        <span>{{ $historyDoctor }}</span>
+                                        <span class="text-slate-500">Diagnosis: {{ $historyDiagnosis }}</span>
+                                        <span class="ml-auto text-xs font-semibold text-blue-700 group-open:hidden">Lihat Detail</span>
+                                        <span class="ml-auto hidden text-xs font-semibold text-blue-700 group-open:inline">Tutup Detail</span>
+                                    </summary>
+                                    <div class="grid gap-4 border-t border-slate-200 bg-white px-4 py-4 text-sm sm:grid-cols-2">
+                                        <div>
+                                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tanggal Kunjungan</p>
+                                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $historyDate }}</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Dokter</p>
+                                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $historyDoctor }}</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Subjective</p>
+                                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $history->keluhan ?: '-' }}</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Objective</p>
+                                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $history->pemeriksaan ?: '-' }}</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Assessment</p>
+                                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $history->assessment ?: '-' }}</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Plan</p>
+                                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $history->tindakan ?: '-' }}</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Diagnosis</p>
+                                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $historyDiagnosis }}</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">ICD-10</p>
+                                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $historyIcd10 }}</p>
+                                        </div>
+                                    </div>
+                                </details>
+                            @empty
+                                <p class="rounded-lg border border-dashed border-slate-300 px-4 py-5 text-sm text-slate-500">Belum ada riwayat rekam medis final.</p>
+                            @endforelse
+                        </div>
+                    </section>
                     <p class="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-500">Subjective</p>
                     <label class="mb-2 block text-sm font-semibold text-slate-900">Keluhan utama</label>
                     <textarea
@@ -648,76 +717,6 @@
             @endif
         </div>
     </div>
-
-    <section class="mt-8 rounded-xl border border-slate-200 bg-white p-5 shadow-sm" data-rme-history>
-        <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-                <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Riwayat Rekam Medis</p>
-                <p class="mt-1 text-sm text-slate-600">Kunjungan final pasien yang sama, ditampilkan sebagai referensi.</p>
-            </div>
-        </div>
-
-        <div class="mt-4 space-y-3">
-            @forelse ($medicalHistory as $history)
-                @php
-                    $historyDate = $history->registered_at?->format('d/m/Y')
-                        ?? $history->tgl_kunjungan?->format('d/m/Y')
-                        ?? '-';
-                    $historyDoctor = $history->dokter?->user?->name ?? '-';
-                    $historyDiagnosis = $history->diagnosis
-                        ?: ($history->diagnosis_text ?: ($history->icd10Code?->name ?? '-'));
-                    $historyIcd10 = $history->icd10Code
-                        ? $history->icd10Code->code.' - '.$history->icd10Code->name
-                        : '-';
-                @endphp
-                <details class="group rounded-lg border border-slate-200 bg-slate-50" data-rme-history-entry="{{ $history->id_rme }}">
-                    <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm text-slate-700 [&::-webkit-details-marker]:hidden">
-                        <span class="font-semibold text-slate-900">{{ $historyDate }}</span>
-                        <span>{{ $historyDoctor }}</span>
-                        <span class="text-slate-500">Diagnosis: {{ $historyDiagnosis }}</span>
-                        <span class="ml-auto text-xs font-semibold text-blue-700 group-open:hidden">Lihat Detail</span>
-                        <span class="ml-auto hidden text-xs font-semibold text-blue-700 group-open:inline">Tutup Detail</span>
-                    </summary>
-                    <div class="grid gap-4 border-t border-slate-200 bg-white px-4 py-4 text-sm sm:grid-cols-2">
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tanggal Kunjungan</p>
-                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $historyDate }}</p>
-                        </div>
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Dokter</p>
-                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $historyDoctor }}</p>
-                        </div>
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Subjective</p>
-                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $history->keluhan ?: '-' }}</p>
-                        </div>
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Objective</p>
-                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $history->pemeriksaan ?: '-' }}</p>
-                        </div>
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Assessment</p>
-                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $history->assessment ?: '-' }}</p>
-                        </div>
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Plan</p>
-                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $history->tindakan ?: '-' }}</p>
-                        </div>
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Diagnosis</p>
-                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $historyDiagnosis }}</p>
-                        </div>
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">ICD-10</p>
-                            <p class="mt-1 whitespace-pre-line text-slate-800">{{ $historyIcd10 }}</p>
-                        </div>
-                    </div>
-                </details>
-            @empty
-                <p class="rounded-lg border border-dashed border-slate-300 px-4 py-5 text-sm text-slate-500">Belum ada riwayat rekam medis final.</p>
-            @endforelse
-        </div>
-    </section>
 
     @if ($editable)
         <div class="mt-6 rounded-lg border border-amber-200 bg-amber-50 px-5 py-4">
