@@ -6,7 +6,6 @@ use App\Models\DoctorPracticeSchedule;
 use App\Models\Dokter;
 use App\Models\VisitRegistration;
 use Carbon\CarbonInterface;
-use Illuminate\Validation\ValidationException;
 
 class VisitRegistrationCapacityService
 {
@@ -58,7 +57,7 @@ class VisitRegistrationCapacityService
             : [$proposedStart, $proposedEnd];
     }
 
-    /** @return array{configured: bool, capacity: ?int, used: int, remaining: ?int, full: bool} */
+    /** @return array{configured: bool, capacity: ?int, used: int, remaining: ?int, full: bool, exceeded: bool, warning: ?string} */
     public function describe(Dokter $doctor, DoctorPracticeSchedule|int $schedule, CarbonInterface $start, CarbonInterface $end): array
     {
         $scheduleId = $schedule instanceof DoctorPracticeSchedule ? $schedule->getKey() : $schedule;
@@ -70,18 +69,12 @@ class VisitRegistrationCapacityService
             'capacity' => $capacity,
             'used' => $used,
             'remaining' => $capacity === null ? null : max(0, $capacity - $used),
+            // Informational only; reaching this estimate never prevents admission.
             'full' => $capacity !== null && $used >= $capacity,
+            'exceeded' => $capacity !== null && $used > $capacity,
+            'warning' => $capacity !== null && $used > $capacity
+                ? 'Kapasitas estimasi sesi telah terlampaui.' : null,
         ];
-    }
-
-    public function assertAvailable(Dokter $doctor, DoctorPracticeSchedule|int $schedule, CarbonInterface $start, CarbonInterface $end): void
-    {
-        $availability = $this->describe($doctor, $schedule, $start, $end);
-        if ($availability['full']) {
-            throw ValidationException::withMessages([
-                'registration' => 'Jadwal praktik dokter ini sudah mencapai kapasitas pasien.',
-            ]);
-        }
     }
 
     public function capacity(Dokter $doctor, CarbonInterface $start, CarbonInterface $end): ?int

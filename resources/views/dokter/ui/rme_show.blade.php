@@ -43,6 +43,7 @@
         <div class="space-y-6 lg:col-span-2">
             <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Informasi Pemeriksaan</p>
+                @include('dokter.ui.partials.consultation-duration')
                 <div class="mt-4 grid gap-4 sm:grid-cols-3">
                     <div>
                         <p class="text-xs text-slate-500">No Pemeriksaan</p>

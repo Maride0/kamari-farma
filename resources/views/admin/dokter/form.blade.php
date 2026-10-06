@@ -64,7 +64,7 @@
                                 <input type="number" min="1" max="1440" name="standard_service_duration_minutes" value="{{ old('standard_service_duration_minutes', $dokter->standard_service_duration_minutes) }}" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none" />
                                 <span class="shrink-0 text-sm text-slate-500">menit/pasien</span>
                             </div>
-                            <p class="mt-1 text-xs text-slate-500">Durasi rata-rata layanan per pasien untuk menghitung kapasitas jadwal praktik. Kosong berarti belum diatur.</p>
+                            <p class="mt-1 text-xs text-slate-500">Estimasi durasi per pasien untuk perkiraan kapasitas sesi dan pengingat pemeriksaan, bukan batas waktu atau batas pendaftaran. Kosong berarti belum diatur.</p>
                             @error('standard_service_duration_minutes')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                         </div>
                     </div>

@@ -13,6 +13,7 @@ use App\Models\Rme;
 use App\Models\RmeLayanan;
 use App\Services\RmeLayananMaterialService;
 use App\Services\RmeService;
+use App\Services\ConsultationDurationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -27,7 +28,7 @@ use RuntimeException;
 
 class RmePageController extends Controller
 {
-    public function show(Rme $rme): View
+    public function show(Rme $rme, ConsultationDurationService $duration): View
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
@@ -38,7 +39,7 @@ class RmePageController extends Controller
             abort(403, 'RME aktif bukan milik dokter ini.');
         }
 
-        $rme->load('pasien', 'eResep', 'dokter.user', 'layanan.materials.item', 'icd10Code');
+        $rme->load('pasien', 'eResep', 'dokter.user', 'layanan.materials.item', 'icd10Code', 'visitRegistration');
         $icd10Codes = Icd10Code::orderBy('code')->get();
         $medicalHistory = Rme::query()
             ->with(['dokter.user', 'icd10Code'])
@@ -55,6 +56,7 @@ class RmePageController extends Controller
             'dokter' => $dokter,
             'icd10Options' => $icd10Codes,
             'medicalHistory' => $medicalHistory,
+            'consultationDuration' => $duration->describe($rme),
         ]);
     }
 

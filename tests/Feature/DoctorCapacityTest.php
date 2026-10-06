@@ -100,28 +100,66 @@ class DoctorCapacityTest extends TestCase
         $this->assertSame(5, app(VisitRegistrationCapacityService::class)->used($doctor, $schedule, $this->time('11:00'), $this->time('12:00')));
     }
 
-    public function test_full_session_rejects_reservation_and_walk_in_without_creating_partial_records(): void
+    public function test_estimated_capacity_does_not_reject_reservations_or_walk_ins(): void
+    {
+        $doctor = $this->doctor('D1', 30);
+        $schedule = $this->schedule($doctor, 1, '09:00', '12:00');
+        $records = app(VisitRegistrationRecordService::class);
+        for ($number = 1; $number <= 7; $number++) {
+            $registration = $records->create($this->patient('P'.$number), $doctor, $schedule, '2026-09-21');
+            $this->assertSame($number, $registration->queue_number);
+            $availability = app(VisitRegistrationCapacityService::class)->describe($doctor, $schedule, $registration->session_start_at, $registration->session_end_at);
+            $this->assertSame(6, $availability['capacity']);
+            $this->assertSame($number > 6, $availability['exceeded']);
+        }
+        $rme = app(VisitRegistrationService::class)->register($this->user('kasir'), $this->patient('P8')->id_pasien, $doctor->id_dokter);
+        $this->assertSame(8, $rme->visitRegistration->queue_number);
+        $this->assertSame(8, VisitRegistration::count());
+        $this->assertSame(1, Rme::count());
+        $this->actingAs($this->user('kasir'))->getJson(route('kasir.pendaftaran.sessions', [
+            'id_dokter' => $doctor->id_dokter, 'service_date' => '2026-09-21',
+        ]))->assertOk()->assertJsonPath('data.0.capacity.exceeded', true)
+            ->assertJsonPath('data.0.capacity.warning', 'Kapasitas estimasi sesi telah terlampaui.');
+        $this->get(route('kasir.pendaftaran.index'))->assertOk()
+            ->assertSee('Kapasitas estimasi sesi telah terlampaui.')
+            ->assertDontSee('option.disabled = item.capacity.full', false);
+    }
+
+    public function test_walk_in_endpoint_accepts_patients_below_at_and_above_estimate(): void
+    {
+        $doctor = $this->doctor('D1', 30);
+        $schedule = $this->schedule($doctor, 1, '09:00', '12:00');
+        $this->actingAs($this->user('kasir'));
+        for ($number = 1; $number <= 7; $number++) {
+            $this->post(route('kasir.pendaftaran.store'), [
+                'id_pasien' => $this->patient('P'.$number)->id_pasien,
+                'id_dokter' => $doctor->id_dokter,
+            ])->assertRedirect()->assertSessionHasNoErrors();
+            $registration = VisitRegistration::where('id_pasien', 'P'.$number)->firstOrFail();
+            $this->assertSame($number, $registration->queue_number);
+            $this->assertSame($schedule->id, $registration->doctor_practice_schedule_id);
+        }
+        $this->assertSame(7, Rme::count());
+        $this->assertSame(7, VisitRegistration::count());
+    }
+
+    public function test_reservation_endpoint_accepts_estimate_overflow_and_unconfigured_sessions(): void
     {
         $doctor = $this->doctor('D1', 180);
-        $schedule = $this->schedule($doctor, 1, '09:00', '12:00');
-        app(VisitRegistrationRecordService::class)->create($this->patient('P1'), $doctor, $schedule, '2026-09-21');
-
-        try {
-            app(VisitRegistrationRecordService::class)->create($this->patient('P2'), $doctor, $schedule, '2026-09-21');
-            $this->fail('A full session must reject reservations.');
-        } catch (ValidationException $exception) {
-            $this->assertStringContainsString('kapasitas', strtolower($exception->getMessage()));
+        $schedule = $this->schedule($doctor, 2, '09:00', '12:00');
+        $this->actingAs($this->user('kasir'));
+        for ($number = 1; $number <= 3; $number++) {
+            $this->post(route('kasir.pendaftaran.reservasi.store'), [
+                'reservation_id_pasien' => $this->patient('P'.$number)->id_pasien,
+                'reservation_id_dokter' => $doctor->id_dokter,
+                'service_date' => '2026-09-22', 'doctor_practice_schedule_id' => $schedule->id,
+            ])->assertRedirect()->assertSessionHasNoErrors();
+            $this->assertSame($number, VisitRegistration::where('id_pasien', 'P'.$number)->firstOrFail()->queue_number);
         }
-        $this->assertSame(1, VisitRegistration::count());
-
-        try {
-            app(VisitRegistrationService::class)->register($this->user('kasir'), $this->patient('P3')->id_pasien, $doctor->id_dokter);
-            $this->fail('A full session must reject walk-ins.');
-        } catch (ValidationException $exception) {
-            $this->assertStringContainsString('kapasitas', strtolower($exception->getMessage()));
-        }
-        $this->assertSame(1, VisitRegistration::count());
-        $this->assertSame(0, Rme::count());
+        $doctor->update(['standard_service_duration_minutes' => null]);
+        $this->getJson(route('kasir.pendaftaran.sessions', ['id_dokter' => $doctor->id_dokter, 'service_date' => '2026-09-22']))
+            ->assertOk()->assertJsonPath('data.0.capacity.used', 3)
+            ->assertJsonPath('data.0.capacity.exceeded', false)->assertJsonPath('data.0.capacity.warning', null);
     }
 
     public function test_session_lookup_reports_capacity_used_remaining_and_unconfigured_state(): void
@@ -141,6 +179,8 @@ class DoctorCapacityTest extends TestCase
         ]))->assertOk()->json('data.0');
         $this->assertFalse($payload['capacity']['configured']);
         $this->assertNull($payload['capacity']['capacity']);
+        $this->assertFalse($payload['capacity']['exceeded']);
+        $this->assertNull($payload['capacity']['warning']);
     }
 
     public function test_cancelled_registration_releases_capacity_without_reusing_queue_number(): void

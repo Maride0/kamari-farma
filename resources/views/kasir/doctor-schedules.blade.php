@@ -22,9 +22,12 @@
                             <td class="p-2">{{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}</td>
                             <td class="p-2">{{ $intervalLabel }}
                                 @if ($interval['capacity']['configured'])
-                                    <div class="text-xs text-slate-500">{{ $interval['capacity']['full'] ? 'Penuh' : 'Tersisa '.$interval['capacity']['remaining'] }} · {{ $interval['capacity']['used'] }}/{{ $interval['capacity']['capacity'] }} pasien</div>
+                                    <div class="text-xs text-slate-500">Estimasi kapasitas · {{ $interval['capacity']['used'] }}/{{ $interval['capacity']['capacity'] }} pasien</div>
+                                    @if ($interval['capacity']['exceeded'])
+                                        <p class="text-xs text-amber-700" role="status">{{ $interval['capacity']['warning'] }}</p>
+                                    @endif
                                 @else
-                                    <div class="text-xs text-amber-600">Kapasitas belum diatur</div>
+                                    <div class="text-xs text-amber-600">Estimasi kapasitas belum diatur</div>
                                 @endif
                             </td>
                             <td class="p-2">{{ $interval['status'] }}</td>
