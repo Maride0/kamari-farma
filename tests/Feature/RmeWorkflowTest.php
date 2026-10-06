@@ -37,7 +37,7 @@ class RmeWorkflowTest extends TestCase
         ]);
     }
 
-    public function test_doctor_standalone_workflow_creates_an_owned_claimed_rme(): void
+    public function test_doctor_standalone_workflow_creates_an_owned_draft_until_explicit_examination(): void
     {
         $doctor = $this->doctor('A');
         $patient = $this->patient('A');
@@ -53,7 +53,7 @@ class RmeWorkflowTest extends TestCase
         $this->assertDatabaseHas('rmes', [
             'id_pasien' => $patient->id_pasien,
             'id_dokter' => $doctor->id_dokter,
-            'status_rme' => Rme::STATUS_CLAIMED,
+            'status_rme' => Rme::STATUS_DRAFT,
         ]);
         $this->assertDatabaseHas('e_reseps', [
             'id_pasien' => $patient->id_pasien,

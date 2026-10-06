@@ -398,7 +398,8 @@ class DoctorScheduleRegistrationTest extends TestCase
         ])->assertSessionHasNoErrors();
         $rme = Rme::firstOrFail();
         $this->assertSame($doctor->id_dokter, $rme->id_dokter);
-        $this->assertSame(Rme::STATUS_CLAIMED, $rme->status_rme);
+        $this->assertSame(Rme::STATUS_DRAFT, $rme->status_rme);
+        $this->assertNull($rme->visitRegistration->started_at);
         $this->assertSame('2026-09-14 09:00:00', $rme->registered_at->format('Y-m-d H:i:s'));
         $this->assertSame('2026-09-14', $rme->tgl_kunjungan->toDateString());
         $this->assertDatabaseHas('e_reseps', ['id_rme' => $rme->id_rme]);

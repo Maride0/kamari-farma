@@ -23,6 +23,7 @@ class ConsultationDurationService
         $elapsed = $end ? max(0, (int) $registration->started_at->diffInSeconds($end)) : null;
         $minutes = $rme->dokter?->standard_service_duration_minutes;
         $estimate = $minutes && $minutes > 0 ? (int) $minutes : null;
+        $remaining = $estimate !== null && $elapsed !== null ? $estimate * 60 - $elapsed : null;
         $state = 'normal';
         if ($estimate && $elapsed !== null) {
             $state = $elapsed >= $estimate * 60 ? 'exceeded'
@@ -34,8 +35,21 @@ class ConsultationDurationService
             'server_now' => $now->toIso8601String(),
             'elapsed_seconds' => $elapsed,
             'estimate_minutes' => $estimate,
+            'remaining_seconds' => $remaining,
+            'countdown_display' => $remaining !== null ? $this->formatCountdown($remaining) : null,
             'running' => $running,
             'state' => $state,
         ];
+    }
+    private function formatCountdown(int $seconds): string
+    {
+        $absolute = abs($seconds);
+        $hours = intdiv($absolute, 3600);
+        $minutes = intdiv($absolute % 3600, 60);
+        $clock = $hours > 0
+            ? sprintf('%d:%02d:%02d', $hours, $minutes, $absolute % 60)
+            : sprintf('%02d:%02d', $minutes, $absolute % 60);
+
+        return ($seconds < 0 ? '-' : '').$clock;
     }
 }

@@ -155,7 +155,7 @@ class WalkInVisitRegistrationIntegrationTest extends TestCase
         $this->assertNotSame($rme->id_rme, $replacement->id_rme);
     }
 
-    public function test_doctor_originated_registration_is_immediately_in_service_and_finalizes_to_completed(): void
+    public function test_doctor_originated_registration_waits_for_explicit_examination_and_finalizes_to_completed(): void
     {
         $doctor = $this->doctor('D1');
         $this->schedule($doctor);
@@ -167,10 +167,13 @@ class WalkInVisitRegistrationIntegrationTest extends TestCase
         );
 
         $registration = VisitRegistration::firstOrFail();
-        $this->assertSame(Rme::STATUS_CLAIMED, $rme->status_rme);
+        $this->assertSame(Rme::STATUS_DRAFT, $rme->status_rme);
         $this->assertSame(VisitRegistration::ATTENDANCE_ARRIVED, $registration->attendance_status);
-        $this->assertSame(VisitRegistration::QUEUE_IN_SERVICE, $registration->queue_status);
-        $this->assertNotNull($registration->started_at);
+        $this->assertSame(VisitRegistration::QUEUE_WAITING, $registration->queue_status);
+        $this->assertNull($registration->started_at);
+        $this->actingAs($doctor->user)->post(route('dokter.ui.rme.claim', $rme))->assertSessionHasNoErrors();
+        $rme->refresh();
+        $this->assertNotNull($registration->refresh()->started_at);
 
         $rme->keluhan = 'Keluhan';
         $rme->diagnosis = 'Diagnosis';

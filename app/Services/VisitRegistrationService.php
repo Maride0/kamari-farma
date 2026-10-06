@@ -54,14 +54,11 @@ class VisitRegistrationService
                 'id_dokter' => $doctor->id_dokter,
                 'tgl_kunjungan' => $at->toDateString(),
                 'keluhan' => $complaint,
-                'status_rme' => $actor->role === 'dokter' ? Rme::STATUS_CLAIMED : Rme::STATUS_DRAFT,
+                'status_rme' => Rme::STATUS_DRAFT,
             ]);
             $rme->registered_at = $at;
             $rme->save();
             $this->records->linkRme($registration, $rme);
-            if ($rme->status_rme === Rme::STATUS_CLAIMED) {
-                $this->records->markInService($registration, $at);
-            }
 
             return $rme;
         });
