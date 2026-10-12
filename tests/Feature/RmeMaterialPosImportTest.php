@@ -51,7 +51,7 @@ class RmeMaterialPosImportTest extends TestCase
     {
         parent::setUp();
         foreach (['111' => 'Kas / Bank', '411' => 'Penjualan Obat', '412' => 'Pendapatan Jasa Konsultasi',
-            '413' => 'Pendapatan Tindakan', '416' => 'Penjualan Material', '414' => 'Potongan Penjualan',
+            '413' => 'Pendapatan Tindakan', '417' => 'Penjualan Bahan/Alat Medis', '414' => 'Potongan Penjualan',
             '212' => 'Utang Jasa Dokter', '213' => 'PPN Keluaran', '511' => 'Beban Komisi Dokter', '113' => 'Dana QRIS dalam Settlement'] as $code => $name) {
             Coa::firstOrCreate(['kode_akun' => (string) $code], ['nama_akun' => $name, 'tipe' => 'pendapatan']);
         }
@@ -64,7 +64,7 @@ class RmeMaterialPosImportTest extends TestCase
         Item::create(['id_item' => 'JSA001', 'nama_item' => 'KONSULTASI DOKTER', 'tipe_item' => 'jasa', 'satuan' => 'layanan', 'harga_default' => 100000, 'stok' => 0, 'is_active' => true, 'kode_akun_pendapatan' => '412']);
         Item::create(['id_item' => 'JSA-NEB', 'nama_item' => 'NEBULIZER', 'tipe_item' => 'jasa', 'satuan' => 'layanan', 'harga_default' => 10000, 'stok' => 0, 'is_active' => true, 'kode_akun_pendapatan' => '413']);
         $this->service = $this->rme->layanan()->create(['id_item' => 'JSA-NEB', 'nama_layanan' => 'NEBULIZER', 'jenis_layanan' => 'tindakan', 'qty' => 3, 'tarif' => 10000, 'kode_akun_pendapatan_snapshot' => '413']);
-        $this->item = Item::create(['id_item' => 'ITM-M2', 'nama_item' => 'Masker Nebulizer', 'tipe_item' => 'lainnya', 'satuan' => 'PCS', 'harga_default' => 1000, 'stok' => 1000, 'is_active' => true, 'kode_akun_pendapatan' => '416']);
+        $this->item = Item::create(['id_item' => 'ITM-M2', 'nama_item' => 'Masker Nebulizer', 'tipe_item' => 'lainnya', 'satuan' => 'PCS', 'harga_default' => 1000, 'stok' => 1000, 'is_active' => true, 'kode_akun_pendapatan' => '417']);
         $this->unit = $this->unit($this->item, 'PCS', 1, true);
         $this->material = $this->source();
         $this->trx = $this->transaction('TRX-M2');
@@ -87,7 +87,7 @@ class RmeMaterialPosImportTest extends TestCase
         $this->assertSame(2, $detail->qty); // Service qty is 3; material qty already is total usage.
         $this->assertSame(1000, $detail->harga_satuan);
         $this->assertSame(2000, $detail->subtotal);
-        $this->assertSame('416', $detail->kode_akun_pendapatan);
+        $this->assertSame('417', $detail->kode_akun_pendapatan);
         $this->assertSame(1, $detail->stock_factor_snapshot);
         $this->assertSame('lainnya', $detail->item_type_snapshot);
         $this->assertSame('automatic', $detail->billing_resolution);
@@ -372,7 +372,7 @@ class RmeMaterialPosImportTest extends TestCase
         $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi);
         app(PaymentService::class)->payCash($this->trx->id_transaksi);
         $journal = JurnalEntry::where('ref_id', $payment->id_pembayaran)->get();
-        $this->assertEquals(2000, $journal->where('kode_akun', '416')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertEquals(2000, $journal->where('kode_akun', '417')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertEquals(30000, $journal->where('kode_akun', '413')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertEquals(3200, $journal->where('kode_akun', '414')->where('posisi_dr_cr', 'D')->sum('nominal'));
         $this->assertEquals(28800, $journal->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
@@ -541,7 +541,7 @@ class RmeMaterialPosImportTest extends TestCase
         $count = JurnalEntry::count();
         app(MidtransWebhookService::class)->handle($payload);
         $journal = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
-        $this->assertEquals(2000, $journal->where('kode_akun', '416')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertEquals(2000, $journal->where('kode_akun', '417')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertEquals(3200, $journal->where('kode_akun', '414')->where('posisi_dr_cr', 'D')->sum('nominal'));
         $this->assertEquals($journal->where('posisi_dr_cr', 'D')->sum('nominal'), $journal->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertSame($count, JurnalEntry::count());
@@ -584,7 +584,7 @@ class RmeMaterialPosImportTest extends TestCase
 
     private function otherItem(): Item
     {
-        return Item::create(['id_item' => 'ITM-OTHER', 'nama_item' => 'Other', 'tipe_item' => 'lainnya', 'satuan' => 'PCS', 'harga_default' => 1000, 'stok' => 100, 'is_active' => true, 'kode_akun_pendapatan' => '416']);
+        return Item::create(['id_item' => 'ITM-OTHER', 'nama_item' => 'Other', 'tipe_item' => 'lainnya', 'satuan' => 'PCS', 'harga_default' => 1000, 'stok' => 100, 'is_active' => true, 'kode_akun_pendapatan' => '417']);
     }
 
     private function transaction(string $id): TransaksiPenjualan
@@ -603,6 +603,6 @@ class RmeMaterialPosImportTest extends TestCase
     private function line(array $attributes = []): DetailTransaksi
     {
         return DetailTransaksi::create(array_merge(['id_transaksi' => $this->trx->id_transaksi, 'id_item' => $this->item->id_item,
-            'nama_item_snapshot' => 'Other provenance', 'satuan_snapshot' => 'pcs', 'qty' => 1, 'harga_satuan' => 1000, 'subtotal' => 1000, 'kode_akun_pendapatan' => '416', 'source' => 'manual'], $attributes));
+            'nama_item_snapshot' => 'Other provenance', 'satuan_snapshot' => 'pcs', 'qty' => 1, 'harga_satuan' => 1000, 'subtotal' => 1000, 'kode_akun_pendapatan' => '417', 'source' => 'manual'], $attributes));
     }
 }

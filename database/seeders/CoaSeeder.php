@@ -10,7 +10,18 @@ class CoaSeeder extends Seeder
 {
     public function run(): void
     {
+        $material = Coa::find('417');
+        if ($material && ($material->nama_akun !== 'Penjualan Bahan/Alat Medis' || $material->tipe !== 'pendapatan')) {
+            throw new \RuntimeException('Kode akun 417 sudah digunakan untuk akun lain.');
+        }
+
         $coas = [
+            [
+                'kode_akun' => '417',
+                'nama_akun' => 'Penjualan Bahan/Alat Medis',
+                'tipe' => 'pendapatan',
+                'header_akun' => 'Pendapatan',
+            ],
             // ===== BASELINE BAB 3 (3 digit only, BINDO) =====
             [
                 'kode_akun' => '111',

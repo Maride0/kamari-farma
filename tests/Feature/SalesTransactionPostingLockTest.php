@@ -1892,14 +1892,13 @@ class SalesTransactionPostingLockTest extends TestCase
     {
         $fixture = $this->fixture();
         Setting::set('doctor_fee_percent', 60);
-        DB::table('coas')->insert(['kode_akun' => '415', 'nama_akun' => 'Pendapatan Lainnya']);
         $fixture['detail']->delete();
         foreach ($components as $type => $amount) {
             $item = match ($type) {
                 'medicine' => $fixture['item'],
                 'consultation' => $this->serviceItem('JSA001', $amount),
                 'other' => $this->serviceItem('JSA002', $amount, '413'),
-                'material' => Item::create(['id_item' => 'ITM001', 'nama_item' => 'Barang lainnya', 'tipe_item' => 'lainnya', 'harga_default' => $amount, 'stok' => 100, 'satuan' => 'unit', 'kode_akun_pendapatan' => '415']),
+                'material', 'gloves' => app(\App\Services\Kasir\ItemService::class)->create(['nama_item' => $type === 'material' ? 'Masker Nebulizer Dewasa' : 'Sarung Tangan Medis', 'tipe_item' => 'lainnya', 'harga_default' => $amount, 'stok' => 100, 'satuan' => 'unit'], true, true),
             };
             DetailTransaksi::create([
                 'id_transaksi' => $fixture['trx']->id_transaksi, 'id_item' => $item->id_item,
@@ -1947,13 +1946,14 @@ class SalesTransactionPostingLockTest extends TestCase
     public static function r0AccountingCases(): array
     {
         $scenarios = [
+            'masker and gloves' => [['material' => 10000, 'gloves' => 5000], 0, ['417' => 15000], 0, 15000],
             'medicine' => [['medicine' => 100000], 10, ['411' => 100000], 10000, 90000],
             'consultation' => [['consultation' => 100000], 10, ['212' => 54000, '412' => 36000], 0, 90000],
             'other jasa' => [['other' => 100000], 10, ['413' => 100000], 10000, 90000],
-            'lainnya' => [['material' => 100000], 10, ['415' => 100000], 10000, 90000],
-            'mixed' => [['medicine' => 100000, 'consultation' => 100000, 'other' => 100000, 'material' => 100000], 10, ['212' => 54000, '411' => 100000, '412' => 36000, '413' => 100000, '415' => 100000], 30000, 360000],
-            'zero discount' => [['medicine' => 100000, 'consultation' => 100000, 'other' => 100000, 'material' => 100000], 0, ['212' => 60000, '411' => 100000, '412' => 40000, '413' => 100000, '415' => 100000], 0, 400000],
-            'rounding remainder' => [['medicine' => 100001, 'consultation' => 99999, 'other' => 10000, 'material' => 5000], 7, ['212' => 55800, '411' => 100001, '412' => 37200, '413' => 10000, '415' => 5000], 8051, 199950],
+            'lainnya' => [['material' => 100000], 10, ['417' => 100000], 10000, 90000],
+            'mixed' => [['medicine' => 100000, 'consultation' => 100000, 'other' => 100000, 'material' => 100000], 10, ['212' => 54000, '411' => 100000, '412' => 36000, '413' => 100000, '417' => 100000], 30000, 360000],
+            'zero discount' => [['medicine' => 100000, 'consultation' => 100000, 'other' => 100000, 'material' => 100000], 0, ['212' => 60000, '411' => 100000, '412' => 40000, '413' => 100000, '417' => 100000], 0, 400000],
+            'rounding remainder' => [['medicine' => 100001, 'consultation' => 99999, 'other' => 10000, 'material' => 5000], 7, ['212' => 55800, '411' => 100001, '412' => 37200, '413' => 10000, '417' => 5000], 8051, 199950],
             'reported defect' => [['medicine' => 100000, 'other' => 10000], 10, ['411' => 100000, '413' => 10000], 11000, 99000],
         ];
         $cases = [];

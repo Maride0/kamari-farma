@@ -496,6 +496,8 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame(5000, (int) $entries->firstWhere('kode_akun', '415')->nominal);
         $this->assertSame('K', $entries->firstWhere('kode_akun', '415')->posisi_dr_cr);
         $this->assertSame(2000, (int) $entries->firstWhere('kode_akun', '416')->nominal);
+        $this->assertSame(5000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertFalse($entries->contains('kode_akun', '417'));
         $this->assertSame(1200, (int) $entries->firstWhere('kode_akun', '414')->nominal);
         $this->assertFalse($entries->contains('kode_akun', '212'));
         $this->assertFalse($entries->contains('kode_akun', '511'));
@@ -521,6 +523,8 @@ class RacikanPosPackagingFeeTest extends TestCase
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
         $this->assertSame(5000, (int) $entries->firstWhere('kode_akun', '415')->nominal);
         $this->assertSame(2000, (int) $entries->firstWhere('kode_akun', '416')->nominal);
+        $this->assertSame(5000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertFalse($entries->contains('kode_akun', '417'));
         $this->assertSame(1200, (int) $entries->firstWhere('kode_akun', '414')->nominal);
         $this->assertSame(10724, (int) $entries->firstWhere('kode_akun', '113')->nominal);
         $this->assertSame(76, (int) $entries->firstWhere('kode_akun', '521')->nominal);

@@ -131,7 +131,7 @@ class ItemSeeder extends Seeder
             return '412';
         }
 
-        return '411';
+        return $tipe === 'lainnya' ? '417' : '411';
     }
 
     private function defaultStok(string $tipe, string $name): int

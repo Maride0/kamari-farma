@@ -113,7 +113,7 @@ class AdminRacikanItemMasterTest extends TestCase
         $this->assertSame('lembar', $item->sellingUnit()->satuan->kode);
     }
 
-    public function test_ordinary_medicine_and_other_material_create_update_behavior_unchanged(): void
+    public function test_ordinary_medicine_and_material_create_update_use_separate_accounts(): void
     {
         foreach (['obat', 'lainnya'] as $type) {
             $payload = ['nama_item' => 'Ordinary '.$type, 'tipe_item' => $type, 'harga_default' => 1000, 'stok' => 10, 'satuan_utama' => 'tablet', 'is_active' => 1];
@@ -124,7 +124,7 @@ class AdminRacikanItemMasterTest extends TestCase
             $this->put(route('admin.items.update', $item), $payload)->assertSessionHasNoErrors();
             $this->assertSame(2000, $item->refresh()->harga_default);
             $this->assertSame(20, $item->stok);
-            $this->assertSame('411', $item->kode_akun_pendapatan);
+            $this->assertSame($type === 'lainnya' ? '417' : '411', $item->kode_akun_pendapatan);
         }
     }
 

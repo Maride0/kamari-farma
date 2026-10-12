@@ -24,7 +24,7 @@ class ItemService
     {
         $validated['is_active'] = $isActiveValue;
 
-        if (($validated['tipe_item'] ?? null) !== $item->tipe_item) {
+        if (isset($validated['tipe_item']) && $validated['tipe_item'] !== $item->tipe_item) {
             $validated['kode_akun_pendapatan'] = $this->resolveKodeAkunPendapatan($validated['tipe_item'] ?? null);
         }
 
@@ -127,7 +127,7 @@ class ItemService
         $mapping = [
             'obat' => '411',
             'jasa' => '412',
-            'lainnya' => '411',
+            'lainnya' => '417',
         ];
 
         $kodeAkun = $mapping[$tipeItem] ?? '4101';
