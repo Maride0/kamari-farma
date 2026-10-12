@@ -14,6 +14,8 @@ use App\Services\RmeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use ReflectionMethod;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 class RmeLayananPosIdentityTest extends TestCase
@@ -156,6 +158,67 @@ class RmeLayananPosIdentityTest extends TestCase
         $this->assertStringContainsString('tidak memiliki identitas jasa', $missing[0]);
         $this->assertDatabaseMissing('detail_transaksis', ['id_transaksi' => $trx->id_transaksi, 'rme_layanan_id' => $legacy->id]);
         $this->assertDatabaseHas('detail_transaksis', ['id_transaksi' => $trx->id_transaksi, 'id_item' => $consultation->id_item]);
+    }
+
+    #[DataProvider('knownTreatmentSnapshotCases')]
+    public function test_known_treatment_new_pos_account_preserves_rme_and_finalized_history(string $sourceAccount, string $expected): void
+    {
+        (new \Database\Seeders\CoaSeeder())->run();
+        (new \Database\Seeders\ItemSeeder())->run();
+        [$doctor, $rme] = $this->clinicalFixture('RME-KNOWN-TREATMENT');
+        $item = Item::findOrFail('JSA002');
+        $source = $rme->layanan()->create([
+            'id_item' => $item->id_item, 'jenis_layanan' => 'tindakan',
+            'nama_layanan' => $item->nama_item, 'qty' => 1, 'tarif' => 35000,
+            'kode_akun_pendapatan_snapshot' => $sourceAccount,
+        ]);
+        $sourceBefore = $source->fresh()->getAttributes();
+        $trx = TransaksiPenjualan::create([
+            'id_transaksi' => 'TRX-KNOWN-TREATMENT', 'no_transaksi' => 'TRX-KNOWN-TREATMENT',
+            'id_pasien' => $rme->id_pasien, 'id_dokter' => $rme->id_dokter, 'id_rme' => $rme->id_rme,
+            'tgl_transaksi' => today(), 'subtotal' => 0, 'diskon' => 0, 'total' => 0, 'status_pembayaran' => 'unpaid',
+        ]);
+        $method = new ReflectionMethod(KasirPosController::class, 'syncRmeCart');
+        $method->invoke(app(KasirPosController::class), $trx, $rme);
+        $detail = $trx->detailTransaksis()->where('rme_layanan_id', $source->id)->firstOrFail();
+        $this->assertSame($expected, $detail->kode_akun_pendapatan);
+        $this->assertSame($sourceBefore, $source->fresh()->getAttributes());
+        $method->invoke(app(KasirPosController::class), $trx->fresh(), $rme->fresh());
+        $this->assertSame(1, $trx->detailTransaksis()->where('rme_layanan_id', $source->id)->count());
+
+        // Historical finalized details cannot be reclassified by synchronization.
+        $detail->update(['kode_akun_pendapatan' => '412']);
+        DB::table('transaksi_penjualans')->where('id_transaksi', $trx->id_transaksi)->update(['finalized_at' => now()]);
+        $before = $detail->fresh()->getAttributes();
+        try {
+            $method->invoke(app(KasirPosController::class), $trx->fresh(), $rme->fresh());
+            $this->fail('Finalized RME carts must remain immutable.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame($before, $detail->fresh()->getAttributes());
+        }
+        $this->assertSame($sourceBefore, $source->fresh()->getAttributes());
+    }
+
+    public static function knownTreatmentSnapshotCases(): array
+    {
+        return [
+            'legacy consultation account' => ['412', '418'],
+            'new treatment account' => ['418', '418'],
+            'explicit custom source account' => ['413', '413'],
+        ];
+    }
+
+    public function test_new_rme_treatment_records_the_corrected_master_account(): void
+    {
+        (new \Database\Seeders\CoaSeeder())->run();
+        (new \Database\Seeders\ItemSeeder())->run();
+        [$doctor, $rme] = $this->clinicalFixture('RME-NEW-TREATMENT');
+        $item = Item::findOrFail('JSA002');
+        app(RmeService::class)->updateDraft($rme, $doctor, ['keluhan' => 'Batuk'], [[
+            'item_id' => $item->id_item, 'jenis' => 'tindakan', 'nama' => $item->nama_item,
+            'qty' => 1, 'tarif' => $item->harga_default, 'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
+        ]]);
+        $this->assertSame('418', $rme->layanan()->firstOrFail()->kode_akun_pendapatan_snapshot);
     }
 
     private function accounts(): void

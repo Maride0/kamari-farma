@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\Coa;
 use App\Models\Item;
+use App\Services\MedicalTreatmentRevenueService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
@@ -12,7 +13,7 @@ class ItemSeeder extends Seeder
 {
     public function run(): void
     {
-        $requiredCodes = ['411', '412'];
+        $requiredCodes = ['411', '412', MedicalTreatmentRevenueService::ACCOUNT];
         $existingCodes = Coa::whereIn('kode_akun', $requiredCodes)->pluck('kode_akun')->all();
         $missingCodes = array_values(array_diff($requiredCodes, $existingCodes));
 
@@ -99,11 +100,27 @@ class ItemSeeder extends Seeder
             'OBT031' => 'botol',
         ];
 
+        $classification = app(MedicalTreatmentRevenueService::class);
         foreach ($seedItems as $item) {
             $tipe = $item['tipe'];
             $counters[$tipe]++;
             $idItem = $this->formatId($tipe, $counters[$tipe]);
             $kodeAkun = $this->resolveKodeAkun($tipe);
+            if ($tipe === 'jasa' && (MedicalTreatmentRevenueService::ITEMS[$idItem] ?? null) === $item['nama']) {
+                $kodeAkun = MedicalTreatmentRevenueService::ACCOUNT;
+            }
+            $existing = Item::find($idItem);
+            if ($existing && isset(MedicalTreatmentRevenueService::ITEMS[$idItem])
+                && ! $classification->isKnownTreatment($existing)) {
+                // A reused identity must not become a treatment merely by re-seeding.
+                continue;
+            }
+            if ($existing?->tipe_item === 'jasa') {
+                // Re-seeding must not overwrite existing lab/immunization/custom
+                // assignments. Only the audited treatment masters on 412 change.
+                $kodeAkun = $classification->isKnownTreatment($existing) && $existing->kode_akun_pendapatan === '412'
+                    ? MedicalTreatmentRevenueService::ACCOUNT : $existing->kode_akun_pendapatan;
+            }
 
             $payload = [
                 'nama_item' => $item['nama'],

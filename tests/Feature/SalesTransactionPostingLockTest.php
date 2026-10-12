@@ -1896,6 +1896,9 @@ class SalesTransactionPostingLockTest extends TestCase
         foreach ($components as $type => $amount) {
             $item = match ($type) {
                 'medicine' => $fixture['item'],
+                'treatment' => $this->treatmentItem('JSA002', $amount),
+                'wound' => $this->treatmentItem('JSA003', $amount),
+                'injection' => $this->treatmentItem('JSA004', $amount),
                 'consultation' => $this->serviceItem('JSA001', $amount),
                 'other' => $this->serviceItem('JSA002', $amount, '413'),
                 'material', 'gloves' => app(\App\Services\Kasir\ItemService::class)->create(['nama_item' => $type === 'material' ? 'Masker Nebulizer Dewasa' : 'Sarung Tangan Medis', 'tipe_item' => 'lainnya', 'harga_default' => $amount, 'stok' => 100, 'satuan' => 'unit'], true, true),
@@ -1946,6 +1949,11 @@ class SalesTransactionPostingLockTest extends TestCase
     public static function r0AccountingCases(): array
     {
         $scenarios = [
+            'nebulizer only' => [['treatment' => 35000], 0, ['418' => 35000], 0, 35000],
+            'wound care only' => [['wound' => 50000], 0, ['418' => 50000], 0, 50000],
+            'injection only' => [['injection' => 25000], 0, ['418' => 25000], 0, 25000],
+            'consultation treatment materials' => [['consultation' => 200000, 'treatment' => 35000, 'material' => 15000, 'gloves' => 1500], 0, ['212' => 120000, '412' => 80000, '417' => 16500, '418' => 35000], 0, 251500],
+            'discount consultation treatment materials' => [['consultation' => 200000, 'treatment' => 35000, 'material' => 15000, 'gloves' => 1500], 10, ['212' => 108000, '412' => 72000, '417' => 16500, '418' => 35000], 5150, 226350],
             'masker and gloves' => [['material' => 10000, 'gloves' => 5000], 0, ['417' => 15000], 0, 15000],
             'medicine' => [['medicine' => 100000], 10, ['411' => 100000], 10000, 90000],
             'consultation' => [['consultation' => 100000], 10, ['212' => 54000, '412' => 36000], 0, 90000],
@@ -2126,6 +2134,16 @@ class SalesTransactionPostingLockTest extends TestCase
             'kode_akun_pendapatan' => '411',
             'is_active' => true,
         ]);
+    }
+
+    private function treatmentItem(string $id, int $price): Item
+    {
+        $item = $this->serviceItem($id, $price);
+        $item->update(['nama_item' => \App\Services\MedicalTreatmentRevenueService::ITEMS[$id]]);
+        $migration = require database_path('migrations/2026_10_12_020000_classify_medical_treatment_revenue.php');
+        $migration->up();
+        $this->assertSame('418', $item->refresh()->kode_akun_pendapatan);
+        return $item;
     }
 
     private function serviceItem(string $id, int $price, string $account = '412'): Item

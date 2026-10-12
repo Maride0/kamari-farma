@@ -14,8 +14,19 @@ class CoaSeeder extends Seeder
         if ($material && ($material->nama_akun !== 'Penjualan Bahan/Alat Medis' || $material->tipe !== 'pendapatan')) {
             throw new \RuntimeException('Kode akun 417 sudah digunakan untuk akun lain.');
         }
+        $treatment = Coa::find('418');
+        if ($treatment && ($treatment->nama_akun !== 'Pendapatan Tindakan Medis'
+            || $treatment->tipe !== 'pendapatan' || $treatment->status !== 'aktif')) {
+            throw new \RuntimeException('Kode akun 418 sudah digunakan untuk akun lain atau tidak aktif.');
+        }
 
         $coas = [
+            [
+                'kode_akun' => '418',
+                'nama_akun' => 'Pendapatan Tindakan Medis',
+                'tipe' => 'pendapatan',
+                'header_akun' => 'Pendapatan',
+            ],
             [
                 'kode_akun' => '417',
                 'nama_akun' => 'Penjualan Bahan/Alat Medis',

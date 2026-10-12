@@ -1338,7 +1338,8 @@ class KasirPosController extends Controller
                 'qty' => $qty,
                 'harga_satuan' => $tarif,
                 'subtotal' => $qty * $tarif,
-                'kode_akun_pendapatan' => $layanan->kode_akun_pendapatan_snapshot ?: $item->kode_akun_pendapatan,
+                'kode_akun_pendapatan' => app(\App\Services\MedicalTreatmentRevenueService::class)
+                    ->accountForNewDetail($item, $layanan->kode_akun_pendapatan_snapshot),
                 'source' => 'manual',
             ];
 
