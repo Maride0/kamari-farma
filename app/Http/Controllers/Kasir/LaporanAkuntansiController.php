@@ -665,11 +665,7 @@ class LaporanAkuntansiController extends Controller
             });
         }
 
-        $groupQuery = (clone $baseQuery)
-            ->select('ref_type', 'ref_id', DB::raw('MAX(tgl_jurnal) as last_date'), DB::raw('MAX(id) as last_id'))
-            ->groupBy('ref_type', 'ref_id')
-            ->orderByDesc('last_date')
-            ->orderByDesc('last_id');
+        $groupQuery = app(\App\Services\GeneralJournalOrderingService::class)->groups($baseQuery);
 
         $groups = $paginate
             ? $groupQuery->paginate(25)->withQueryString()
