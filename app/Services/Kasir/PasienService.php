@@ -22,7 +22,6 @@ class PasienService
                 'jenis_kelamin' => $validated['jenis_kelamin'],
                 'alamat' => $validated['alamat'] ?? null,
                 'no_telp' => $validated['no_telp'] ?? null,
-                'alergi' => $validated['alergi'] ?? null,
             ]);
         });
     }
@@ -37,10 +36,6 @@ class PasienService
             'alamat' => $validated['alamat'] ?? null,
             'no_telp' => $validated['no_telp'] ?? null,
         ];
-
-        if (array_key_exists('alergi', $validated)) {
-            $updates['alergi'] = $validated['alergi'];
-        }
 
         $pasien->update($updates);
 

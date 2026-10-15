@@ -52,7 +52,6 @@ class PasienController extends Controller
             'jenis_kelamin' => ['required', 'in:L,P'],
             'alamat' => ['nullable', 'string', 'max:255'],
             'no_telp' => ['required', 'string', 'max:20', 'unique:pasiens,no_telp'],
-            'alergi' => ['nullable', 'string', 'max:2000'],
         ], [
             'no_telp.required' => 'No telepon wajib diisi.',
             'no_telp.unique' => 'No telepon sudah terdaftar.',
@@ -79,7 +78,6 @@ class PasienController extends Controller
             'jenis_kelamin' => ['required', 'in:L,P'],
             'alamat' => ['nullable', 'string', 'max:255'],
             'no_telp' => ['required', 'string', 'max:20', 'unique:pasiens,no_telp,' . $pasien->id_pasien . ',id_pasien'],
-            'alergi' => ['nullable', 'string', 'max:2000'],
         ], [
             'no_telp.required' => 'No telepon wajib diisi.',
             'no_telp.unique' => 'No telepon sudah terdaftar.',

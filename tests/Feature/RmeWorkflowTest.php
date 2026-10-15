@@ -85,20 +85,21 @@ class RmeWorkflowTest extends TestCase
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.rme.show', $rme))
             ->assertOk()
-            ->assertSee('Riwayat Alergi')
+            ->assertSee('Alergi pasien saat ini')
             ->assertSee('Penisilin');
 
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.pasien.show', $patient))
             ->assertOk()
-            ->assertSee('Riwayat Alergi')
+            ->assertSee('Alergi pasien saat ini')
             ->assertSee('Penisilin');
     }
 
-    public function test_patient_allergy_is_editable_without_replacing_rme_data(): void
+    public function test_cashier_cannot_replace_patient_allergy_or_rme_data(): void
     {
         $cashier = $this->user('kasir');
         $patient = $this->patient('ALLERGY-EDIT');
+        $patient->update(['alergi' => 'Existing allergy']);
         $rme = $this->rme(null, Rme::STATUS_FINAL, 'RME-ALLERGY-EDIT', ['id_pasien' => $patient->id_pasien]);
 
         $this->actingAs($cashier)
@@ -111,7 +112,7 @@ class RmeWorkflowTest extends TestCase
             ])
             ->assertRedirect(route('kasir.pasien.index'));
 
-        $this->assertSame('Aspirin', $patient->refresh()->alergi);
+        $this->assertSame('Existing allergy', $patient->refresh()->alergi);
         $this->assertSame($patient->id_pasien, $rme->refresh()->id_pasien);
     }
 
@@ -133,7 +134,7 @@ class RmeWorkflowTest extends TestCase
         $this->assertSame('Lateks', $patient->refresh()->alergi);
     }
 
-    public function test_patient_update_with_empty_allergy_can_clear_existing_value(): void
+    public function test_cashier_cannot_clear_existing_allergy(): void
     {
         $cashier = $this->user('kasir');
         $patient = $this->patient('ALLERGY-CLEAR');
@@ -149,7 +150,7 @@ class RmeWorkflowTest extends TestCase
             ])
             ->assertRedirect(route('kasir.pasien.index'));
 
-        $this->assertNull($patient->refresh()->alergi);
+        $this->assertSame('Kacang', $patient->refresh()->alergi);
     }
 
     public function test_active_rmes_are_restricted_to_the_assigned_or_owning_doctor(): void
@@ -407,6 +408,100 @@ class RmeWorkflowTest extends TestCase
             }
             $this->assertSame($owner->id_dokter, $rme->refresh()->id_dokter);
         }
+    }
+
+    public function test_cashier_creation_ignores_allergy_and_forms_have_no_allergy_input(): void
+    {
+        $cashier = $this->user('kasir');
+        $this->actingAs($cashier)->post(route('kasir.pasien.store'), [
+            'nama_pasien' => 'New patient', 'tgl_lahir' => '1990-01-01',
+            'jenis_kelamin' => 'L', 'no_telp' => '081234567899', 'alergi' => 'Injected allergy',
+        ])->assertRedirect(route('kasir.pasien.index'));
+        $patient = Pasien::where('no_telp', '081234567899')->firstOrFail();
+        $this->assertNull($patient->alergi);
+        foreach ([route('kasir.pasien.create'), route('kasir.pasien.edit', $patient)] as $uri) {
+            $this->get($uri)->assertOk()->assertDontSee('name="alergi"', false);
+        }
+    }
+
+    public function test_doctor_can_add_replace_and_intentionally_clear_current_allergy_without_other_writes(): void
+    {
+        $doctor = $this->doctor('ALLERGY-WRITE');
+        $rme = $this->rme($doctor, Rme::STATUS_CLAIMED);
+        $patient = $rme->pasien;
+        $demographics = \Illuminate\Support\Arr::except($patient->getAttributes(), ['alergi', 'updated_at']);
+        $tables = \Illuminate\Support\Facades\Schema::getTableListing();
+        $before = [];
+        foreach ($tables as $table) {
+            if ($table !== 'pasiens') {
+                $before[$table] = \Illuminate\Support\Facades\DB::table($table)->get()->toJson();
+            }
+        }
+        foreach (['Penisilin', 'Lateks', str_repeat('a', 2000), null, 'Legacy value', ''] as $value) {
+            $this->actingAs($doctor->user)->put(route('dokter.ui.rme.alergi.update', $rme), [
+                'alergi' => $value, 'keluhan' => 'Must not change', 'status_rme' => 'final',
+                'diagnosis_text' => 'Must not change', 'nadi' => 999,
+                'id_pasien' => 'unrelated', 'layanan_qty' => [10],
+            ])->assertRedirect(route('dokter.ui.rme.show', $rme));
+            $this->assertSame($value === '' ? null : $value, $patient->refresh()->alergi);
+        }
+        $this->assertSame($demographics, \Illuminate\Support\Arr::except($patient->refresh()->getAttributes(), ['alergi', 'updated_at']));
+        foreach ($before as $table => $rows) {
+            $this->assertSame($rows, \Illuminate\Support\Facades\DB::table($table)->get()->toJson(), $table);
+        }
+        $this->assertSame($tables, \Illuminate\Support\Facades\Schema::getTableListing());
+    }
+
+    public function test_allergy_validation_rejects_missing_non_string_and_overlength_values(): void
+    {
+        $doctor = $this->doctor('ALLERGY-VALID');
+        $rme = $this->rme($doctor, Rme::STATUS_CLAIMED);
+        $rme->pasien->update(['alergi' => 'Existing']);
+        foreach ([[], ['alergi' => ['invalid']], ['alergi' => 123], ['alergi' => str_repeat('a', 2001)]] as $payload) {
+            $this->actingAs($doctor->user)->put(route('dokter.ui.rme.alergi.update', $rme), $payload)
+                ->assertSessionHasErrors('alergi');
+            $this->assertSame('Existing', $rme->pasien->refresh()->alergi);
+        }
+    }
+
+    public function test_allergy_endpoint_enforces_roles_ownership_profile_and_claimed_status(): void
+    {
+        $owner = $this->doctor('ALLERGY-OWNER');
+        $other = $this->doctor('ALLERGY-OTHER');
+        $rme = $this->rme($owner, Rme::STATUS_CLAIMED);
+        $rme->pasien->update(['alergi' => 'Existing']);
+        foreach ([$other->user, $this->user('kasir'), $this->user('admin'), $this->user('dokter')] as $actor) {
+            $this->actingAs($actor)->put(route('dokter.ui.rme.alergi.update', $rme), ['alergi' => 'Forbidden'])
+                ->assertForbidden();
+        }
+        foreach ([Rme::STATUS_DRAFT, Rme::STATUS_FINAL] as $status) {
+            $rme->update(['status_rme' => $status]);
+            $this->actingAs($owner->user)->put(route('dokter.ui.rme.alergi.update', $rme), ['alergi' => 'Forbidden'])
+                ->assertForbidden();
+        }
+        $this->assertSame('Existing', $rme->pasien->refresh()->alergi);
+        $admin = $this->user('admin');
+        $this->actingAs($admin)->put(route('kasir.pasien.update', $rme->pasien), ['alergi' => 'Forbidden'])->assertForbidden();
+        $this->post(route('kasir.pasien.store'), ['alergi' => 'Forbidden'])->assertForbidden();
+    }
+
+    public function test_current_allergy_wording_and_editability_on_active_and_final_rmes(): void
+    {
+        $doctor = $this->doctor('ALLERGY-UI');
+        $rme = $this->rme($doctor, Rme::STATUS_CLAIMED);
+        $this->actingAs($doctor->user)->get(route('dokter.ui.rme.show', $rme))->assertOk()
+            ->assertSee('Informasi alergi belum tercatat')
+            ->assertSee('name="alergi"', false)
+            ->assertSeeInOrder(['Alergi pasien saat ini', 'Subjective']);
+        $rme->update(['status_rme' => Rme::STATUS_FINAL]);
+        $rme->pasien->update(['alergi' => 'Current legacy allergy']);
+        $other = $this->doctor('ALLERGY-READER');
+        $this->actingAs($other->user)->get(route('dokter.ui.rme.show', $rme))->assertOk()
+            ->assertSee('Alergi pasien saat ini')->assertSee('Current legacy allergy')
+            ->assertSee('bukan catatan alergi pada kunjungan ini')
+            ->assertDontSee('Riwayat Alergi')->assertDontSee('name="alergi"', false);
+        $this->get(route('dokter.ui.pasien.show', $rme->pasien))->assertOk()
+            ->assertSee('Alergi pasien saat ini')->assertDontSee('name="alergi"', false);
     }
 
     private function user(string $role): User

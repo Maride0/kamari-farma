@@ -50,8 +50,8 @@
             </div>
         </div>
         <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
-            <p class="text-xs font-semibold uppercase tracking-wide text-amber-700">Riwayat Alergi</p>
-            <p class="mt-1 whitespace-pre-line text-sm text-slate-800">{{ $pasien->alergi ?: 'Tidak ada informasi alergi.' }}</p>
+            <p class="text-xs font-semibold uppercase tracking-wide text-amber-700">Alergi pasien saat ini</p>
+            <p class="mt-1 whitespace-pre-line text-sm text-slate-800">{{ $pasien->alergi ?: 'Informasi alergi belum tercatat' }}</p>
         </div>
     </div>
 

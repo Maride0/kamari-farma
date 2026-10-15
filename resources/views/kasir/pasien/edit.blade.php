@@ -116,11 +116,6 @@
                             <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
                         @enderror
                     </div>
-                    <div class="lg:col-span-2">
-                        <label class="text-sm font-semibold text-slate-700">Alergi (opsional)</label>
-                        <textarea name="alergi" rows="2" maxlength="2000" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none">{{ old('alergi', $pasien->alergi) }}</textarea>
-                        @error('alergi') <p class="mt-1 text-xs text-rose-600">{{ $message }}</p> @enderror
-                    </div>
                     <div class="lg:col-span-2 flex items-center justify-end">
                         <button
                             type="submit"

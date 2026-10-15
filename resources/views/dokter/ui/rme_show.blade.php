@@ -113,6 +113,23 @@
                 </div>
             </div>
 
+            <div class="rounded-xl border border-amber-200 bg-amber-50 p-5" data-patient-allergy>
+                <p class="text-sm font-semibold text-amber-800">Alergi pasien saat ini</p>
+                <p class="mt-1 whitespace-pre-line text-sm text-slate-800">{{ $pasien?->alergi ?: 'Informasi alergi belum tercatat' }}</p>
+                <p class="mt-2 text-xs text-slate-600">Informasi pasien terkini, bukan catatan alergi pada kunjungan ini.</p>
+                @if ($editable)
+                    <form method="POST" action="{{ route('dokter.ui.rme.alergi.update', $rme) }}" class="mt-4">
+                        @csrf
+                        @method('PUT')
+                        <label for="patient-allergy" class="text-sm font-semibold text-slate-700">Perbarui alergi pasien</label>
+                        <textarea id="patient-allergy" name="alergi" rows="3" maxlength="2000" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ old('alergi', $pasien?->alergi) }}</textarea>
+                        <p class="mt-1 text-xs text-slate-600">Kosongkan lalu simpan untuk menghapus informasi alergi. Nilai kosong berarti informasi belum tercatat.</p>
+                        @error('alergi') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                        <button type="submit" class="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Simpan alergi pasien</button>
+                    </form>
+                @endif
+            </div>
+
             @foreach ($rme->layanan as $materialLayanan)
                 @if ($materialLayanan->id)
                     <form
@@ -131,10 +148,6 @@
                 @method('PUT')
 
                 <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <div class="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
-                        <p class="text-xs font-semibold uppercase tracking-widest text-amber-700">Riwayat Alergi</p>
-                        <p class="mt-1 whitespace-pre-line text-sm text-slate-800">{{ $rme->pasien?->alergi ?: 'Tidak ada informasi alergi.' }}</p>
-                    </div>
                     <section class="mb-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm" data-rme-history>
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div>
