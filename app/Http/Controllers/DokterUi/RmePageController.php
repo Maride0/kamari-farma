@@ -13,6 +13,7 @@ use App\Models\Rme;
 use App\Models\RmeLayanan;
 use App\Services\RmeLayananMaterialService;
 use App\Services\RmeService;
+use App\Services\RmeMedicalHistoryService;
 use App\Services\ConsultationDurationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -28,7 +29,7 @@ use RuntimeException;
 
 class RmePageController extends Controller
 {
-    public function show(Rme $rme, ConsultationDurationService $duration): View
+    public function show(Rme $rme, ConsultationDurationService $duration, RmeMedicalHistoryService $history): View
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
@@ -41,15 +42,7 @@ class RmePageController extends Controller
 
         $rme->load('pasien', 'eResep', 'dokter.user', 'layanan.materials.item', 'icd10Code', 'visitRegistration');
         $icd10Codes = Icd10Code::orderBy('code')->get();
-        $medicalHistory = Rme::query()
-            ->with(['dokter.user', 'icd10Code'])
-            ->where('id_pasien', $rme->id_pasien)
-            ->where('status_rme', Rme::STATUS_FINAL)
-            ->where('id_rme', '!=', $rme->id_rme)
-            ->orderByDesc('registered_at')
-            ->orderByDesc('tgl_kunjungan')
-            ->orderByDesc('id_rme')
-            ->get();
+        $medicalHistory = $history->previousFinalRecords($rme);
 
         return view('dokter.ui.rme_show', [
             'rme' => $rme,

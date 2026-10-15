@@ -79,7 +79,7 @@ class RmeMedicalHistoryTest extends TestCase
         $history = $this->historyMarkup($this->getCurrentRme($doctor, $current));
 
         $this->assertStringContainsString('RME-NULL-HISTORY', $history);
-        $this->assertStringContainsString('15/09/2026', $history);
+        $this->assertStringContainsString('14/09/2026', $history);
         $this->assertStringContainsString('>-<', str_replace(' ', '', $history));
         $this->assertStringNotContainsString('<form', $history);
         $this->assertStringNotContainsString('rme.update', $history);
@@ -110,18 +110,20 @@ class RmeMedicalHistoryTest extends TestCase
         $doctor = $this->doctor('VITALS');
         $patient = $this->patient('VITALS');
         $current = $this->rme($doctor, $patient, Rme::STATUS_CLAIMED, 'CURRENT-VITALS');
+        $icd10 = DB::table('icd10_codes')->insertGetId(['code' => 'R50.9', 'name' => 'Fever, unspecified']);
         $previous = $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'PREVIOUS-VITALS', 'Keluhan lama', [
             'tekanan_darah' => '120/80', 'nadi' => 82, 'suhu' => 36.7, 'rr' => 18,
             'spo2' => 98, 'berat_badan' => 65.5, 'lingkar_kepala' => 54.25,
             'lingkar_perut' => 80.25, 'lokasi_nyeri' => 'Perut kanan', 'skala_nyeri' => 4,
             'pemeriksaan' => 'Pemeriksaan lama', 'assessment' => 'Assessment lama', 'tindakan' => 'Plan lama',
+            'icd10_code_id' => $icd10,
         ]);
         $before = $previous->fresh()->getAttributes();
         $history = $this->historyMarkup($this->getCurrentRme($doctor, $current));
         foreach (['Tanda Vital', 'TD', '120/80 mmHg', 'Nadi', '82 kali/menit', 'Suhu', '36.7 °C',
             'RR', '18 kali/menit', 'SpO2', '98 %', 'BB', '65.5 kg', 'Lingkar Kepala', '54.25 cm',
             'Lingkar Perut', '80.25 cm', 'Lokasi Nyeri', 'Perut kanan', 'Skala Nyeri', '4 /10',
-            'Keluhan lama', 'Pemeriksaan lama', 'Assessment lama', 'Plan lama', 'Diagnosis PREVIOUS-VITALS', 'ICD-10', 'Lihat Detail'] as $text) {
+            'Keluhan lama', 'Pemeriksaan lama', 'Assessment lama', 'Plan lama', 'Diagnosis PREVIOUS-VITALS', 'ICD-10', 'R50.9 - Fever, unspecified', 'Lihat Detail'] as $text) {
             $this->assertStringContainsString($text, $history);
         }
         $this->assertStringNotContainsString('<input', $history);
@@ -158,6 +160,62 @@ class RmeMedicalHistoryTest extends TestCase
         $this->assertStringNotContainsString('Tanda Vital', $history);
         $this->assertStringContainsString('Keluhan lama', $history);
         $this->assertStringContainsString('Lihat Detail', $history);
+    }
+
+    public function test_viewing_a_final_rme_excludes_later_visits_but_includes_other_doctors_previous_final_visits(): void
+    {
+        $doctor = $this->doctor('CUTOFF');
+        $other = $this->doctor('CUTOFF-OTHER');
+        $patient = $this->patient('CUTOFF');
+        $current = $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'RME-B', null, ['tgl_kunjungan' => '2026-02-01']);
+        $this->rme($other, $patient, Rme::STATUS_FINAL, 'RME-A', 'Earlier final', ['tgl_kunjungan' => '2026-01-01']);
+        $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'RME-C', 'Future final', ['tgl_kunjungan' => '2026-03-01']);
+        $this->rme($doctor, $patient, Rme::STATUS_DRAFT, 'EARLY-DRAFT', null, ['tgl_kunjungan' => '2026-01-01']);
+        $this->rme($doctor, $patient, Rme::STATUS_CLAIMED, 'EARLY-CLAIMED', null, ['tgl_kunjungan' => '2026-01-01']);
+        $this->rme($doctor, $this->patient('CUTOFF-OTHER'), Rme::STATUS_FINAL, 'OTHER-PATIENT', null, ['tgl_kunjungan' => '2026-01-01']);
+        $history = $this->historyMarkup($this->getCurrentRme($doctor, $current));
+        $this->assertStringContainsString('RME-A', $history);
+        foreach (['RME-B', 'RME-C', 'EARLY-DRAFT', 'EARLY-CLAIMED', 'OTHER-PATIENT'] as $excluded) {
+            $this->assertStringNotContainsString($excluded, $history);
+        }
+    }
+
+    public function test_registered_time_overrides_visit_date_and_mixed_legacy_records_sort_by_effective_chronology(): void
+    {
+        $doctor = $this->doctor('MIXED');
+        $patient = $this->patient('MIXED');
+        $current = $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'CURRENT-MIXED', null, ['tgl_kunjungan' => '2026-01-01']);
+        DB::table('rmes')->where('id_rme', $current->id_rme)->update(['registered_at' => '2026-09-15 10:00:00']);
+        $current->refresh();
+        $early = $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'REGISTERED-EARLY', null, ['tgl_kunjungan' => '2026-12-01']);
+        DB::table('rmes')->where('id_rme', $early->id_rme)->update(['registered_at' => '2026-09-13 23:59:59']);
+        $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'LEGACY-MIDDLE', null, ['tgl_kunjungan' => '2026-09-14']);
+        $recent = $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'REGISTERED-RECENT', null, ['tgl_kunjungan' => '2026-01-01']);
+        DB::table('rmes')->where('id_rme', $recent->id_rme)->update(['registered_at' => '2026-09-15 09:59:59']);
+        $future = $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'REGISTERED-FUTURE', null, ['tgl_kunjungan' => '2026-01-01']);
+        DB::table('rmes')->where('id_rme', $future->id_rme)->update(['registered_at' => '2026-09-15 10:00:01']);
+        $this->rme($doctor, $patient, Rme::STATUS_FINAL, 'LEGACY-FUTURE', null, ['tgl_kunjungan' => '2026-09-16']);
+        $response = $this->actingAs($doctor->user)->get(route('dokter.ui.rme.show', $current))->assertOk();
+        $this->assertSame(['REGISTERED-RECENT', 'LEGACY-MIDDLE', 'REGISTERED-EARLY'], $response->viewData('medicalHistory')->pluck('id_rme')->all());
+    }
+
+    public function test_equal_time_and_legacy_midnight_boundaries_use_id_order_consistently(): void
+    {
+        $doctor = $this->doctor('TIES');
+        $patient = $this->patient('TIES');
+        $records = [];
+        foreach (['RME-A', 'RME-B', 'RME-C', 'RME-D'] as $id) {
+            $records[$id] = $this->rme($doctor, $patient, Rme::STATUS_FINAL, $id, null, ['tgl_kunjungan' => '2026-09-15']);
+        }
+        // Mix an exact midnight timestamp with date-only legacy values.
+        DB::table('rmes')->where('id_rme', 'RME-B')->update(['registered_at' => '2026-09-15 00:00:00']);
+        foreach (['RME-B' => ['RME-A'], 'RME-C' => ['RME-B', 'RME-A']] as $id => $expected) {
+            $response = $this->actingAs($doctor->user)->get(route('dokter.ui.rme.show', $records[$id]->refresh()))->assertOk();
+            $this->assertSame($expected, $response->viewData('medicalHistory')->pluck('id_rme')->all());
+        }
+        DB::table('rmes')->whereIn('id_rme', ['RME-A', 'RME-B', 'RME-C'])->update(['registered_at' => '2026-09-15 10:00:00']);
+        $response = $this->get(route('dokter.ui.rme.show', $records['RME-B']->refresh()))->assertOk();
+        $this->assertSame(['RME-A', 'RME-D'], $response->viewData('medicalHistory')->pluck('id_rme')->all());
     }
 
     private function getCurrentRme(Dokter $doctor, Rme $rme): string
@@ -208,7 +266,7 @@ class RmeMedicalHistoryTest extends TestCase
             'id_rme' => $id,
             'id_pasien' => $patient->id_pasien,
             'id_dokter' => $doctor->id_dokter,
-            'tgl_kunjungan' => '2026-09-15',
+            'tgl_kunjungan' => $status === Rme::STATUS_FINAL ? '2026-09-14' : '2026-09-15',
             'keluhan' => $keluhan,
             'diagnosis_text' => 'Diagnosis '.$id,
             'status_rme' => $status,
