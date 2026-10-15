@@ -13,6 +13,7 @@
         <x-slot name="actions">
             @if ($isFinal)
                 <x-ui.badge variant="success">FINAL</x-ui.badge>
+                <x-ui.button tag="a" href="{{ route('dokter.ui.eresep.print', $eresep) }}" target="_blank" rel="noopener">Cetak Resep</x-ui.button>
             @else
                 <x-ui.badge variant="warning">DRAFT</x-ui.badge>
             @endif
