@@ -119,11 +119,20 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
     public function laporanJasaDokter(Request $request): View
     {
         $filters = $this->buildReportFilters($request);
-        $rows = $this->buildCurrentDoctorHonorRows($filters);
-        $transactions = $this->paginateJasaDokterRows($rows, $request);
+        // Read the summary and details together; no settlement/accounting writes.
+        [$rows, $transactions, $reconciliations] = \Illuminate\Support\Facades\DB::transaction(function () use ($filters, $request) {
+            $rows = $this->buildCurrentDoctorHonorRows($filters);
+            $transactions = $this->paginateJasaDokterRows($rows, $request);
+            $reconciliations = app(\App\Services\DoctorHonorReconciliationService::class)->forReportRows(
+                $transactions->getCollection(), $filters['year'], $filters['month']
+            );
+
+            return [$rows, $transactions, $reconciliations];
+        });
 
         return view('admin.laporan.jasa-dokter', [
             'transactions' => $transactions,
+            'reconciliations' => $reconciliations,
             'filters' => $filters,
             'dailyLabel' => 'Honor Timbul Periode',
             'dailyTotal' => (int) $rows->sum('honor_timbul'),

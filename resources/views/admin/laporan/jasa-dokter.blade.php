@@ -18,7 +18,7 @@
                             type="text"
                             name="q"
                             value="{{ $filters['q'] ?? '' }}"
-                            placeholder="No transaksi atau nama dokter"
+                            placeholder="Nama dokter"
                             class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
                         />
                     </div>
@@ -98,12 +98,16 @@
                                             type="button"
                                             data-open-settlement
                                             data-dokter-id="{{ $trx->dokter_id }}"
+                                            data-reconciliation-id="honor-card-{{ $loop->index }}"
+                                            data-can-pay="{{ $trx->sisa_honor > 0 ? 'true' : 'false' }}"
                                             data-dokter-name="{{ $trx->dokter?->user?->name ?? '-' }}"
                                             class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                                            {{ $trx->sisa_honor > 0 ? '' : 'disabled' }}
                                         >
-                                            Bayar Honor Bulan Ini
+                                            {{ $trx->sisa_honor > 0 ? 'Bayar Honor Bulan Ini' : 'Lihat Rekonsiliasi' }}
                                         </button>
+                                        <template id="honor-card-{{ $loop->index }}">
+                                            @include('admin.laporan.partials.doctor-honor-reconciliation', ['card' => $reconciliations[$trx->dokter_id]])
+                                        </template>
                                     </td>
                                 </tr>
                             @empty
@@ -124,9 +128,6 @@
     </div>
 </x-admin-layout>
 
-@php
-    $settlementAnchor = \Illuminate\Support\Carbon::createMidnightDate($filters['year'], $filters['month'], 1);
-@endphp
 <div
     id="fee-settlement-modal"
     data-period-year="{{ $filters['year'] }}"
@@ -135,8 +136,8 @@
     role="dialog"
     aria-modal="true"
 >
-    <div class="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
-        <div class="text-sm font-semibold text-slate-800">Bayar Honor Bulan Ini</div>
+    <div class="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
+        <div class="text-sm font-semibold text-slate-800">Rekonsiliasi Honor Dokter</div>
         <div class="mt-1 text-xs text-slate-500">Pencairan penuh honor bulan yang dipilih setelah pembayaran pasien berhasil.</div>
         <form method="POST" action="{{ route('admin.laporan.jasa-dokter.cairkan') }}" class="mt-4 space-y-3">
             @csrf
@@ -145,33 +146,26 @@
                 <div><span class="font-semibold text-slate-700">Dokter:</span> <span data-settlement-doctor>-</span></div>
                 <div class="mt-1"><span class="font-semibold text-slate-700">Periode:</span> <span data-settlement-period>-</span></div>
             </div>
-            <div>
-                <label class="text-xs font-semibold text-slate-700">Tahun</label>
-                <input type="number" name="year" min="2000" max="2100" required value="{{ $settlementAnchor->year }}" class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700" />
-            </div>
-            <div>
-                <label class="text-xs font-semibold text-slate-700">Bulan</label>
-                <select name="month" required class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
-                    @foreach (range(1, 12) as $month)
-                        <option value="{{ $month }}" @selected($month === $settlementAnchor->month)>{{ str_pad((string) $month, 2, '0', STR_PAD_LEFT) }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div>
-                <label class="text-xs font-semibold text-slate-700">Sumber pembayaran</label>
-                <select name="source" required class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
-                    <option value="cash">Kas</option>
-                    <option value="bank">Bank</option>
-                </select>
-            </div>
-            <div>
-                <label class="text-xs font-semibold text-slate-700">Catatan (opsional)</label>
-                <input
-                    type="text"
-                    name="catatan"
-                    maxlength="255"
-                    class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
-                />
+            <input type="hidden" name="year" value="{{ $filters['year'] }}" />
+            <input type="hidden" name="month" value="{{ $filters['month'] }}" />
+            <div data-reconciliation-content></div>
+            <div data-settlement-controls class="hidden space-y-3">
+                <div>
+                    <label class="text-xs font-semibold text-slate-700">Sumber pembayaran</label>
+                    <select name="source" required class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
+                        <option value="cash">Kas</option>
+                        <option value="bank">Bank</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-xs font-semibold text-slate-700">Catatan (opsional)</label>
+                    <input
+                        type="text"
+                        name="catatan"
+                        maxlength="255"
+                        class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
+                    />
+                </div>
             </div>
             <div class="mt-4 flex items-center justify-end gap-2">
                 <button
@@ -183,7 +177,9 @@
                 </button>
                 <button
                     type="submit"
-                    class="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                    data-pay-honor
+                    disabled
+                    class="hidden rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
                 >
                     Bayar Honor Bulan Ini
                 </button>
@@ -215,7 +211,7 @@
                     type="text"
                     name="q"
                     value="{{ $filters['q'] ?? '' }}"
-                    placeholder="No transaksi atau nama dokter"
+                    placeholder="Nama dokter"
                     class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
                 />
             </div>
@@ -257,6 +253,16 @@
 
             doctorField.textContent = doctorName;
             periodField.textContent = formatPeriod();
+            const template = document.getElementById(button.dataset.reconciliationId);
+            if (!template) return;
+            settlementModal.querySelector('[data-reconciliation-content]').replaceChildren(template.content.cloneNode(true));
+            const canPay = button.dataset.canPay === 'true';
+            settlementModal.querySelector('[data-settlement-controls]').classList.toggle('hidden', !canPay);
+            const payButton = settlementModal.querySelector('[data-pay-honor]');
+            payButton.disabled = !canPay;
+            payButton.classList.toggle('hidden', !canPay);
+            settlementModal.querySelector('select[name="source"]').disabled = !canPay;
+            settlementModal.querySelector('input[name="catatan"]').disabled = !canPay;
             doctorIdInput.value = doctorId;
 
             settlementModal.classList.remove('hidden');
