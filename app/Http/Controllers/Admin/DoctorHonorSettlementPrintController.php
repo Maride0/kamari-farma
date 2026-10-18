@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\DoctorFeeSettlement;
 use App\Services\DoctorHonorSettlementPrintPresenter;
+use App\Services\DoctorHonorSettlementPdfLayout;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
@@ -23,7 +24,6 @@ class DoctorHonorSettlementPrintController extends Controller
 
         $filename = 'bukti-honor-'.preg_replace('/[^A-Za-z0-9_-]/', '_', $settlement->settlement_reference).'.pdf';
 
-        return app('dompdf.wrapper')->loadView('admin.laporan.doctor-honor-settlement-pdf', $document)
-            ->setPaper('A4', 'portrait')->stream($filename);
+        return app(DoctorHonorSettlementPdfLayout::class)->render($document)->stream($filename);
     }
 }
