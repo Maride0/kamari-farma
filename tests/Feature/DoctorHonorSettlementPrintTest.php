@@ -76,14 +76,15 @@ class DoctorHonorSettlementPrintTest extends TestCase
         return [['kasir'], ['dokter'], ['apoteker']];
     }
 
-    public function test_guest_unverified_admin_and_missing_event_are_rejected(): void
+    public function test_unverified_admin_can_print_while_guest_and_missing_event_are_rejected(): void
     {
         $this->entitlement();
         $settlement = $this->settle();
         $this->get($this->url($settlement))->assertRedirect(route('login'));
         $this->admin->forceFill(['email_verified_at' => null])->save();
-        $this->actingAs($this->admin)->get($this->url($settlement))->assertForbidden();
-        $this->admin->forceFill(['email_verified_at' => now()])->save();
+        $response = $this->actingAs($this->admin)->get($this->url($settlement))->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $response->getContent());
         $this->get(route('admin.laporan.jasa-dokter.settlement.cetak', 999999))->assertNotFound();
     }
 

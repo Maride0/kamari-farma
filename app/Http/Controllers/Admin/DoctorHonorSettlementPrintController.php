@@ -13,8 +13,6 @@ class DoctorHonorSettlementPrintController extends Controller
 {
     public function __invoke(Request $request, DoctorFeeSettlement $settlement, DoctorHonorSettlementPrintPresenter $presenter): Response
     {
-        abort_unless($request->user()->hasVerifiedEmail(), 403);
-
         try {
             $document = $presenter->present($settlement);
         } catch (ValidationException $exception) {

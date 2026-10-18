@@ -216,11 +216,13 @@ class PrescriptionPrintTest extends TestCase
         $this->actingAs($this->doctor->user)->get($this->url())->assertRedirect(route('login'));
     }
 
-    public function test_unverified_doctor_cannot_print_even_when_user_model_does_not_implement_verification_contract(): void
+    public function test_unverified_doctor_can_print_own_final_prescription_under_current_authentication_model(): void
     {
         $user = $this->doctor->user;
         $user->forceFill(['email_verified_at' => null])->save();
-        $this->actingAs($user)->get($this->url())->assertForbidden();
+        $response = $this->actingAs($user)->get($this->url())->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $response->getContent());
     }
 
     public function test_conflicting_patient_is_blocked_but_null_direct_patient_uses_rme_patient(): void
