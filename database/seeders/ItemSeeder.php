@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Coa;
 use App\Models\Item;
 use App\Services\MedicalTreatmentRevenueService;
+use App\Services\LaboratoryRevenueService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
@@ -13,7 +14,7 @@ class ItemSeeder extends Seeder
 {
     public function run(): void
     {
-        $requiredCodes = ['411', '412', MedicalTreatmentRevenueService::ACCOUNT];
+        $requiredCodes = ['411', '412', MedicalTreatmentRevenueService::ACCOUNT, LaboratoryRevenueService::ACCOUNT];
         $existingCodes = Coa::whereIn('kode_akun', $requiredCodes)->pluck('kode_akun')->all();
         $missingCodes = array_values(array_diff($requiredCodes, $existingCodes));
 
@@ -101,6 +102,7 @@ class ItemSeeder extends Seeder
         ];
 
         $classification = app(MedicalTreatmentRevenueService::class);
+        $laboratory = app(LaboratoryRevenueService::class);
         foreach ($seedItems as $item) {
             $tipe = $item['tipe'];
             $counters[$tipe]++;
@@ -109,17 +111,27 @@ class ItemSeeder extends Seeder
             if ($tipe === 'jasa' && (MedicalTreatmentRevenueService::ITEMS[$idItem] ?? null) === $item['nama']) {
                 $kodeAkun = MedicalTreatmentRevenueService::ACCOUNT;
             }
+            if ($tipe === 'jasa' && (LaboratoryRevenueService::ITEMS[$idItem] ?? null) === $item['nama']) {
+                $kodeAkun = LaboratoryRevenueService::ACCOUNT;
+            }
             $existing = Item::find($idItem);
+            if ($existing && isset(LaboratoryRevenueService::ITEMS[$idItem])
+                && ! $laboratory->isKnownLaboratory($existing)) {
+                continue; // Never overwrite a reused laboratory identity.
+            }
             if ($existing && isset(MedicalTreatmentRevenueService::ITEMS[$idItem])
                 && ! $classification->isKnownTreatment($existing)) {
                 // A reused identity must not become a treatment merely by re-seeding.
                 continue;
             }
             if ($existing?->tipe_item === 'jasa') {
-                // Re-seeding must not overwrite existing lab/immunization/custom
-                // assignments. Only the audited treatment masters on 412 change.
+                // Preserve custom accounts; only canonical treatment/lab masters
+                // still on the legacy consultation account are reclassified.
                 $kodeAkun = $classification->isKnownTreatment($existing) && $existing->kode_akun_pendapatan === '412'
                     ? MedicalTreatmentRevenueService::ACCOUNT : $existing->kode_akun_pendapatan;
+                if ($laboratory->isKnownLaboratory($existing) && $existing->kode_akun_pendapatan === '412') {
+                    $kodeAkun = LaboratoryRevenueService::ACCOUNT;
+                }
             }
 
             $payload = [

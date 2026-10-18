@@ -22,6 +22,7 @@ class ItemUnitSeederTest extends TestCase
 
         Coa::create(['kode_akun' => '411', 'nama_akun' => 'Penjualan Obat', 'tipe' => 'revenue']);
         Coa::create(['kode_akun' => '412', 'nama_akun' => 'Pendapatan Jasa Konsultasi', 'tipe' => 'revenue']);
+        Coa::create(['kode_akun' => '413', 'nama_akun' => 'Pendapatan Jasa Laboratorium', 'tipe' => 'revenue']);
         $this->seed(SatuanSeeder::class);
     }
 

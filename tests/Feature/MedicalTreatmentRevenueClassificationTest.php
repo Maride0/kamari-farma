@@ -37,7 +37,7 @@ class MedicalTreatmentRevenueClassificationTest extends TestCase
     {
         $this->masters();
         foreach (['JSA001' => '412', 'JSA002' => '418', 'JSA003' => '418', 'JSA004' => '418',
-            'JSA005' => '412', 'JSA006' => '412', 'JSA007' => '412', 'JSA008' => '412',
+            'JSA005' => '413', 'JSA006' => '413', 'JSA007' => '413', 'JSA008' => '412',
             'JSA009' => '412', 'JSA010' => '415', 'ITM005' => '416', 'OBT001' => '411'] as $id => $code) {
             $this->assertSame($code, Item::findOrFail($id)->kode_akun_pendapatan);
         }
