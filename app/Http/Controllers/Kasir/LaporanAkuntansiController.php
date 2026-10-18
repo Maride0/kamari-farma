@@ -57,8 +57,7 @@ class LaporanAkuntansiController extends Controller
             return view('kasir.laporan.jurnal-umum-pdf', $viewData);
         }
 
-        $pdf = app('dompdf.wrapper')->loadView('kasir.laporan.jurnal-umum-pdf', $viewData)
-            ->setPaper('A4', 'portrait');
+        $pdf = app(\App\Services\GeneralJournalPdfLayout::class)->render('kasir.laporan.jurnal-umum-pdf', $viewData);
 
         return $pdf->stream('jurnal-umum.pdf');
     }
