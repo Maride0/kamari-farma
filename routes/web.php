@@ -70,6 +70,7 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         Route::get('/laporan/penjualan/cetak', [AdminLaporanPenjualanController::class, 'cetak'])->name('laporan.penjualan.cetak');
         Route::get('/laporan/jasa-dokter', [AdminLaporanAkuntansiController::class, 'laporanJasaDokter'])->name('laporan.jasa-dokter');
         Route::get('/laporan/jasa-dokter/cetak', [AdminLaporanAkuntansiController::class, 'laporanJasaDokterCetak'])->name('laporan.jasa-dokter.cetak');
+        Route::get('/laporan/jasa-dokter/settlement/{settlement}/cetak', \App\Http\Controllers\Admin\DoctorHonorSettlementPrintController::class)->name('laporan.jasa-dokter.settlement.cetak');
         Route::post('/laporan/jasa-dokter/cairkan', [AdminLaporanAkuntansiController::class, 'cairkanFeeDokter'])->name('laporan.jasa-dokter.cairkan');
         Route::post('/pembayaran/{id}/settle-bank', [PembayaranSettlementController::class, 'markSettled'])->name('pembayaran.settle-bank');
 

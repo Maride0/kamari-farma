@@ -41,4 +41,26 @@
     @if ($card['sisa_honor'] <= 0)
         <p class="mt-3 text-sm text-emerald-700">Tidak ada sisa utang honor yang perlu dibayar pada periode ini.</p>
     @endif
+    @if ($card['settlement_block_reason'])
+        <p class="mt-3 text-sm text-slate-600">Pembayaran honor historis tetap tercantum pada total laporan, tetapi tidak memiliki bukti rincian per transaksi.</p>
+    @endif
+    @if ($card['settlements']->isNotEmpty())
+        <h3 class="mt-5 font-semibold">Riwayat Pembayaran Honor</h3>
+        <div class="mt-2 overflow-x-auto">
+            <table class="min-w-full text-sm">
+                <thead><tr><th class="p-2 text-left">Referensi</th><th class="p-2 text-left">Tanggal Bayar</th><th class="p-2 text-right">Total</th><th class="p-2">Sumber</th><th class="p-2">Bukti</th></tr></thead>
+                <tbody>
+                    @foreach ($card['settlements'] as $settlement)
+                        <tr>
+                            <td class="p-2">{{ $settlement->settlement_reference }}</td>
+                            <td class="p-2">{{ $settlement->paid_at?->format('d/m/Y H:i') }}</td>
+                            <td class="p-2 text-right">Rp {{ number_format($settlement->total_amount, 0, ',', '.') }}</td>
+                            <td class="p-2">{{ $settlement->payment_source === 'cash' ? 'Kas' : 'Bank' }}</td>
+                            <td class="p-2"><a class="text-blue-700 underline" href="{{ route('admin.laporan.jasa-dokter.settlement.cetak', $settlement) }}" target="_blank" rel="noopener">Cetak Bukti Honor</a></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    @endif
 </div>

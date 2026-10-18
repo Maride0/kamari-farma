@@ -53,12 +53,17 @@ class DoctorHonorReconciliationService
 
         $blocked = app(DoctorFeeSettlementService::class)->legacyBlockedDoctors($reportRows->pluck('dokter_id')->all(), $year, $month);
 
-        return $reportRows->mapWithKeys(function ($summary) use ($details, $blocked) {
+        $settlements = \App\Models\DoctorFeeSettlement::whereIn('doctor_id', $reportRows->pluck('dokter_id'))
+            ->where('period_year', $year)->where('period_month', $month)
+            ->orderBy('paid_at')->orderBy('id')->get()->groupBy('doctor_id');
+
+        return $reportRows->mapWithKeys(function ($summary) use ($details, $blocked, $settlements) {
             $summary->settlement_blocked = $blocked->contains($summary->dokter_id);
             $rows = $details->get($summary->dokter_id, collect());
 
             return [$summary->dokter_id => [
                 'rows' => $rows,
+                'settlements' => $settlements->get($summary->dokter_id, collect()),
                 'settlement_block_reason' => $summary->settlement_blocked ? DoctorFeeSettlementService::LEGACY_BLOCK_REASON : null,
                 'event_count' => $rows->count(),
                 'consultation_gross' => (int) $rows->sum('consultation_gross'),
