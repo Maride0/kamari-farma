@@ -245,7 +245,7 @@ class EResepService
                 'id_eresep' => $eresep->id_eresep,
                 'nama_racikan' => $this->requiredText($header['nama_racikan'] ?? null, 'Nama racikan wajib diisi.', 150),
                 'qty_hasil' => $this->positiveDecimal($header['qty_hasil'] ?? null, 'Jumlah hasil racikan harus lebih besar dari 0.'),
-                'satuan_hasil_snapshot' => $this->requiredText($header['satuan_hasil_snapshot'] ?? $header['satuan_hasil'] ?? null, 'Satuan hasil racikan wajib diisi.', 30),
+                'satuan_hasil_snapshot' => 'bungkus',
                 'aturan_pakai' => $this->optionalText($header['aturan_pakai'] ?? null, 150),
                 'catatan' => $this->optionalText($header['catatan'] ?? null, 5000),
                 'urutan' => ((int) $eresep->racikans()->max('urutan')) + 1,
@@ -268,7 +268,7 @@ class EResepService
             $racikan->fill([
                 'nama_racikan' => $this->requiredText($header['nama_racikan'] ?? $racikan->nama_racikan, 'Nama racikan wajib diisi.', 150),
                 'qty_hasil' => $this->positiveDecimal($header['qty_hasil'] ?? $racikan->qty_hasil, 'Jumlah hasil racikan harus lebih besar dari 0.'),
-                'satuan_hasil_snapshot' => $this->requiredText($header['satuan_hasil_snapshot'] ?? $header['satuan_hasil'] ?? $racikan->satuan_hasil_snapshot, 'Satuan hasil racikan wajib diisi.', 30),
+                'satuan_hasil_snapshot' => 'bungkus',
                 'aturan_pakai' => array_key_exists('aturan_pakai', $header) ? $this->optionalText($header['aturan_pakai'], 150) : $racikan->aturan_pakai,
                 'catatan' => array_key_exists('catatan', $header) ? $this->optionalText($header['catatan'], 5000) : $racikan->catatan,
             ]);

@@ -131,6 +131,79 @@ class EResepRacikanDoctorUiTest extends TestCase
         $this->assertSame('final', $mixed->refresh()->status_eresep);
     }
 
+    public function test_racikan_forms_show_quantity_with_fixed_bungkus_instead_of_editable_unit(): void
+    {
+        [$doctor, $eresep, $items] = $this->prescription();
+        app(\App\Services\EResepService::class)->createRacikan($eresep, $doctor, [
+            'nama_racikan' => 'Puyer', 'qty_hasil' => 10,
+        ], [['id_item' => $items[0]->id_item, 'qty' => '0.25']]);
+        $response = $this->actingAs($doctor->user)->get(route('dokter.ui.eresep.show', $eresep))->assertOk()
+            ->assertSee('Jumlah Racikan')->assertDontSee('Jumlah Hasil')->assertDontSee('Satuan Hasil');
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($dom);
+        $this->assertSame(2, $xpath->query('//label[normalize-space(.)="Jumlah Racikan"]')->length);
+        $this->assertSame(0, $xpath->query('//input[@name="satuan_hasil_snapshot" and not(@type="hidden")]')->length);
+        $this->assertSame(2, $xpath->query('//input[@name="satuan_hasil_snapshot" and @type="hidden" and @value="bungkus"]')->length);
+        $this->assertSame(2, $xpath->query('//input[@name="qty_hasil"][@step="0.001"]/following-sibling::span[normalize-space(.)="bungkus"]')->length);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('outputUnits')]
+    public function test_create_and_update_ignore_client_output_units_without_changing_decimal_quantity(mixed $unit): void
+    {
+        [$doctor, $eresep, $items] = $this->prescription();
+        $payload = ['nama_racikan' => 'Puyer', 'qty_hasil' => '10.250',
+            'ingredients' => [['id_item' => $items[0]->id_item, 'qty' => '0.25', 'satuan_snapshot' => 'tablet']]];
+        if ($unit !== null) {
+            $payload['satuan_hasil_snapshot'] = $unit;
+        }
+        $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.racikan.store', $eresep), $payload)->assertSessionHasNoErrors();
+        $racikan = $eresep->racikans()->sole();
+        $this->assertSame('bungkus', $racikan->satuan_hasil_snapshot);
+        $this->assertSame('10.250', $racikan->qty_hasil);
+        $this->assertSame('0.250', $racikan->ingredients()->sole()->qty);
+        $racikan->update(['satuan_hasil_snapshot' => 'legacy-unit']);
+        $payload['qty_hasil'] = '10.500';
+        $this->put(route('dokter.ui.eresep.racikan.update', [$eresep, $racikan]), $payload)->assertSessionHasNoErrors();
+        $this->assertSame('bungkus', $racikan->refresh()->satuan_hasil_snapshot);
+        $this->assertSame('10.500', $racikan->qty_hasil);
+        // The service also enforces the unit for callers outside the UI controller.
+        $service = app(\App\Services\EResepService::class);
+        $created = $service->createRacikan($eresep, $doctor, ['nama_racikan' => 'Direct', 'qty_hasil' => 1, 'satuan_hasil' => 'botol'], $payload['ingredients']);
+        $this->assertSame('bungkus', $created->satuan_hasil_snapshot);
+        $service->updateRacikan($created, $doctor, ['satuan_hasil_snapshot' => 'kapsul'], $payload['ingredients']);
+        $this->assertSame('bungkus', $created->refresh()->satuan_hasil_snapshot);
+    }
+
+    public static function outputUnits(): array
+    {
+        return [[null], ['kapsul'], ['BUNGKUS'], [''], [['untrusted']]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('displayQuantities')]
+    public function test_quantity_presentation_trims_zeroes_and_preserves_historical_values(string $stored, string $input, string $display): void
+    {
+        [$doctor, $eresep, $items] = $this->prescription();
+        $racikan = app(\App\Services\EResepService::class)->createRacikan($eresep, $doctor, [
+            'nama_racikan' => 'Puyer', 'qty_hasil' => $stored,
+        ], [['id_item' => $items[0]->id_item, 'qty' => '0.25']]);
+        $this->actingAs($doctor->user)->get(route('dokter.ui.eresep.show', $eresep))->assertOk()
+            ->assertSee('name="qty_hasil" value="'.$input.'"', false);
+        $this->assertSame($stored, $racikan->refresh()->qty_hasil);
+        // Simulate an existing historical snapshot; viewing must not canonicalize it.
+        $racikan->update(['satuan_hasil_snapshot' => 'kapsul']);
+        $eresep->forceFill(['status_eresep' => 'final'])->save();
+        $before = $racikan->refresh()->getAttributes();
+        $this->get(route('dokter.ui.eresep.show', $eresep))->assertOk()
+            ->assertSee('Jumlah Racikan: '.$display.' kapsul')->assertDontSee('Simpan Racikan');
+        $this->assertSame($before, $racikan->refresh()->getAttributes());
+    }
+
+    public static function displayQuantities(): array
+    {
+        return [['10.000', '10', '10'], ['1.000', '1', '1'], ['10.500', '10.5', '10,5'], ['10.250', '10.25', '10,25'], ['0.001', '0.001', '0,001']];
+    }
+
     private function prescription(): array
     {
         $doctor = $this->doctor('OWNER');

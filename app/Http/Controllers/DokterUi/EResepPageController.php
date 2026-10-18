@@ -219,7 +219,6 @@ class EResepPageController extends Controller
         return [
             'nama_racikan' => ['required', 'string', 'max:150'],
             'qty_hasil' => ['required', 'numeric', 'gt:0', 'max:999999999.999'],
-            'satuan_hasil_snapshot' => ['required', 'string', 'max:30'],
             'aturan_pakai' => ['nullable', 'string', 'max:150'],
             'catatan' => ['nullable', 'string', 'max:5000'],
             'ingredients' => ['required', 'array', 'min:1'],
@@ -236,7 +235,7 @@ class EResepPageController extends Controller
         return [
             'nama_racikan' => $payload['nama_racikan'],
             'qty_hasil' => $payload['qty_hasil'],
-            'satuan_hasil_snapshot' => $payload['satuan_hasil_snapshot'],
+            'satuan_hasil_snapshot' => 'bungkus',
             'aturan_pakai' => $payload['aturan_pakai'] ?? null,
             'catatan' => $payload['catatan'] ?? null,
         ];

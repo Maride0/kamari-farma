@@ -6,6 +6,12 @@
         $items = $eresep->items ?? collect();
         $pasien = $eresep->pasien ?? $eresep->rme?->pasien;
         $displayName = $pasien?->nama_pasien ?? $pasien?->id_pasien ?? '-';
+        $formatRacikanQuantity = static function ($value, bool $localized = false): string {
+            $number = (string) $value;
+            $number = str_contains($number, '.') ? rtrim(rtrim($number, '0'), '.') : $number;
+
+            return $localized ? str_replace('.', ',', $number) : $number;
+        };
         $isFinal = $status === 'final';
         $editable = ! $isFinal && $eresep->rme?->status_rme === 'claimed';
         if ($editable && session()->hasOldInput('ordinary_items_submitted')) {
@@ -258,13 +264,13 @@
                             <label class="block text-sm font-semibold text-slate-900">Nama Racikan</label>
                             <input name="nama_racikan" value="{{ $racikan->nama_racikan }}" required maxlength="150" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
                         </div>
-                        <div>
-                            <label class="block text-sm font-semibold text-slate-900">Jumlah Hasil</label>
-                            <input type="number" step="0.001" min="0.001" name="qty_hasil" value="{{ $racikan->qty_hasil }}" required class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                        </div>
-                        <div>
-                            <label class="block text-sm font-semibold text-slate-900">Satuan Hasil</label>
-                            <input name="satuan_hasil_snapshot" value="{{ $racikan->satuan_hasil_snapshot }}" required maxlength="30" placeholder="bungkus, kapsul, mL" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                        <div class="lg:col-span-2">
+                            <label for="racikan-qty-{{ $racikan->id_racikan }}" class="block text-sm font-semibold text-slate-900">Jumlah Racikan</label>
+                            <div class="mt-2 flex items-center gap-2">
+                                <input id="racikan-qty-{{ $racikan->id_racikan }}" type="number" step="0.001" min="0.001" name="qty_hasil" value="{{ $formatRacikanQuantity($racikan->qty_hasil) }}" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                                <span class="text-sm text-slate-700">bungkus</span>
+                                <input type="hidden" name="satuan_hasil_snapshot" value="bungkus" />
+                            </div>
                         </div>
                         <div class="sm:col-span-2">
                             <label class="block text-sm font-semibold text-slate-900">Aturan Pakai</label>
@@ -304,8 +310,14 @@
                 <h3 class="text-sm font-semibold text-slate-900">Tambah Racikan</h3>
                 <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <div class="lg:col-span-2"><label class="block text-sm font-semibold text-slate-900">Nama Racikan</label><input name="nama_racikan" required maxlength="150" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></div>
-                    <div><label class="block text-sm font-semibold text-slate-900">Jumlah Hasil</label><input type="number" step="0.001" min="0.001" name="qty_hasil" required class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></div>
-                    <div><label class="block text-sm font-semibold text-slate-900">Satuan Hasil</label><input name="satuan_hasil_snapshot" required maxlength="30" placeholder="bungkus, kapsul, mL" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></div>
+                    <div class="lg:col-span-2">
+                        <label for="new-racikan-qty" class="block text-sm font-semibold text-slate-900">Jumlah Racikan</label>
+                        <div class="mt-2 flex items-center gap-2">
+                            <input id="new-racikan-qty" type="number" step="0.001" min="0.001" name="qty_hasil" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                            <span class="text-sm text-slate-700">bungkus</span>
+                            <input type="hidden" name="satuan_hasil_snapshot" value="bungkus" />
+                        </div>
+                    </div>
                     <div class="sm:col-span-2"><label class="block text-sm font-semibold text-slate-900">Aturan Pakai</label><input name="aturan_pakai" maxlength="150" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></div>
                     <div class="sm:col-span-2"><label class="block text-sm font-semibold text-slate-900">Catatan</label><input name="catatan" maxlength="5000" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></div>
                 </div>
@@ -417,7 +429,7 @@
                         <div class="rounded-lg border border-slate-200 bg-slate-50 p-4">
                             <div class="flex flex-wrap items-baseline justify-between gap-2">
                                 <h3 class="font-semibold text-slate-900">{{ $racikan->nama_racikan }}</h3>
-                                <span class="text-sm text-slate-700">{{ $racikan->qty_hasil }} {{ $racikan->satuan_hasil_snapshot }}</span>
+                                <span class="text-sm text-slate-700">Jumlah Racikan: {{ $formatRacikanQuantity($racikan->qty_hasil, true) }} {{ $racikan->satuan_hasil_snapshot }}</span>
                             </div>
                             <p class="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Bahan</p>
                             <ul class="mt-1 space-y-1 text-sm text-slate-700">
