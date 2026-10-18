@@ -102,10 +102,10 @@ class PendaftaranController extends Controller
         $payload = $request->validate([
             'id_pasien' => ['required', 'string', 'exists:pasiens,id_pasien'],
             'id_dokter' => ['required', 'string', 'exists:dokters,id_dokter'],
-            'keluhan' => ['nullable', 'string', 'max:255'],
+            'keluhan_awal' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $registration->register($request->user(), $payload['id_pasien'], $payload['id_dokter'], $payload['keluhan'] ?? null);
+        $registration->register($request->user(), $payload['id_pasien'], $payload['id_dokter'], $payload['keluhan_awal'] ?? null);
 
         return redirect()
             ->route('kasir.pendaftaran.index')
@@ -146,6 +146,7 @@ class PendaftaranController extends Controller
             'id_dokter' => ['sometimes', 'string', 'exists:dokters,id_dokter'],
             'reservation_id_pasien' => ['required_without:id_pasien', 'string', 'exists:pasiens,id_pasien'],
             'reservation_id_dokter' => ['required_without:id_dokter', 'string', 'exists:dokters,id_dokter'],
+            'keluhan_awal' => ['nullable', 'string', 'max:255'],
             'service_date' => ['required', 'date'],
             'doctor_practice_schedule_id' => ['required', 'integer', 'exists:doctor_practice_schedules,id'],
         ]);
@@ -156,6 +157,7 @@ class PendaftaranController extends Controller
             $payload['service_date'],
             VisitRegistration::SOURCE_RESERVATION,
             CarbonImmutable::now(config('app.timezone')),
+            $payload['keluhan_awal'] ?? null,
         );
 
         return redirect()

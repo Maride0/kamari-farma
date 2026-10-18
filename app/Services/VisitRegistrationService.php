@@ -19,9 +19,9 @@ class VisitRegistrationService
         private VisitRegistrationCapacityService $capacity,
     ) {}
 
-    public function register(User $actor, string $patientId, string $doctorId, ?string $complaint = null): Rme
+    public function register(User $actor, string $patientId, string $doctorId, ?string $initialComplaint = null): Rme
     {
-        return DB::transaction(function () use ($actor, $patientId, $doctorId, $complaint) {
+        return DB::transaction(function () use ($actor, $patientId, $doctorId, $initialComplaint) {
             abort_unless($actor->status === 'active' && in_array($actor->role, ['kasir', 'dokter'], true), 403);
             $doctor = Dokter::whereKey($doctorId)->lockForUpdate()->firstOrFail();
             $doctor->setRelation('user', User::whereKey($doctor->user_id)->lockForUpdate()->firstOrFail());
@@ -42,6 +42,7 @@ class VisitRegistrationService
                 $interval['start']->toDateString(),
                 VisitRegistration::SOURCE_WALK_IN,
                 $at,
+                $initialComplaint,
             );
             $registration->attendance_status = VisitRegistration::ATTENDANCE_ARRIVED;
             $registration->checked_in_at = $at;
@@ -53,7 +54,6 @@ class VisitRegistrationService
                 'id_pasien' => $patientId,
                 'id_dokter' => $doctor->id_dokter,
                 'tgl_kunjungan' => $at->toDateString(),
-                'keluhan' => $complaint,
                 'status_rme' => Rme::STATUS_DRAFT,
             ]);
             $rme->registered_at = $at;

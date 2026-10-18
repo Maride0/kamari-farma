@@ -60,6 +60,7 @@ class VisitRegistration extends Model
         'session_end_at',
         'queue_number',
         'source',
+        'keluhan_awal',
         'attendance_status',
         'queue_status',
         'queue_positioned_at',

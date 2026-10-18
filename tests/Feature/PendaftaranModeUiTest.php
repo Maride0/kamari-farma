@@ -42,7 +42,7 @@ class PendaftaranModeUiTest extends TestCase
         $complaintPosition = strpos($html, 'id="walk-in-complaint"');
         $this->assertLessThan($timePosition, $doctorPosition);
         $this->assertLessThan($complaintPosition, $timePosition);
-        $this->assertStringContainsString('name="keluhan"', $html);
+        $this->assertStringContainsString('name="keluhan_awal"', $html);
         $this->assertStringNotContainsString('name="registered_at"', $html);
         $this->assertStringContainsString(':class="mode === \'reservation\' ? \'lg:col-span-2\' : \'\'"', $html);
         $doctorField = strpos($html, 'id="shared-doctor-field"');

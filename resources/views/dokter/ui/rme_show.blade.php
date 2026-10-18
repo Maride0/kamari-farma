@@ -143,6 +143,14 @@
                 @endif
             @endforeach
 
+            @if (filled($rme->visitRegistration?->keluhan_awal))
+                <section class="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-5" data-initial-complaint>
+                    <h2 class="text-sm font-semibold text-slate-900">Keluhan Awal dari Pendaftaran</h2>
+                    <p class="mt-2 whitespace-pre-line text-sm text-slate-800">{{ $rme->visitRegistration->keluhan_awal }}</p>
+                    <p class="mt-2 text-xs text-slate-600">Informasi awal dari pendaftaran. Keluhan klinis dicatat dokter pada Subjective di bawah.</p>
+                </section>
+            @endif
+
             <form id="rme-draft-form" method="POST" action="{{ route('dokter.ui.rme.update', $rme) }}" class="space-y-6">
                 @csrf
                 @method('PUT')

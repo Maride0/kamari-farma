@@ -33,6 +33,7 @@ class VisitRegistrationRecordService
         CarbonInterface|string $serviceDate,
         string $source = VisitRegistration::SOURCE_RESERVATION,
         ?CarbonInterface $reservedAt = null,
+        ?string $initialComplaint = null,
     ): VisitRegistration {
         $patientId = $pasien instanceof Pasien ? $pasien->getKey() : $pasien;
         $doctorId = $dokter instanceof Dokter ? $dokter->getKey() : $dokter;
@@ -43,7 +44,7 @@ class VisitRegistrationRecordService
             throw ValidationException::withMessages(['source' => 'Sumber pendaftaran tidak valid.']);
         }
 
-        return DB::transaction(function () use ($patientId, $doctorId, $scheduleId, $date, $source, $reservedAt) {
+        return DB::transaction(function () use ($patientId, $doctorId, $scheduleId, $date, $source, $reservedAt, $initialComplaint) {
             $patient = Pasien::whereKey($patientId)->firstOrFail();
             $doctor = Dokter::whereKey($doctorId)->lockForUpdate()->firstOrFail();
             $schedule = DoctorPracticeSchedule::whereKey($scheduleId)->lockForUpdate()->firstOrFail();
@@ -93,6 +94,7 @@ class VisitRegistrationRecordService
                 'session_end_at' => $end,
                 'queue_number' => $nextQueue,
                 'source' => $source,
+                'keluhan_awal' => $initialComplaint,
                 'attendance_status' => VisitRegistration::ATTENDANCE_NOT_ARRIVED,
                 'queue_status' => VisitRegistration::QUEUE_WAITING,
                 'queue_positioned_at' => $reservedAt ?? $now,
