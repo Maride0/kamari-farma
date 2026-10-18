@@ -21,6 +21,7 @@ class JurnalEntry extends Model
         'posisi_dr_cr',
         'nominal',
         'assignment',
+        'doctor_fee_settlement_id',
     ];
 
     protected function casts(): array
@@ -29,6 +30,25 @@ class JurnalEntry extends Model
             'tgl_jurnal' => 'date',
             'nominal' => 'integer',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        $protect = function (JurnalEntry $entry) {
+            if ($entry->doctor_fee_settlement_id !== null || $entry->getOriginal('doctor_fee_settlement_id') !== null
+                || DoctorFeeSettlementDetail::where('entitlement_journal_entry_id', $entry->id)->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'settlement' => 'Jurnal pembayaran honor dan hak honor yang sudah dibayar tidak dapat diubah atau dihapus.',
+                ]);
+            }
+        };
+        static::updating($protect);
+        static::deleting($protect);
+    }
+
+    public function doctorFeeSettlement(): BelongsTo
+    {
+        return $this->belongsTo(DoctorFeeSettlement::class, 'doctor_fee_settlement_id');
     }
 
     public function coa(): BelongsTo

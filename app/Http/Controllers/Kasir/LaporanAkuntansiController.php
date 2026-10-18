@@ -152,12 +152,17 @@ class LaporanAkuntansiController extends Controller
                 $data['year'],
                 $data['month'],
                 $data['source'],
-                $data['catatan'] ?? null
+                $data['catatan'] ?? null,
+                $request->user()
             );
         } catch (Throwable $exception) {
             return redirect()
                 ->back()
                 ->with('error', $exception->getMessage());
+        }
+
+        if ($result['already_exists'] ?? false) {
+            return redirect()->back()->with('success', 'Tidak ada honor baru yang perlu dibayar. Referensi pembayaran sebelumnya: '.$result['ref_id']);
         }
 
         return redirect()
@@ -871,20 +876,7 @@ class LaporanAkuntansiController extends Controller
             ->groupBy('transaksi_penjualans.id_dokter')
             ->pluck('total', 'id_dokter');
 
-        $period = sprintf('%04d-%02d', $filters['year'], $filters['month']);
-        $paid = JurnalEntry::query()
-            ->select('assignment', DB::raw('SUM(nominal) as total'))
-            ->where('ref_type', 'doctor_fee_settlement')
-            ->where('kode_akun', $utangCode)
-            ->where('posisi_dr_cr', 'D')
-            ->where('assignment', 'like', '%|period:'.$period)
-            ->groupBy('assignment')
-            ->get()
-            ->mapWithKeys(function ($row) {
-                if (! str_starts_with((string) $row->assignment, 'doctor_id:')) return [];
-                $doctorId = explode('|', $row->assignment, 2)[0] ?? '';
-                return [substr($doctorId, strlen('doctor_id:')) => (int) $row->total];
-            });
+        $paid = app(DoctorFeeSettlementService::class)->settledTotalsForPeriod($filters['year'], $filters['month']);
 
         $doctorIds = $earned->keys()->merge($paid->keys())->filter()->unique()->values();
         $doctors = Dokter::with('user')->whereIn('id_dokter', $doctorIds)

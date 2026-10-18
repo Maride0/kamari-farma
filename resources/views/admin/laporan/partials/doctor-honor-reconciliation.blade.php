@@ -35,6 +35,9 @@
         <div class="flex justify-between gap-4"><dt>Honor Sudah Dibayar</dt><dd>Rp {{ number_format($card['honor_dibayar'], 0, ',', '.') }}</dd></div>
         <div class="flex justify-between gap-4 font-semibold"><dt>Sisa Utang Honor</dt><dd>Rp {{ number_format($card['sisa_honor'], 0, ',', '.') }}</dd></div>
     </dl>
+    @if ($card['settlement_block_reason'])
+        <p class="mt-3 text-sm text-amber-800">{{ $card['settlement_block_reason'] }}</p>
+    @endif
     @if ($card['sisa_honor'] <= 0)
         <p class="mt-3 text-sm text-emerald-700">Tidak ada sisa utang honor yang perlu dibayar pada periode ini.</p>
     @endif

@@ -99,11 +99,11 @@
                                             data-open-settlement
                                             data-dokter-id="{{ $trx->dokter_id }}"
                                             data-reconciliation-id="honor-card-{{ $loop->index }}"
-                                            data-can-pay="{{ $trx->sisa_honor > 0 ? 'true' : 'false' }}"
+                                            data-can-pay="{{ $trx->sisa_honor > 0 && ! $trx->settlement_blocked ? 'true' : 'false' }}"
                                             data-dokter-name="{{ $trx->dokter?->user?->name ?? '-' }}"
                                             class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                                         >
-                                            {{ $trx->sisa_honor > 0 ? 'Bayar Honor Bulan Ini' : 'Lihat Rekonsiliasi' }}
+                                            {{ $trx->sisa_honor > 0 && ! $trx->settlement_blocked ? 'Bayar Honor Bulan Ini' : 'Lihat Rekonsiliasi' }}
                                         </button>
                                         <template id="honor-card-{{ $loop->index }}">
                                             @include('admin.laporan.partials.doctor-honor-reconciliation', ['card' => $reconciliations[$trx->dokter_id]])

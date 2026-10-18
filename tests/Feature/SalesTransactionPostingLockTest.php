@@ -1573,8 +1573,8 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertStringContainsString('Penjualan', $html);
         $this->assertMatchesRegularExpression('/Referensi Utama<\/div>\s*<div[^>]*>TRX-\d{6}<\/div>/', $html);
         $this->assertStringNotContainsString('ORD-', $html);
-        $this->assertStringContainsString($fixture['patient']->nama_pasien, $html);
-        $this->assertStringContainsString($fixture['doctor']->user->name, $html);
+        $this->assertStringContainsString(e($fixture['patient']->nama_pasien), $html);
+        $this->assertStringContainsString(e($fixture['doctor']->user->name), $html);
         $this->assertStringContainsString($fixture['trx']->no_transaksi, $html);
         $this->assertStringContainsString('Tanggal Pembayaran', $html);
         $this->assertStringContainsString('Tunai', $html);
