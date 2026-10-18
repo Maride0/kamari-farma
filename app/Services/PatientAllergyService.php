@@ -19,7 +19,9 @@ class PatientAllergyService
             );
 
             $patient = $examination->pasien()->lockForUpdate()->firstOrFail();
-            $patient->update(['alergi' => $allergy]);
+            if ($patient->alergi !== $allergy) {
+                $patient->update(['alergi' => $allergy]);
+            }
         });
     }
 }

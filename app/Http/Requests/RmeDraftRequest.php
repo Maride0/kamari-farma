@@ -18,6 +18,8 @@ class RmeDraftRequest extends FormRequest
             'tanggal_kunjungan' => ['prohibited'],
             'tgl_kunjungan' => ['prohibited'],
             'registered_at' => ['prohibited'],
+            'alergi' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'open_prescription' => ['sometimes', 'boolean'],
             'keluhan' => ['nullable', 'string'],
             'pemeriksaan' => ['nullable', 'string'],
             'diagnosis' => ['nullable', 'string'],

@@ -22,8 +22,10 @@ class EResepUpdateRequest extends FormRequest
         }
 
         return [
+            'draft_revision' => ['sometimes', 'string', 'size:64'],
             'tgl_eresep' => ['nullable', 'date'],
             'catatan' => ['nullable', 'string'],
+            'ordinary_items_submitted' => ['sometimes', 'boolean'],
             'items' => ['nullable', 'array'],
             'items.*.nama_item' => ['nullable', 'string'],
             'items.*.id' => ['nullable', 'integer', 'exists:e_resep_items,id'],

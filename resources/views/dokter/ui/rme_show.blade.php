@@ -118,15 +118,13 @@
                 <p class="mt-1 whitespace-pre-line text-sm text-slate-800">{{ $pasien?->alergi ?: 'Informasi alergi belum tercatat' }}</p>
                 <p class="mt-2 text-xs text-slate-600">Informasi pasien terkini, bukan catatan alergi pada kunjungan ini.</p>
                 @if ($editable)
-                    <form method="POST" action="{{ route('dokter.ui.rme.alergi.update', $rme) }}" class="mt-4">
-                        @csrf
-                        @method('PUT')
+                    <div class="mt-4">
                         <label for="patient-allergy" class="text-sm font-semibold text-slate-700">Perbarui alergi pasien</label>
-                        <textarea id="patient-allergy" name="alergi" rows="3" maxlength="2000" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ old('alergi', $pasien?->alergi) }}</textarea>
+                        <textarea id="patient-allergy" name="alergi" form="rme-draft-form" rows="3" maxlength="2000" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ old('alergi', $pasien?->alergi) }}</textarea>
                         <p class="mt-1 text-xs text-slate-600">Kosongkan lalu simpan untuk menghapus informasi alergi. Nilai kosong berarti informasi belum tercatat.</p>
                         @error('alergi') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                        <button type="submit" class="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Simpan alergi pasien</button>
-                    </form>
+                        <p class="mt-2 text-xs text-slate-600">Disimpan bersama rekam medis.</p>
+                    </div>
                 @endif
             </div>
 
@@ -705,16 +703,11 @@
             <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">E-Resep</p>
                 <div class="mt-4 space-y-3">
-                    <form method="POST" action="{{ route('dokter.ui.eresep.store-from-rme') }}">
-                        @csrf
-                        <input type="hidden" name="id_rme" value="{{ $rme->id_rme }}" />
-                        <button
-                            type="submit"
-                            class="inline-flex w-full items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition-all hover:bg-slate-800"
-                        >
-                            Buat / Buka e-Resep
-                        </button>
-                    </form>
+                    @if ($editable)
+                        <button type="submit" form="rme-draft-form" name="open_prescription" value="1" class="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Buat / Buka e-Resep</button>
+                    @elseif ($owned && $rme->eResep?->status_eresep === 'final')
+                        <a href="{{ route('dokter.ui.eresep.show', $rme->eResep) }}" class="text-sm font-semibold">Buka e-Resep</a>
+                    @endif
                     <p class="text-xs text-slate-500">e-Resep dapat dibuat sebelum RME difinalkan.</p>
                 </div>
             </div>
@@ -1165,6 +1158,10 @@
             if (!draftForm || !finalizeForm) {
                 return;
             }
+            draftForm.addEventListener('submit', function (event) {
+                if (draftForm.dataset.submitting) { event.preventDefault(); return; }
+                draftForm.dataset.submitting = '1';
+            });
             finalizeForm.addEventListener('submit', function () {
                 finalizeForm.querySelectorAll('input[data-clone]').forEach(function (input) {
                     input.remove();

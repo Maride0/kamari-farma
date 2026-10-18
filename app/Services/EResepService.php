@@ -124,6 +124,19 @@ class EResepService
         });
     }
 
+    /** Browser coordination token: detect stale collection resubmissions, including lost responses. */
+    public function draftRevision(EResep $eresep, bool $lock = false): string
+    {
+        $header = EResep::whereKey($eresep->getKey())->when($lock, fn ($query) => $query->lockForUpdate())->firstOrFail();
+        $items = $header->items()->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->get()->map(fn ($item) => $item->getAttributes())->all();
+
+        $racikans = $header->racikans()->orderBy('id_racikan')->when($lock, fn ($query) => $query->lockForUpdate())->get()
+            ->map(fn ($racikan) => [$racikan->getAttributes(), $racikan->ingredients()->orderBy('id')
+                ->when($lock, fn ($query) => $query->lockForUpdate())->get()->map(fn ($ingredient) => $ingredient->getAttributes())->all()])->all();
+
+        return hash('sha256', serialize([$header->getRawOriginal('tgl_eresep'), $header->getRawOriginal('catatan'), $items, $racikans]));
+    }
+
     public function updateDraft(EResep $eresep, Dokter $dokter, array $headerPayload, ?array $itemsPayload): EResep
     {
         return DB::transaction(function () use ($eresep, $dokter, $headerPayload, $itemsPayload) {
@@ -135,6 +148,10 @@ class EResepService
 
             if ($eresep->status_eresep === 'final') {
                 throw new RuntimeException('e-Resep sudah final, tidak bisa diubah.');
+            }
+
+            if (isset($headerPayload['draft_revision']) && ! hash_equals($this->draftRevision($eresep, true), $headerPayload['draft_revision'])) {
+                throw new RuntimeException('Draft resep sudah berubah. Muat ulang dan periksa data tersimpan sebelum mencoba lagi.');
             }
 
             $eresep->fill([
@@ -244,8 +261,8 @@ class EResepService
     public function updateRacikan(EResepRacikan $racikan, Dokter $dokter, array $header, array $ingredients): EResepRacikan
     {
         return DB::transaction(function () use ($racikan, $dokter, $header, $ingredients) {
-            $racikan = EResepRacikan::whereKey($racikan->getKey())->lockForUpdate()->firstOrFail();
             $eresep = $this->lockMutablePrescription($racikan->eresep, $dokter);
+            $racikan = EResepRacikan::whereKey($racikan->getKey())->lockForUpdate()->firstOrFail();
             $rows = $this->prepareRacikanIngredients($ingredients);
 
             $racikan->fill([
@@ -265,8 +282,8 @@ class EResepService
     public function deleteRacikan(EResepRacikan $racikan, Dokter $dokter): void
     {
         DB::transaction(function () use ($racikan, $dokter) {
-            $racikan = EResepRacikan::whereKey($racikan->getKey())->lockForUpdate()->firstOrFail();
             $this->lockMutablePrescription($racikan->eresep, $dokter);
+            $racikan = EResepRacikan::whereKey($racikan->getKey())->lockForUpdate()->firstOrFail();
             $racikan->delete();
         });
     }

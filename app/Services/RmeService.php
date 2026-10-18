@@ -38,6 +38,9 @@ class RmeService
             $rme = Rme::whereKey($rme->getKey())->lockForUpdate()->firstOrFail();
 
             $this->ensureEditable($rme, $dokter);
+            if (array_key_exists('alergi', $payload)) {
+                app(PatientAllergyService::class)->update($rme, $dokter, $payload['alergi']);
+            }
 
             $updates = [
                 'keluhan' => $payload['keluhan'] ?? $rme->keluhan,

@@ -9,6 +9,9 @@ use App\Models\EResep;
 use App\Models\EResepRacikan;
 use App\Services\EResepService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 use RuntimeException;
@@ -43,10 +46,11 @@ class EResepPageController extends Controller
 
         $payload = $request->validated();
         $header = [
+            'draft_revision' => $payload['draft_revision'] ?? null,
             'tgl_eresep' => $payload['tgl_eresep'] ?? null,
             'catatan' => $payload['catatan'] ?? null,
         ];
-        $items = $payload['items'] ?? null;
+        $items = $payload['items'] ?? (! empty($payload['ordinary_items_submitted']) ? [] : null);
 
         try {
             $service->updateDraft($eresep, $dokter, $header, $items);
@@ -66,16 +70,19 @@ class EResepPageController extends Controller
 
         $payload = $request->validated();
         $header = [
+            'draft_revision' => $payload['draft_revision'] ?? null,
             'tgl_eresep' => $payload['tgl_eresep'] ?? null,
             'catatan' => $payload['catatan'] ?? null,
         ];
-        $items = $payload['items'] ?? null;
+        $items = $payload['items'] ?? (! empty($payload['ordinary_items_submitted']) ? [] : null);
 
         try {
-            $service->updateDraft($eresep, $dokter, $header, $items);
-            $service->finalize($eresep, $dokter);
+            DB::transaction(function () use ($service, $eresep, $dokter, $header, $items) {
+                $service->updateDraft($eresep, $dokter, $header, $items);
+                $service->finalize($eresep, $dokter);
+            });
         } catch (RuntimeException $e) {
-            return back()->withErrors(['eresep' => $e->getMessage()]);
+            return back()->withInput()->withErrors(['eresep' => $e->getMessage()]);
         }
 
         return back()->with('success', 'e-Resep difinalkan.');
@@ -103,7 +110,7 @@ class EResepPageController extends Controller
         return $redirect->with('success', 'e-Resep berhasil dibatalkan.');
     }
 
-    public function createRacikan(Request $request, EResep $eresep, EResepService $service): RedirectResponse
+    public function createRacikan(Request $request, EResep $eresep, EResepService $service): RedirectResponse|JsonResponse
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
@@ -113,15 +120,24 @@ class EResepPageController extends Controller
         $payload = $request->validate($this->racikanRules());
 
         try {
-            $service->createRacikan($eresep, $dokter, $this->racikanHeader($payload), $payload['ingredients']);
+            DB::transaction(function () use ($request, $service, $eresep, $dokter, $payload) {
+                $this->savePendingOrdinary($request, $eresep, $dokter, $service);
+                $service->createRacikan($eresep, $dokter, $this->racikanHeader($payload), $payload['ingredients']);
+            });
         } catch (RuntimeException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
             return back()->withInput()->withErrors(['racikan' => $e->getMessage()]);
         }
 
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'Racikan berhasil ditambahkan.']);
+        }
         return back()->with('success', 'Racikan berhasil ditambahkan.');
     }
 
-    public function updateRacikan(Request $request, EResep $eresep, EResepRacikan $racikan, EResepService $service): RedirectResponse
+    public function updateRacikan(Request $request, EResep $eresep, EResepRacikan $racikan, EResepService $service): RedirectResponse|JsonResponse
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
@@ -132,15 +148,24 @@ class EResepPageController extends Controller
         $payload = $request->validate($this->racikanRules());
 
         try {
-            $service->updateRacikan($racikan, $dokter, $this->racikanHeader($payload), $payload['ingredients']);
+            DB::transaction(function () use ($request, $service, $eresep, $dokter, $racikan, $payload) {
+                $this->savePendingOrdinary($request, $eresep, $dokter, $service);
+                $service->updateRacikan($racikan, $dokter, $this->racikanHeader($payload), $payload['ingredients']);
+            });
         } catch (RuntimeException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
             return back()->withInput()->withErrors(['racikan' => $e->getMessage()]);
         }
 
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'Racikan berhasil diperbarui.']);
+        }
         return back()->with('success', 'Racikan berhasil diperbarui.');
     }
 
-    public function deleteRacikan(EResep $eresep, EResepRacikan $racikan, EResepService $service): RedirectResponse
+    public function deleteRacikan(Request $request, EResep $eresep, EResepRacikan $racikan, EResepService $service): RedirectResponse|JsonResponse
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
@@ -149,12 +174,37 @@ class EResepPageController extends Controller
         $this->ensureRacikanBelongsToEresep($racikan, $eresep);
 
         try {
-            $service->deleteRacikan($racikan, $dokter);
+            DB::transaction(function () use ($request, $service, $eresep, $dokter, $racikan) {
+                $this->savePendingOrdinary($request, $eresep, $dokter, $service);
+                $service->deleteRacikan($racikan, $dokter);
+            });
         } catch (RuntimeException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
             return back()->withErrors(['racikan' => $e->getMessage()]);
         }
 
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'Racikan berhasil dihapus.']);
+        }
         return back()->with('success', 'Racikan berhasil dihapus.');
+    }
+
+    /** Only coordinated browser actions submit draft; legacy racikan callers preserve ordinary rows. */
+    private function savePendingOrdinary(Request $request, EResep $eresep, Dokter $dokter, EResepService $service): void
+    {
+        if (! $request->has('draft')) {
+            return;
+        }
+        $envelope = $request->validate(['draft' => ['required', 'array']]);
+        $payload = Validator::make($envelope['draft'], (new EResepUpdateRequest)->rules())->validate();
+        $items = $payload['items'] ?? (! empty($payload['ordinary_items_submitted']) ? [] : null);
+        $service->updateDraft($eresep, $dokter, [
+            'draft_revision' => $payload['draft_revision'] ?? null,
+            'tgl_eresep' => $payload['tgl_eresep'] ?? null,
+            'catatan' => $payload['catatan'] ?? null,
+        ], $items);
     }
 
     private function ensureRacikanBelongsToEresep(EResepRacikan $racikan, EResep $eresep): void

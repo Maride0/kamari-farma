@@ -7,6 +7,10 @@
         $pasien = $eresep->pasien ?? $eresep->rme?->pasien;
         $displayName = $pasien?->nama_pasien ?? $pasien?->id_pasien ?? '-';
         $isFinal = $status === 'final';
+        $editable = ! $isFinal && $eresep->rme?->status_rme === 'claimed';
+        if ($editable && session()->hasOldInput('ordinary_items_submitted')) {
+            $items = collect(old('items', []))->map(fn ($row) => new \App\Models\EResepItem(array_merge($row, ['nama_item_snapshot' => $row['nama_item'] ?? null])));
+        }
     @endphp
 
     <x-ui.page-header title="e-Resep" subtitle="Pasien: {{ $displayName }} · e-Resep ID: {{ $eresep->id_eresep }}">
@@ -47,10 +51,12 @@
         </x-ui.card>
     @endif
 
-    @if (!$isFinal)
+    @if ($editable)
         <form id="eresep-form" class="space-y-6" method="POST" action="{{ route('dokter.ui.eresep.update', $eresep) }}">
             @csrf
             @method('PUT')
+            <input type="hidden" name="ordinary_items_submitted" value="1">
+            <input type="hidden" name="draft_revision" value="{{ old('draft_revision', app(\App\Services\EResepService::class)->draftRevision($eresep)) }}">
 
             <x-ui.card>
                 <div class="grid gap-4 sm:grid-cols-2">
@@ -228,7 +234,7 @@
             <div class="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
                 <div>
                     <h2 class="text-sm font-semibold text-slate-900">Obat Racikan</h2>
-                    <p class="mt-1 text-xs text-slate-500">Tuliskan hasil racikan dan bahan secara klinis. Harga dan stok ditentukan di proses kasir.</p>
+                    <p class="mt-1 text-xs text-slate-500">Tuliskan hasil racikan dan bahan secara klinis. Simpan satu racikan sebelum mengubah racikan lain. Harga dan stok ditentukan di proses kasir.</p>
                 </div>
             </div>
 
@@ -244,7 +250,7 @@
             @endif
 
             @foreach ($eresep->racikans as $racikan)
-                <form method="POST" action="{{ route('dokter.ui.eresep.racikan.update', [$eresep, $racikan]) }}" class="racikan-form rounded-lg border border-slate-200 bg-slate-50 p-4" data-racikan-form>
+                <form method="POST" action="{{ route('dokter.ui.eresep.racikan.update', [$eresep, $racikan]) }}" class="racikan-form rounded-lg border border-slate-200 bg-slate-50 p-4" data-racikan-form data-racikan-id="{{ $racikan->id_racikan }}">
                     @csrf
                     @method('PUT')
                     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -284,7 +290,7 @@
                         <button type="submit" class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Simpan Racikan</button>
                     </div>
                 </form>
-                <form method="POST" action="{{ route('dokter.ui.eresep.racikan.destroy', [$eresep, $racikan]) }}" class="-mt-3 text-right" onsubmit="return confirm('Hapus racikan ini?')">
+                <form method="POST" action="{{ route('dokter.ui.eresep.racikan.destroy', [$eresep, $racikan]) }}" class="-mt-3 text-right" data-racikan-delete="{{ $racikan->id_racikan }}">
                     @csrf
                     @method('DELETE')
                     <button type="submit" class="text-xs font-semibold text-red-600 hover:text-red-800">Hapus Racikan</button>
@@ -432,12 +438,12 @@
         <x-ui.alert type="success" class="mt-6">
             <div class="flex items-center gap-2">
                 <span>✓</span>
-                <p class="text-sm font-semibold">e-Resep final. Siap ditarik kasir.</p>
+                <p class="text-sm font-semibold">{{ $isFinal ? 'e-Resep final. Siap ditarik kasir.' : 'RME tidak sedang diperiksa. e-Resep hanya dapat dilihat.' }}</p>
             </div>
         </x-ui.alert>
     @endif
 
-    @if ($status === 'draft')
+    @if ($editable)
         <script>
             (function () {
                 const searchUrl = "{{ route('dokter.ui.items.search') }}";
@@ -822,6 +828,73 @@
                         hidden.value = value;
                         hidden.setAttribute('data-clone', '1');
                         finalizeForm.appendChild(hidden);
+                    });
+                });
+            })();
+        </script>
+    @endif
+    @if ($editable)
+        <p id="draft-action-error" role="alert" class="mt-4 hidden text-sm text-red-700"></p>
+        <script>
+            (() => {
+                const ordinary = document.getElementById('eresep-form');
+                const racikans = Array.from(document.querySelectorAll('[data-racikan-form]'));
+                const fingerprint = form => JSON.stringify(Array.from(new FormData(form).entries()));
+                const baseline = new Map(racikans.map(form => [form, fingerprint(form)]));
+                const feedback = document.getElementById('draft-action-error');
+                let busy = false;
+                const showError = message => {
+                    feedback.textContent = message;
+                    feedback.classList.remove('hidden');
+                    feedback.scrollIntoView({block: 'center'});
+                };
+                const dirtyOthers = (form, deletingId) => racikans.some(other =>
+                    other !== form && (!deletingId || other.dataset.racikanId !== deletingId) && fingerprint(other) !== baseline.get(other));
+                const actions = [...racikans, ...document.querySelectorAll('[data-racikan-delete]')];
+                actions.forEach(form => form.addEventListener('submit', async event => {
+                    event.preventDefault();
+                    // Confirm deletion before submitting either draft or racikan changes.
+                    if (form.dataset.racikanDelete && !confirm('Hapus racikan ini?')) return;
+                    if (busy) return;
+                    if (dirtyOthers(form, form.dataset.racikanDelete)) {
+                        showError('Simpan atau batalkan perubahan racikan lain terlebih dahulu.');
+                        return;
+                    }
+                    if (!ordinary.reportValidity() || !form.reportValidity()) return;
+                    const data = new FormData(form);
+                    new FormData(ordinary).forEach((value, key) => {
+                        if (key !== '_token' && key !== '_method') {
+                            const bracket = key.indexOf('[');
+                            const nested = bracket < 0 ? `draft[${key}]` : `draft[${key.slice(0, bracket)}]${key.slice(bracket)}`;
+                            data.append(nested, value);
+                        }
+                    });
+                    busy = true;
+                    const controls = Array.from(document.querySelectorAll('input, textarea, select, button'));
+                    const disabled = controls.map(control => control.disabled);
+                    controls.forEach(control => control.disabled = true);
+                    try {
+                        const response = await fetch(form.action, {
+                            method: 'POST', body: data,
+                            headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'}
+                        });
+                        const payload = await response.json();
+                        if (!response.ok) {
+                            throw new Error(payload.errors ? Object.values(payload.errors).flat().join(' ') : payload.message || 'Resep belum dapat disimpan.');
+                        }
+                        window.location.reload();
+                    } catch (error) {
+                        showError(error.message || 'Gagal menyimpan resep. Input tetap tersedia; periksa sebelum mencoba lagi.');
+                        busy = false;
+                        controls.forEach((control, index) => control.disabled = disabled[index]);
+                    }
+                }));
+                [ordinary, document.getElementById('eresep-finalize-form')].forEach(form => {
+                    form?.addEventListener('submit', event => {
+                        if (dirtyOthers(null, undefined)) {
+                            event.preventDefault();
+                            showError('Simpan atau batalkan semua perubahan racikan sebelum menyimpan atau memfinalisasi resep.');
+                        }
                     });
                 });
             })();

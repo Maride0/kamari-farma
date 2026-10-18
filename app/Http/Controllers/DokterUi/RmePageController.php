@@ -100,9 +100,19 @@ class RmePageController extends Controller
         $layananRows = $this->validateLayananRows($request, $rme);
 
         try {
-            $service->updateDraft($rme, $dokter, $payload, $layananRows);
+            $prescription = DB::transaction(function () use ($service, $rme, $dokter, $payload, $layananRows) {
+                $service->updateDraft($rme, $dokter, $payload, $layananRows);
+
+                return ! empty($payload['open_prescription'])
+                    ? app(\App\Services\EResepService::class)->createFromFinalRme($rme, $dokter)
+                    : null;
+            });
         } catch (RuntimeException $e) {
             return back()->withInput()->withErrors(['rme' => $e->getMessage()]);
+        }
+
+        if ($prescription) {
+            return redirect()->route('dokter.ui.eresep.show', $prescription);
         }
 
         return back()->with('success', 'RME tersimpan.');
@@ -137,10 +147,12 @@ class RmePageController extends Controller
         $layananRows = $this->validateLayananRows($request, $rme);
 
         try {
-            $service->updateDraft($rme, $dokter, $payload, $layananRows);
-            $service->finalize($rme, $dokter);
+            DB::transaction(function () use ($service, $rme, $dokter, $payload, $layananRows) {
+                $service->updateDraft($rme, $dokter, $payload, $layananRows);
+                $service->finalize($rme, $dokter);
+            });
         } catch (RuntimeException $e) {
-            return back()->withErrors(['rme' => $e->getMessage()]);
+            return back()->withInput()->withErrors(['rme' => $e->getMessage()]);
         }
 
         return back()->with('success', 'RME difinalkan.');
@@ -249,7 +261,7 @@ class RmePageController extends Controller
         try {
             $service->cancel($rme, request()->user());
         } catch (RuntimeException $e) {
-            return back()->withErrors(['rme' => $e->getMessage()]);
+            return back()->withInput()->withErrors(['rme' => $e->getMessage()]);
         }
 
         return redirect()
@@ -372,7 +384,7 @@ class RmePageController extends Controller
             }
 
             if (! $item) {
-                throw new RuntimeException('Pilih layanan jasa yang aktif.');
+                throw \Illuminate\Validation\ValidationException::withMessages(['layanan_item_id' => 'Pilih layanan jasa yang aktif.']);
             }
 
             return [

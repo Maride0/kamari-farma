@@ -18,6 +18,7 @@ class RmeFinalizeRequest extends FormRequest
             'tanggal_kunjungan' => ['prohibited'],
             'tgl_kunjungan' => ['prohibited'],
             'registered_at' => ['prohibited'],
+            'alergi' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'keluhan' => ['nullable', 'string'],
             'pemeriksaan' => ['nullable', 'string'],
             'diagnosis' => ['nullable', 'string'],
