@@ -8,7 +8,6 @@
         $qrisHasPayment = ! empty($qrisPayment);
         $qrisIsInProgress = $qrisFlags['is_in_progress'] ?? false;
         $qrisIsFailed = $qrisFlags['is_failed'] ?? false;
-        $canResetPayment = $selected && ($qrisIsInProgress || $qrisIsFailed);
         $isPaid = $selected
             && ($statusLabel === 'paid'
                 || ($qrisStatus && in_array($qrisStatus, $settledStatuses ?? [], true)));
@@ -89,12 +88,11 @@
                             <button
                                 type="button"
                                 data-cancel-transaction
-                                @if ($canResetPayment) data-reset-payment @endif
-                                data-transaction-control="{{ $canResetPayment ? 'reset-payment' : 'delete' }}"
+                                data-transaction-control="delete"
                                 class="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
-                                @if (! $selected || $isPaid || (! $canResetPayment && $isLocked)) disabled @endif
+                                @if (! $selected || $isPaid || $isLocked) disabled @endif
                             >
-                                {{ $canResetPayment ? 'Reset Pembayaran' : 'Batalkan' }}
+                                Batalkan
                             </button>
                         </div>
                         <button
@@ -559,6 +557,7 @@
                                 @endif
                                 <div class="mt-1 text-xs text-amber-700">Keranjang terkunci selama menunggu pembayaran.</div>
                             </div>
+                            @if (! empty($qrisPayment['snap_token']))
                             <button
                                 type="button"
                                 id="qris-pay-button"
@@ -568,6 +567,7 @@
                             >
                                 Lanjutkan pembayaran
                             </button>
+                            @endif
                             <button
                                 type="button"
                                 id="qris-status-button"
@@ -592,6 +592,7 @@
                             >
                                 Buat QRIS baru
                             </button>
+                            <button type="button" id="qris-status-button" class="mt-2 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm" @if (! $selected || $paymentDisabled) disabled @endif>Cek Status QRIS</button>
                         @else
                             <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-600">
                                 QRIS akan dibuat untuk transaksi ini.
@@ -626,7 +627,6 @@
             const openProduct = document.querySelector('[data-open-product]');
             const openPayment = document.querySelector('[data-open-payment]');
             const cancelButton = document.querySelector('[data-cancel-transaction]');
-            const resetPaymentButton = document.querySelector('[data-reset-payment]');
             const cancelModal = document.getElementById('cancel-modal');
             const cancelClose = document.querySelector('[data-cancel-close]');
             const cancelConfirm = document.querySelector('[data-cancel-confirm]');
@@ -811,23 +811,6 @@
                 rmeDetailModal.classList.remove('flex');
             };
 
-            const resetPayment = () => {
-                if (!selectedId) {
-                    return;
-                }
-                if (!confirm('Reset pembayaran QRIS? Anda bisa membuat QRIS baru setelah ini.')) {
-                    return;
-                }
-                fetch(`{{ route('kasir.pos.transaksi.reset-payment', '__ID__') }}`.replace('__ID__', selectedId), {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': csrfToken || '',
-                        Accept: 'application/json',
-                    },
-                }).then(() => window.location.reload());
-            };
-
             const syncQrisStatus = () => {
                 if (!selectedId || !qrisStatusButton) {
                     return;
@@ -863,21 +846,10 @@
             openPayment?.addEventListener('click', () => openDrawer('payment'));
             closeButton?.addEventListener('click', closeDrawer);
             overlay?.addEventListener('click', closeDrawer);
-            if (resetPaymentButton) {
-                resetPaymentButton.addEventListener('click', () => {
-                    if (!selectedId || isPaid) {
-                        return;
-                    }
-                    resetPayment();
-                });
-            } else {
-                cancelButton?.addEventListener('click', () => {
-                    if (!selectedId || isLocked || isPaid) {
-                        return;
-                    }
-                    openCancelModal();
-                });
-            }
+            cancelButton?.addEventListener('click', () => {
+                if (!selectedId || isLocked || isPaid) return;
+                openCancelModal();
+            });
             qrisStatusButton?.addEventListener('click', syncQrisStatus);
             cancelClose?.addEventListener('click', closeCancelModal);
             cancelModal?.addEventListener('click', (event) => {
@@ -1136,7 +1108,7 @@
 
             const openSnap = (snapToken) => {
                 if (!snapToken || !window.snap?.pay) {
-                    showQrisMessage('Snap tidak tersedia. Coba buat QRIS baru.');
+                    showQrisMessage('Snap tidak tersedia. Gunakan Cek Status QRIS.');
                     return;
                 }
                 window.snap.pay(snapToken, {
@@ -1168,6 +1140,10 @@
                             showQrisMessage(payload.message || 'Gagal membuat QRIS.');
                             return;
                         }
+                        if (payload.transaksi_status === 'paid') {
+                            window.location.href = `{{ route('kasir.pos.index') }}?paid=${encodeURIComponent(selectedId)}`;
+                            return;
+                        }
                         const snapToken = payload.snap_token || payload.pembayaran?.snap_token;
                         const redirectUrl = payload.redirect_url;
 
@@ -1196,6 +1172,7 @@
                     openSnap(qrisPayment.snap_token);
                     return;
                 }
+                if (action === 'retry' && !confirm('Buat QRIS Baru? Status pembayaran sebelumnya akan diperiksa sebelum QRIS baru dibuat.')) return;
                 requestQris();
             });
 

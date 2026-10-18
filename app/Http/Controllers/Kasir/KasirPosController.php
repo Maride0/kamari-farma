@@ -35,7 +35,7 @@ class KasirPosController extends Controller
         $kasir = $this->requireKasir();
 
         $settledStatuses = ['settlement', 'paid', 'capture', 'paid_by_customer', 'settled_to_bank', 'settled'];
-        $inProgressStatuses = ['pending', 'created', 'authorize', 'unpaid'];
+        $inProgressStatuses = Pembayaran::QRIS_IN_PROGRESS;
         $failedStatuses = ['expire', 'expired', 'cancel', 'deny', 'failure', 'failed'];
 
         $paidParam = $request->query('paid');
@@ -154,13 +154,13 @@ class KasirPosController extends Controller
                     'id_pembayaran' => $latestQris->id_pembayaran,
                     'order_id' => $latestQris->order_id,
                     'snap_token' => $latestQris->snap_token,
-                    'status_pembayaran' => $latestQris->status_pembayaran,
+                    'status_pembayaran' => Pembayaran::normalizeQrisStatus($latestQris->status_pembayaran),
                     'created_at' => optional($latestQris->created_at)->format('d-m-Y H:i'),
                 ];
                 $qrisFlags = [
-                    'is_in_progress' => in_array($latestQris->status_pembayaran, $inProgressStatuses, true),
-                    'is_failed' => in_array($latestQris->status_pembayaran, $failedStatuses, true),
-                    'is_settled' => in_array($latestQris->status_pembayaran, $settledStatuses, true),
+                    'is_in_progress' => in_array(Pembayaran::normalizeQrisStatus($latestQris->status_pembayaran), Pembayaran::QRIS_IN_PROGRESS, true),
+                    'is_failed' => in_array(Pembayaran::normalizeQrisStatus($latestQris->status_pembayaran), Pembayaran::QRIS_TERMINAL, true),
+                    'is_settled' => in_array(Pembayaran::normalizeQrisStatus($latestQris->status_pembayaran), Pembayaran::QRIS_PAID, true),
                 ];
             }
 
@@ -179,7 +179,7 @@ class KasirPosController extends Controller
                 ? 'Transaksi sudah diposting. Keranjang tidak dapat diedit.'
                 : ($selected->status_pembayaran !== 'unpaid'
                 ? 'Transaksi terkunci ('.strtoupper((string) $selected->status_pembayaran).'). Tidak bisa diedit.'
-                : 'Pembayaran sudah dibuat. Batalkan/reset pembayaran dulu untuk mengubah keranjang.'));
+                : 'Pembayaran sudah dibuat. Gunakan Cek Status QRIS untuk memeriksa pembayaran.'));
         }
 
         return view('kasir.pos', [

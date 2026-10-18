@@ -32,7 +32,11 @@ class MidtransWebhookController extends Controller
             return response()->json(['ok' => false, 'message' => 'invalid signature'], 401);
         }
 
-        $pembayaran = $service->handle($payload);
+        try {
+            $pembayaran = $service->handle($payload);
+        } catch (\Symfony\Component\HttpKernel\Exception\ConflictHttpException $exception) {
+            return response()->json(['ok' => false, 'message' => $exception->getMessage()], 409);
+        }
         if (! $pembayaran) {
             return response()->json(['ok' => false, 'message' => 'pembayaran not found'], 404);
         }

@@ -11,6 +11,22 @@ class Pembayaran extends Model
 {
     use HasFactory;
 
+    public const QRIS_IN_PROGRESS = ['unpaid', 'pending', 'created', 'authorize'];
+    public const QRIS_TERMINAL = ['expired', 'failed'];
+    public const QRIS_PAID = ['paid_by_customer', 'settled_to_bank'];
+
+    /** Read compatibility only; persistence keeps the existing canonical enum. */
+    public static function normalizeQrisStatus(?string $status): string
+    {
+        return match (strtolower(trim((string) $status))) {
+            'expire' => 'expired',
+            'cancel', 'cancelled', 'deny', 'denied', 'failure' => 'failed',
+            'settlement', 'capture', 'paid', 'settled' => 'paid_by_customer',
+            default => strtolower(trim((string) $status)),
+        };
+    }
+
+
     protected $primaryKey = 'id_pembayaran';
     public $incrementing = false;
     protected $keyType = 'string';

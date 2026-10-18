@@ -64,7 +64,7 @@ class MidtransWebhookService
 
             $hasJournal = JurnalEntry::where('ref_type', 'payment')
                 ->where('ref_id', $pembayaran->id_pembayaran)
-                ->exists();
+                ->lockForUpdate()->first() !== null;
             if ($hasJournal) {
                 if ($pembayaran->transaksiPenjualan) {
                     app(PaymentService::class)->ensurePharmacyQueueIfEligible($pembayaran->transaksiPenjualan);
@@ -83,6 +83,14 @@ class MidtransWebhookService
             $alreadySettled = in_array($pembayaran->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true);
             $isCaptureSuccess = $status === 'capture' && $fraudStatus !== 'challenge';
             $isSettlementSuccess = $status === 'settlement';
+            if (in_array(Pembayaran::normalizeQrisStatus($pembayaran->status_pembayaran), Pembayaran::QRIS_TERMINAL, true)
+                && ! $isSettlementSuccess && ! $isCaptureSuccess) {
+                Log::info('midtrans.webhook', [
+                    'order_id' => $orderId, 'payment_id' => $pembayaran->id_pembayaran,
+                    'transaction_status' => $status, 'action' => 'ignored_terminal_regression',
+                ]);
+                return $pembayaran; // No metadata/status/timestamp changes on retired orders.
+            }
             if ($alreadySettled && ! $hasJournal && ($isSettlementSuccess || $isCaptureSuccess)) {
                 app(PaymentJournalService::class)->postQrisSettlement($pembayaran);
                 if ($pembayaran->transaksiPenjualan) {

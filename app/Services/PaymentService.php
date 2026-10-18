@@ -116,31 +116,48 @@ class PaymentService
                 throw new RuntimeException('Transaksi harus memiliki minimal 1 detail.');
             }
 
+            // Lock every attempt: older active/retired orders must not be hidden
+            // by a newer row. Parent locking serializes creation and callbacks.
+            $payments = Pembayaran::where('id_transaksi', $trx->id_transaksi)
+                ->latestAttempt()->lockForUpdate()->get();
+            if ($payments->whereIn('status_pembayaran', Pembayaran::QRIS_PAID)->isNotEmpty()) {
+                throw new RuntimeException('Transaksi sudah memiliki pembayaran berhasil. Cek status pembayaran.');
+            }
+            $attempts = $payments->where('metode_pembayaran', 'qris');
+            $active = $attempts->filter(fn ($attempt) => in_array($attempt->status_pembayaran, Pembayaran::QRIS_IN_PROGRESS, true));
+            if ($active->isNotEmpty()) {
+                $existing = $active->first();
+                if ($active->count() === 1 && filled($existing->order_id) && filled($existing->snap_token)) {
+                    return $existing; // Continue the same remote session, never replace its identity.
+                }
+                throw new RuntimeException('QRIS masih menunggu konfirmasi. Gunakan Cek Status QRIS; QRIS baru belum dapat dibuat.');
+            }
+
+            foreach ($attempts as $attempt) {
+                if (! in_array($attempt->status_pembayaran, Pembayaran::QRIS_TERMINAL, true)) {
+                    throw new RuntimeException('Status pembayaran sebelumnya belum dapat dipastikan. Gunakan Cek Status QRIS.');
+                }
+                // Old expired rows may be unsafe local resets. Recheck the ORIGINAL
+                // order, without changing terminal history on a non-success response.
+                $remote = $this->validatedQrisStatus($attempt, $trx);
+                $status = $remote['transaction_status'];
+                if ($status === 'settlement' || ($status === 'capture' && strtolower((string) ($remote['fraud_status'] ?? '')) !== 'challenge')) {
+                    return app(MidtransWebhookService::class)->handle($remote)
+                        ?? throw new RuntimeException('Pembayaran sebelumnya tidak dapat disinkronkan.');
+                }
+                if (! in_array($status, ['expire', 'cancel', 'deny', 'failure'], true)) {
+                    throw new RuntimeException('QRIS sebelumnya belum dikonfirmasi gagal atau kedaluwarsa oleh Midtrans. Gunakan Cek Status QRIS.');
+                }
+            }
+
             $this->ensureFinalized($trx);
             $trx->refresh()->load(['detailTransaksis', 'pasien']);
-
             $totalTagihan = (int) $this->resolveTotalTagihan($trx);
-
-            // An active attempt already has an authoritative order/token. A retry
-            // returns it unchanged; resetPayment explicitly retires it for retry.
-            $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
-                ->whereIn('status_pembayaran', ['unpaid', 'pending', 'created', 'authorize'])
-                ->where('metode_pembayaran', 'qris')
-                ->latestAttempt()
-                ->lockForUpdate()
-                ->first();
-
-            if ($pembayaran && $pembayaran->order_id && $pembayaran->snap_token) {
-                return $pembayaran;
-            }
-
-            if (! $pembayaran) {
-                $pembayaran = new Pembayaran([
-                    // Keep ID short to fit pembayarans.id_pembayaran (max 30 chars).
-                    'id_pembayaran' => $this->generatePembayaranId(),
-                    'id_transaksi' => $trx->id_transaksi,
-                ]);
-            }
+            // A replacement ALWAYS gets a new row. No historical order_id is reused.
+            $pembayaran = new Pembayaran([
+                'id_pembayaran' => $this->generatePembayaranId(),
+                'id_transaksi' => $trx->id_transaksi,
+            ]);
 
             // Midtrans order_id must be unique per attempt
             $orderId = $this->generateOrderId($trx);
@@ -184,43 +201,25 @@ class PaymentService
         });
     }
 
-    /**
-     * Retire the current unpaid QRIS attempt so a new gateway order can be created.
-     */
+    /** Retained compatibility endpoint: terminal-state acknowledgement, never retirement. */
     public function resetPayment(string $id_transaksi): Pembayaran
     {
         return DB::transaction(function () use ($id_transaksi) {
-            $trx = TransaksiPenjualan::whereKey($id_transaksi)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
-                ->where('metode_pembayaran', 'qris')
-                ->latestAttempt()
-                ->lockForUpdate()
-                ->first();
-
-            if (! $pembayaran) {
+            $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+            $payment = Pembayaran::where('id_transaksi', $trx->id_transaksi)
+                ->where('metode_pembayaran', 'qris')->latestAttempt()->lockForUpdate()->first();
+            if (! $payment) {
                 throw new RuntimeException('Pembayaran QRIS tidak ditemukan.');
             }
-
-            if (in_array($pembayaran->status_pembayaran, ['paid_by_customer', 'settled_to_bank'], true)
-                || $trx->status_pembayaran !== 'unpaid') {
-                throw new RuntimeException('Pembayaran sudah selesai.');
+            if ($trx->status_pembayaran !== 'unpaid'
+                || Pembayaran::where('id_transaksi', $trx->id_transaksi)->whereIn('status_pembayaran', Pembayaran::QRIS_PAID)->exists()
+                || ! in_array($payment->status_pembayaran, Pembayaran::QRIS_TERMINAL, true)
+                || Pembayaran::where('id_transaksi', $trx->id_transaksi)->where('metode_pembayaran', 'qris')
+                    ->whereIn('status_pembayaran', Pembayaran::QRIS_IN_PROGRESS)->exists()) {
+                throw new RuntimeException('Pembayaran tidak dapat di-reset. Gunakan Cek Status QRIS untuk pembayaran yang masih diproses.');
             }
 
-            if (! in_array($pembayaran->status_pembayaran, ['unpaid', 'pending', 'failed', 'expired'], true)) {
-                throw new RuntimeException('Pembayaran QRIS tidak dapat di-reset.');
-            }
-
-            // Keep the attempt for history, but make it ineligible for reuse.
-            // The order id remains historical; payQris only reuses unpaid rows
-            // and creates a fresh order/payment row after this transition.
-            $pembayaran->status_pembayaran = 'expired';
-            $pembayaran->snap_token = null;
-            $pembayaran->save();
-
-            return $pembayaran->refresh();
+            return $payment; // Preserve status, token, order, timestamps and all accounting.
         });
     }
 
@@ -232,16 +231,26 @@ class PaymentService
             $payment = Pembayaran::whereKey($pembayaran->id_pembayaran)->lockForUpdate()->firstOrFail();
             $payment->setRelation('transaksiPenjualan', $trx);
             $this->assertRacikanPaymentReady($trx);
+            // CURRENT reads are essential after waiting on the parent lock:
+            // a webhook may have established an older repeatable-read snapshot.
+            $hasJournal = \App\Models\JurnalEntry::where('ref_type', 'payment')
+                ->where('ref_id', $payment->id_pembayaran)->lockForUpdate()->first() !== null;
             if ($payment->status_pembayaran === 'settled_to_bank'
-                || ($payment->status_pembayaran === 'paid_by_customer' && \App\Models\JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->exists())) {
-                app(PaymentJournalService::class)->postQrisSettlement($payment);
+                || ($payment->status_pembayaran === 'paid_by_customer' && $hasJournal)) {
+                if (! $hasJournal) {
+                    app(PaymentJournalService::class)->postQrisSettlement($payment);
+                }
                 $this->ensurePharmacyQueueIfEligible($trx);
                 return $payment->refresh();
             }
             if ($payment->metode_pembayaran !== 'qris'
                 || Pembayaran::where('id_transaksi', $trx->id_transaksi)->whereKeyNot($payment->id_pembayaran)
-                    ->whereIn('status_pembayaran', ['paid_by_customer', 'settled_to_bank'])->exists()) {
-                throw new RuntimeException('Transaksi sudah memiliki pembayaran berhasil atau metode pembayaran berubah.');
+                    ->whereIn('status_pembayaran', Pembayaran::QRIS_PAID)->lockForUpdate()->first() !== null) {
+                Log::warning('midtrans.payment_conflict', [
+                    'transaction_id' => $trx->id_transaksi, 'payment_id' => $payment->id_pembayaran,
+                    'order_id' => $payment->order_id, 'reason' => 'another_payment_succeeded_or_method_changed',
+                ]);
+                throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('Transaksi sudah memiliki pembayaran berhasil atau metode pembayaran berubah.');
             }
             return $this->handleMidtransSettlementInTransaction($payment, $payload);
         });
@@ -345,7 +354,7 @@ class PaymentService
                 return $pembayaran;
             }
 
-            if (! in_array($pembayaran->status_pembayaran, ['unpaid', 'pending', 'created', 'authorize'], true)) {
+            if (! in_array($pembayaran->status_pembayaran, array_merge(Pembayaran::QRIS_IN_PROGRESS, Pembayaran::QRIS_TERMINAL), true)) {
                 throw new RuntimeException('Pembayaran QRIS tidak sedang menunggu status.');
             }
 
@@ -353,32 +362,7 @@ class PaymentService
                 throw new RuntimeException('Transaksi QRIS sudah selesai atau tidak ditemukan.');
             }
 
-            $orderId = trim((string) $pembayaran->order_id);
-            if ($orderId === '') {
-                throw new RuntimeException('Order ID Midtrans tidak tersedia.');
-            }
-
-            $remote = app(MidtransHttpClient::class)->getTransactionStatus($orderId);
-            $remoteOrderId = trim((string) ($remote['order_id'] ?? ''));
-            if ($remoteOrderId !== $orderId) {
-                throw new RuntimeException('Order ID Midtrans tidak cocok dengan pembayaran lokal.');
-            }
-
-            $remoteGross = $this->parseAmount($remote['gross_amount'] ?? null);
-            $expectedGross = (int) ($pembayaran->gross_amount ?: $trx->total);
-            if ($remoteGross <= 0 || $remoteGross !== $expectedGross) {
-                throw new RuntimeException('Nominal transaksi Midtrans tidak cocok dengan pembayaran lokal.');
-            }
-
-            $remoteStatus = strtolower(trim((string) ($remote['transaction_status'] ?? '')));
-            if (! in_array($remoteStatus, ['settlement', 'capture', 'pending', 'expire', 'cancel', 'deny', 'failure'], true)) {
-                throw new RuntimeException('Status transaksi Midtrans belum didukung untuk sinkronisasi.');
-            }
-
-            $payload = $remote;
-            $payload['order_id'] = $remoteOrderId;
-            $payload['gross_amount'] = (string) $remoteGross;
-            $payload['transaction_status'] = $remoteStatus;
+            $payload = $this->validatedQrisStatus($pembayaran, $trx);
 
             $synced = app(MidtransWebhookService::class)->handle($payload);
             if (! $synced) {
@@ -387,6 +371,29 @@ class PaymentService
 
             return $synced->refresh();
         });
+    }
+
+    /** Read-only gateway lookup shared by recovery and terminal retry verification. */
+    private function validatedQrisStatus(Pembayaran $payment, TransaksiPenjualan $trx): array
+    {
+        $orderId = trim((string) $payment->order_id);
+        if ($orderId === '') {
+            throw new RuntimeException('Order ID Midtrans tidak tersedia. Periksa pembayaran sebelum membuat QRIS baru.');
+        }
+        $remote = app(MidtransHttpClient::class)->getTransactionStatus($orderId);
+        if (trim((string) ($remote['order_id'] ?? '')) !== $orderId) {
+            throw new RuntimeException('Order ID Midtrans tidak cocok dengan pembayaran lokal.');
+        }
+        $gross = $this->parseAmount($remote['gross_amount'] ?? null);
+        if ($gross <= 0 || $gross !== (int) ($payment->gross_amount ?: $trx->total)) {
+            throw new RuntimeException('Nominal transaksi Midtrans tidak cocok dengan pembayaran lokal.');
+        }
+        $status = strtolower(trim((string) ($remote['transaction_status'] ?? '')));
+        if (! in_array($status, ['settlement', 'capture', 'pending', 'expire', 'cancel', 'deny', 'failure'], true)) {
+            throw new RuntimeException('Status transaksi Midtrans belum didukung untuk sinkronisasi.');
+        }
+
+        return array_replace($remote, ['order_id' => $orderId, 'gross_amount' => (string) $gross, 'transaction_status' => $status]);
     }
 
     private function resolveTotalTagihan(TransaksiPenjualan $trx): int

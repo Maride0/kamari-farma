@@ -335,7 +335,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertControlEnabled($response->getContent(), 'data-qris-action="create"');
     }
 
-    public function test_posted_transaction_with_active_qris_keeps_retry_controls_but_disables_cash(): void
+    public function test_posted_transaction_with_active_qris_keeps_recovery_controls_but_disables_cash(): void
     {
         $fixture = $this->fixture();
         $this->journal('revenue', $fixture['trx']->id_transaksi);
@@ -347,8 +347,8 @@ class SalesTransactionPostingLockTest extends TestCase
         $response->assertOk();
         $this->assertControlDisabled($response->getContent(), 'data-payment-control="cash-amount"');
         $this->assertControlDisabled($response->getContent(), 'data-payment-control="cash-submit"');
-        $this->assertControlEnabled($response->getContent(), 'data-transaction-control="reset-payment"');
-        $this->assertControlEnabled($response->getContent(), 'data-qris-action="continue"');
+        $response->assertDontSee('Reset Pembayaran')->assertSee('Cek Status QRIS');
+        $response->assertDontSee('data-qris-action="continue"', false);
         $this->assertControlDisabled($response->getContent(), 'data-cart-control="add-item"');
     }
 
@@ -399,51 +399,35 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertDatabaseMissing('detail_transaksis', ['id_detail' => $fixture['detail']->id_detail]);
     }
 
-    public function test_resetting_qris_attempt_does_not_reopen_posted_cart(): void
+    public function test_resetting_pending_qris_is_rejected_without_reopening_posted_cart(): void
     {
         $fixture = $this->fixture();
         $this->journal('revenue', $fixture['trx']->id_transaksi);
         $payment = $this->payment($fixture['trx'], 'unpaid');
-
         $this->actingAs($fixture['cashier']->user)
-            ->post(route('kasir.pos.transaksi.reset-payment', $fixture['trx']->id_transaksi))
-            ->assertOk();
-
-        $this->assertSame('expired', $payment->refresh()->status_pembayaran);
+            ->post(route('kasir.pos.transaksi.reset-payment', $fixture['trx']->id_transaksi))->assertStatus(409);
+        $this->assertSame('unpaid', $payment->refresh()->status_pembayaran);
         $this->assertTrue(app(PosCartService::class)->isLocked($fixture['trx']->refresh()));
     }
 
-    public function test_pending_qris_reset_retires_attempt_and_new_qris_uses_new_payment_order(): void
+    public function test_pending_qris_reset_is_rejected_and_existing_session_is_reused(): void
     {
         $fixture = $this->fixture();
         $old = $this->qrisPayment($fixture['trx'], 2000);
         $old->snap_token = 'old-snap-token';
         $old->save();
-
+        $before = $old->fresh()->toArray();
         $this->actingAs($fixture['cashier']->user)
-            ->post(route('kasir.pos.transaksi.reset-payment', $fixture['trx']->id_transaksi))
-            ->assertOk();
-
-        $this->assertSame('expired', $old->refresh()->status_pembayaran);
-        $this->assertNull($old->snap_token);
-        $this->assertDatabaseCount('jurnal_entries', 0);
-        $this->assertSame(0, Pembayaran::where('id_transaksi', $fixture['trx']->id_transaksi)
-            ->where('status_pembayaran', 'unpaid')
-            ->count());
-
+            ->post(route('kasir.pos.transaksi.reset-payment', $fixture['trx']->id_transaksi))->assertStatus(409);
+        $this->assertSame($before, $old->fresh()->toArray());
         $fake = Mockery::mock(MidtransHttpClient::class);
-        $fake->shouldReceive('createSnapTransaction')->once()->andReturn([
-            'snap_token' => 'new-snap-token',
-            'raw' => ['transaction_id' => 'new-midtrans-id'],
-        ]);
+        $fake->shouldNotReceive('createSnapTransaction');
         $this->app->instance(MidtransHttpClient::class, $fake);
-
-        $new = app(PaymentService::class)->payQris($fixture['trx']->id_transaksi);
-
-        $this->assertNotSame($old->id_pembayaran, $new->id_pembayaran);
-        $this->assertNotSame($old->order_id, $new->order_id);
-        $this->assertSame('new-snap-token', $new->snap_token);
-        $this->assertSame(2, Pembayaran::where('id_transaksi', $fixture['trx']->id_transaksi)->count());
+        $same = app(PaymentService::class)->payQris($fixture['trx']->id_transaksi);
+        $this->assertSame($old->id_pembayaran, $same->id_pembayaran);
+        $this->assertSame($old->order_id, $same->order_id);
+        $this->assertDatabaseCount('pembayarans', 1);
+        $this->assertDatabaseCount('jurnal_entries', 0);
     }
 
     public function test_successful_qris_cannot_be_reset(): void
@@ -2021,20 +2005,21 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertDatabaseCount('jurnal_entries', 0);
     }
 
-    public function test_r0_qris_reset_and_recovery_preserve_finalized_stock_and_cart(): void
+    public function test_r0_qris_confirmed_expiry_retry_and_recovery_preserve_finalized_stock_and_cart(): void
     {
         $fixture = $this->fixture();
         config(['midtrans.fake' => true]);
         $service = app(PaymentService::class);
         $first = $service->payQris($fixture['trx']->id_transaksi);
         $cart = $fixture['detail']->fresh()->toArray();
-        $service->resetPayment($fixture['trx']->id_transaksi);
+        config(['midtrans.server_key' => 'test-key']);
+        Http::fake(fn ($request) => Http::response(['order_id' => rawurldecode(basename(dirname($request->url()))), 'gross_amount' => '2000', 'transaction_status' => str_contains($request->url(), $first->order_id) ? 'expire' : 'settlement'], 200));
+        $service->syncQrisStatus($fixture['trx']->id_transaksi);
         $this->assertTrue(app(PosCartService::class)->isLocked($fixture['trx']->fresh()));
         $second = $service->payQris($fixture['trx']->id_transaksi);
         $this->assertNotSame($first->order_id, $second->order_id);
         $this->assertSame(98, $fixture['item']->refresh()->stok);
         config(['midtrans.server_key' => 'test-key']);
-        Http::fake(['*' => Http::response(['order_id' => $second->order_id, 'gross_amount' => '2000', 'transaction_status' => 'settlement'], 200)]);
         $service->syncQrisStatus($fixture['trx']->id_transaksi);
         $before = $this->r0Snapshot($fixture);
         $service->syncQrisStatus($fixture['trx']->id_transaksi);
