@@ -5,6 +5,7 @@ namespace App\Http\Controllers\DokterUi;
 use App\Http\Controllers\Controller;
 use App\Models\EResep;
 use App\Services\PrescriptionPrintPresenter;
+use App\Services\PrescriptionPdfLayout;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
@@ -27,7 +28,6 @@ class PrescriptionPrintController extends Controller
 
         $filename = 'resep-'.preg_replace('/[^A-Za-z0-9_-]/', '_', $document['number']).'.pdf';
 
-        return app('dompdf.wrapper')->loadView('dokter.ui.eresep_pdf', $document)
-            ->setPaper('A4', 'portrait')->stream($filename);
+        return app(PrescriptionPdfLayout::class)->render($document)->stream($filename);
     }
 }
