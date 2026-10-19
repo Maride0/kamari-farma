@@ -5,11 +5,15 @@
                 <h2 class="text-xl font-semibold text-slate-800">Buku Besar</h2>
                 <p class="text-xs text-slate-500">Mutasi dan saldo akun per periode.</p>
             </div>
+            @if ($selectedCoa)
+                <a href="{{ route('admin.laporan.buku-besar.cetak', array_filter($filters, static fn ($value) => $value !== null && $value !== '')) }}" target="_blank" rel="noopener" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Cetak PDF</a>
+            @endif
         </div>
     </x-slot>
 
     <div class="bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
         <div class="mx-auto max-w-6xl space-y-6">
+            @error('kode_akun') <x-ui.alert type="error">{{ $message }}</x-ui.alert> @enderror
             <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <form method="GET" action="{{ route('admin.laporan.buku-besar') }}" class="flex flex-wrap items-end gap-3">
                     <div class="min-w-[220px]">

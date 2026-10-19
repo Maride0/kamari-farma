@@ -66,6 +66,7 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         Route::get('/laporan/jurnal-umum', [AdminLaporanAkuntansiController::class, 'jurnalUmum'])->name('laporan.jurnal-umum');
         Route::get('/laporan/jurnal-umum/cetak', [AdminLaporanAkuntansiController::class, 'jurnalUmumCetak'])->name('laporan.jurnal-umum.cetak');
         Route::get('/laporan/buku-besar', [AdminLaporanAkuntansiController::class, 'bukuBesar'])->name('laporan.buku-besar');
+        Route::get('/laporan/buku-besar/cetak', [AdminLaporanAkuntansiController::class, 'bukuBesarCetak'])->name('laporan.buku-besar.cetak');
         Route::get('/laporan/penjualan', [AdminLaporanPenjualanController::class, 'index'])->name('laporan.penjualan');
         Route::get('/laporan/penjualan/cetak', [AdminLaporanPenjualanController::class, 'cetak'])->name('laporan.penjualan.cetak');
         Route::get('/laporan/jasa-dokter', [AdminLaporanAkuntansiController::class, 'laporanJasaDokter'])->name('laporan.jasa-dokter');

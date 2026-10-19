@@ -50,7 +50,20 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
 
     public function bukuBesar(Request $request): View
     {
-        $filters = $this->buildFilters($request);
+        return view('admin.laporan.buku-besar', $this->buildAdminLedgerPayload($this->buildFilters($request), true));
+    }
+
+    public function bukuBesarCetak(Request $request)
+    {
+        $request->validate(['kode_akun' => ['required', 'string', 'exists:coas,kode_akun']]);
+        $document = $this->buildAdminLedgerPayload($this->buildFilters($request), false);
+
+        return app(\App\Services\GeneralLedgerPdfLayout::class)->render($document)->stream('buku-besar.pdf');
+    }
+
+    /** Same filtered ledger and balance calculation for HTML and full-dataset PDF. */
+    protected function buildAdminLedgerPayload(array $filters, bool $paginate): array
+    {
         $coas = $this->fetchCoas();
         $selectedCoa = null;
         $normalBalance = 'D';
@@ -81,7 +94,7 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
             // Keep an unpaginated copy for the opening-balance query. Laravel's
             // paginate() adds the current page offset/limit to its builder.
             $filteredQuery = clone $baseQuery;
-            $entries = $baseQuery->paginate(50)->withQueryString();
+            $entries = $paginate ? $baseQuery->paginate(50)->withQueryString() : $baseQuery->get();
             $ledgerReferences = $this->buildLedgerReferences($entries);
 
             if ($entries->count() > 0) {
@@ -104,7 +117,7 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
             }
         }
 
-        return view('admin.laporan.buku-besar', [
+        return [
             'filters' => $filters,
             'coas' => $coas,
             'entries' => $entries,
@@ -112,7 +125,7 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
             'selectedCoa' => $selectedCoa,
             'normalBalance' => $normalBalance,
             'ledgerReferences' => $ledgerReferences,
-        ]);
+        ];
     }
 
     public function laporanJasaDokter(Request $request): View
