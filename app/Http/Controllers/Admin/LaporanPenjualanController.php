@@ -109,9 +109,7 @@ class LaporanPenjualanController extends KasirLaporanPenjualanController
             return view('admin.laporan.penjualan-pdf', $viewData);
         }
 
-        $pdf = app('dompdf.wrapper')
-            ->loadView('admin.laporan.penjualan-pdf', $viewData)
-            ->setPaper('A4', 'portrait');
+        $pdf = app(\App\Services\SalesReportPdfLayout::class)->render('admin.laporan.penjualan-pdf', $viewData);
 
         return $pdf->stream('laporan-penjualan.pdf');
     }
