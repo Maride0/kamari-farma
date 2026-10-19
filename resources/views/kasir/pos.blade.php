@@ -43,7 +43,7 @@
                                     <div class="flex items-start justify-between gap-2">
                                         <div>
                                             <div class="text-xs text-slate-500">#{{ $displayRef }}</div>
-                                            <div class="mt-1 text-sm font-semibold text-slate-800">Rp {{ number_format($amount, 0, ',', '.') }}</div>
+                                            <div class="mt-1 text-sm font-semibold text-slate-800"><x-rupiah :amount="$amount" /></div>
                                         </div>
                                         <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                                             {{ $trx->detail_transaksis_count }} item
@@ -219,7 +219,7 @@
                     <div class="mt-4 shrink-0 border-t border-slate-200 pt-4">
                         <div class="flex items-center justify-between text-sm text-slate-600">
                             <span>Subtotal</span>
-                            <span class="font-semibold text-slate-800">Rp {{ number_format($summary['subtotal'], 0, ',', '.') }}</span>
+                            <span class="font-semibold text-slate-800"><x-rupiah :amount="$summary['subtotal']" /></span>
                         </div>
                         <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
                             <span>Diskon</span>
@@ -252,13 +252,13 @@
                                     Apply
                                 </button>
                                 <span class="text-sm font-semibold text-slate-800">
-                                    Rp {{ number_format($summary['diskon'], 0, ',', '.') }}
+                                    <x-rupiah :amount="$summary['diskon']" />
                                 </span>
                             </form>
                         </div>
                         <div class="mt-3 flex items-center justify-between text-base font-semibold text-slate-900">
                             <span>Total</span>
-                            <span class="text-lg">Rp {{ number_format($summary['total'], 0, ',', '.') }}</span>
+                            <span class="text-lg"><x-rupiah :amount="$summary['total']" /></span>
                         </div>
                         @if ($invoiceUrl && $isPaid)
                             <a
@@ -502,7 +502,7 @@
                 <div id="drawer-payment" class="hidden p-5">
                     <div class="rounded-xl bg-slate-50 px-4 py-4 text-center">
                         <div class="text-xs text-slate-500">Total</div>
-                        <div class="mt-1 text-3xl font-bold text-slate-900">Rp {{ number_format($summary['total'], 0, ',', '.') }}</div>
+                        <div class="mt-1 text-3xl font-bold text-slate-900"><x-rupiah :amount="$summary['total']" /></div>
                     </div>
 
                     <div class="mt-5 grid gap-2">
@@ -512,16 +512,21 @@
                     </div>
 
                     <div id="payment-cash" class="mt-5 hidden">
-                        <label class="text-xs font-semibold text-slate-600">Jumlah yang dibayar</label>
-                        <input
-                            id="cash-amount"
-                            type="number"
-                            min="0"
-                            class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
-                            placeholder="0"
-                            data-payment-control="cash-amount"
-                            @if ($cashPaymentDisabled) disabled @endif
-                        />
+                        <label for="cash-amount" class="text-xs font-semibold text-slate-600">Jumlah yang dibayar</label>
+                        <div class="mt-2 flex items-center gap-2">
+                            <span class="text-sm font-semibold text-slate-600">Rp</span>
+                            <input
+                                id="cash-amount"
+                                type="text"
+                                inputmode="numeric"
+                                autocomplete="off"
+                                class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-200"
+                                placeholder="0"
+                                data-payment-control="cash-amount"
+                                @if ($cashPaymentDisabled) disabled @endif
+                            />
+                        </div>
+                        <input type="hidden" id="cash-amount-raw" name="cash_amount" value="" />
                         <div class="mt-3 flex flex-wrap gap-2">
                             <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="exact">Uang pas</button>
                             <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="60000">60.000</button>
@@ -620,6 +625,7 @@
         data-client-key="{{ config('midtrans.client_key') }}"
     ></script>
 
+    <script src="{{ asset('js/pos-rupiah.js') }}"></script>
     <script>
         (function () {
             const drawer = document.getElementById('drawer');
@@ -649,6 +655,8 @@
             const loadMoreButton = document.getElementById('product-load-more');
             const productError = document.getElementById('product-error');
             const cashAmount = document.getElementById('cash-amount');
+            const cashAmountRaw = document.getElementById('cash-amount-raw');
+            const rupiah = window.KamariRupiah;
             const cashChange = document.getElementById('cash-change');
             const cashPayButton = document.getElementById('cash-pay-button');
             const qrisPayButton = document.getElementById('qris-pay-button');
@@ -940,7 +948,7 @@
                 items.forEach((item) => {
                     const card = document.createElement('div');
                     card.className = 'rounded-xl border border-slate-200 bg-white p-3 shadow-sm';
-                    const price = new Intl.NumberFormat('id-ID').format(item.harga_default || 0);
+                    const price = rupiah.currency(item.harga_default || 0);
                     const badge = item.is_active ? 'Aktif' : 'Nonaktif';
                     const disabled = cartEditingDisabled ? 'disabled' : '';
                     const disabledClass = cartEditingDisabled ? 'opacity-60 cursor-not-allowed' : '';
@@ -953,7 +961,7 @@
                             <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">${badge}</span>
                         </div>
                         <div class="mt-3 flex items-center justify-between">
-                            <div class="text-sm font-semibold text-slate-800">Rp ${price}</div>
+                            <div class="text-sm font-semibold text-slate-800">${price}</div>
                             <button ${disabled} class="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 ${disabledClass}" data-add-item="${item.id_item}">
                                 + ${item.satuan || 'item'}
                             </button>
@@ -1057,12 +1065,12 @@
             const updateChange = (value) => {
                 const change = Math.max((value || 0) - totalAmount, 0);
                 if (cashChange) {
-                    cashChange.textContent = `Rp ${new Intl.NumberFormat('id-ID').format(change)}`;
+                    cashChange.textContent = rupiah.currency(change);
                 }
             };
 
             cashAmount?.addEventListener('input', () => {
-                const value = parseInt(cashAmount.value || '0', 10);
+                const value = Number(rupiah.sync(cashAmount, cashAmountRaw) || 0);
                 updateChange(value);
             });
 
@@ -1071,18 +1079,22 @@
                     if (!cashAmount) return;
                     const value = button.getAttribute('data-cash-quick');
                     const amount = value === 'exact' ? totalAmount : parseInt(value, 10);
-                    cashAmount.value = amount;
+                    cashAmount.value = String(amount);
+                    rupiah.sync(cashAmount, cashAmountRaw);
                     updateChange(amount);
                 });
             });
 
             cashPayButton?.addEventListener('click', () => {
                 if (!selectedId) return;
+                const rawAmount = rupiah.sync(cashAmount, cashAmountRaw);
                 fetch(`{{ route('kasir.transaksi.pay-cash', '__ID__') }}`.replace('__ID__', selectedId), {
                     method: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': csrfToken || '',
+                        'Content-Type': 'application/json',
                     },
+                    body: JSON.stringify({ cash_amount: rawAmount }),
                 }).then(async (response) => {
                     const payload = await response.json().catch(() => ({}));
                     if (response.ok && payload.success) {

@@ -22,7 +22,7 @@
         </div>
     </td>
     <td class="px-4 py-2 text-right text-sm text-slate-700 tabular-nums whitespace-nowrap">
-        Rp {{ number_format($detail->harga_satuan ?? 0, 0, ',', '.') }}
+        <x-rupiah :amount="$detail->harga_satuan ?? 0" />
     </td>
     <td class="px-4 py-2 text-center">
         @php
@@ -71,7 +71,7 @@
         @endif
     </td>
     <td class="px-4 py-2 text-right text-sm font-semibold text-slate-800 tabular-nums whitespace-nowrap">
-        Rp {{ number_format($detail->subtotal ?? 0, 0, ',', '.') }}
+        <x-rupiah :amount="$detail->subtotal ?? 0" />
     </td>
     <td class="px-4 py-2 text-right whitespace-nowrap">
         @if ($detail->racikan_component_type === null)

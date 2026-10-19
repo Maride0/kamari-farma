@@ -8,10 +8,10 @@
             @endif
         </td>
         @if ($materialDetail)
-            <td class="px-4 py-2 text-right text-sm text-slate-700 tabular-nums whitespace-nowrap">Rp {{ number_format($materialDetail->harga_satuan, 0, ',', '.') }}</td>
+            <td class="px-4 py-2 text-right text-sm text-slate-700 tabular-nums whitespace-nowrap"><x-rupiah :amount="$materialDetail->harga_satuan" /></td>
             <td class="px-4 py-2 text-center text-sm text-slate-700 tabular-nums">{{ $materialDetail->qty }}</td>
             <td class="px-4 py-2 text-sm text-slate-700">{{ strtoupper($materialDetail->satuan_snapshot) }}</td>
-            <td class="px-4 py-2 text-right text-sm font-semibold text-slate-800 tabular-nums whitespace-nowrap">Rp {{ number_format($materialDetail->subtotal, 0, ',', '.') }}</td>
+            <td class="px-4 py-2 text-right text-sm font-semibold text-slate-800 tabular-nums whitespace-nowrap"><x-rupiah :amount="$materialDetail->subtotal" /></td>
             <td class="px-4 py-2 text-right text-xs text-slate-500"></td>
         @else
             <td colspan="5" class="px-4 py-2">
