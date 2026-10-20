@@ -6,11 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\EResep;
 use App\Models\Rme;
+use App\Services\DoctorDashboardAnalyticsService;
 use Illuminate\View\View;
 
 class DashboardPageController extends Controller
 {
-    public function index(): View
+    public function index(DoctorDashboardAnalyticsService $analytics): View
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
@@ -53,6 +54,7 @@ class DashboardPageController extends Controller
             'finalEResepCount' => $finalEResepCount,
             'queueItems' => $queueItems,
             'nextPatient' => $queueItems->first(),
+            'analytics' => $analytics->forDoctor($dokter),
         ]);
     }
 
