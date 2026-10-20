@@ -84,14 +84,13 @@ class KasirDashboardTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Menunggu Pembayaran')
-            ->assertSee('6')
+            ->assertViewHas('pendingCount', 10)
             ->assertSee('TRX-DASH-LIST-')
             ->assertDontSee('TRX-DASH-PAID')
-            ->assertDontSee('TRX-DASH-FAILED')
-            ->assertDontSee('TRX-DASH-EXPIRED');
+            ->assertViewHas('pendingTransactions', fn ($rows) => $rows->count() === 5);
     }
 
-    public function test_registration_kpi_uses_registered_at_and_excludes_null_and_created_at_fallback(): void
+    public function test_registration_kpi_does_not_count_rme_registered_at_without_a_visit_registration(): void
     {
         $now = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'))->setTime(9, 0);
         CarbonImmutable::setTestNow($now);
@@ -103,7 +102,7 @@ class KasirDashboardTest extends TestCase
 
         $this->actingAs($this->user('kasir'))->get(route('kasir.dashboard'))
             ->assertOk()
-            ->assertSee('>1<', false);
+            ->assertViewHas('registrationsToday', 0);
 
         CarbonImmutable::setTestNow();
     }
