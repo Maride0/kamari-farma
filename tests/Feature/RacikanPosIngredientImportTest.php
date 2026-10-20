@@ -36,6 +36,7 @@ use Tests\TestCase;
 class RacikanPosIngredientImportTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\ProvidesCashTender;
 
     private TransaksiPenjualan $trx;
 
@@ -438,8 +439,8 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->trx->update(['diskon' => 10]);
         $this->import();
         $this->assertDatabaseCount('jurnal_entries', 0);
-        $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi);
-        app(PaymentService::class)->payCash($this->trx->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
+        app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
         $this->assertSame(5400, (int) $payment->gross_amount);
         $this->assertSame(5000, (int) $entries->firstWhere('kode_akun', '411')->nominal);
@@ -572,7 +573,7 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->assertNull($this->trx->refresh()->finalized_at);
         $this->assertSame(1000, $this->item->refresh()->stok);
         $this->expectException(RuntimeException::class);
-        app(PaymentService::class)->payCash($this->trx->id_transaksi);
+        app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
     }
 
     public function test_failed_finalization_rolls_back_without_changing_snapshots(): void

@@ -29,6 +29,7 @@ use Tests\TestCase;
 class RacikanConcurrencyReleaseTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\ProvidesCashTender;
 
     private TransaksiPenjualan $trx;
 
@@ -194,7 +195,11 @@ class RacikanConcurrencyReleaseTest extends TestCase
         $this->ingredient->update(['satuan_snapshot' => 'mg']);
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
         try {
-            app(PaymentService::class)->{$method}('TRX-R3');
+            if ($method === 'payCash') {
+                app(PaymentService::class)->payCash('TRX-R3', $this->cashTenderFor('TRX-R3'));
+            } else {
+                app(PaymentService::class)->payQris('TRX-R3');
+            }
             $this->fail('Incomplete payment accepted.');
         } catch (\RuntimeException) {
             $this->assertNull($this->trx->refresh()->finalized_at);
@@ -213,10 +218,10 @@ class RacikanConcurrencyReleaseTest extends TestCase
     public function test_cash_reconciliation_retries_preserve_one_payment_journal_and_queue(): void
     {
         $this->purchase();
-        $first = app(PaymentService::class)->payCash('TRX-R3');
+        $first = app(PaymentService::class)->payCash('TRX-R3', $this->cashTenderFor('TRX-R3'));
         $count = \App\Models\JurnalEntry::count();
         for ($i = 0; $i < 3; $i++) {
-            $this->assertSame($first->id_pembayaran, app(PaymentService::class)->payCash('TRX-R3')->id_pembayaran);
+            $this->assertSame($first->id_pembayaran, app(PaymentService::class)->payCash('TRX-R3', $this->cashTenderFor('TRX-R3'))->id_pembayaran);
             app(\App\Services\PharmacyPickupQueueService::class)->ensureForPaidTransaction($this->trx);
         }
         $this->assertDatabaseCount('pembayarans', 1);
@@ -249,7 +254,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
         $this->assertSame('paid_by_customer', $first->refresh()->status_pembayaran);
         $this->assertSame(995, $this->medicine->refresh()->stok);
         try {
-            app(PaymentService::class)->payCash('TRX-R3');
+            app(PaymentService::class)->payCash('TRX-R3', $this->cashTenderFor('TRX-R3'));
             $this->fail('Second successful method accepted.');
         } catch (\RuntimeException) {
             $this->assertDatabaseCount('pembayarans', 1);
@@ -274,7 +279,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
     public function test_pharmacist_duplicate_and_stale_transitions_preserve_timestamps(): void
     {
         $this->purchase();
-        app(PaymentService::class)->payCash('TRX-R3');
+        app(PaymentService::class)->payCash('TRX-R3', $this->cashTenderFor('TRX-R3'));
         $queue = PrescriptionPickupQueue::sole();
         $stale = $queue->fresh();
         $actor = User::factory()->create(['role' => 'apoteker', 'status' => 'active']);
@@ -405,7 +410,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
     public function test_transition_reads_transaction_before_queue(): void
     {
         $this->purchase();
-        app(PaymentService::class)->payCash('TRX-R3');
+        app(PaymentService::class)->payCash('TRX-R3', $this->cashTenderFor('TRX-R3'));
         $queue = PrescriptionPickupQueue::sole();
         $queries = [];
         \Illuminate\Support\Facades\DB::listen(function ($query) use (&$queries) {
@@ -588,7 +593,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
         Item::find('JSA010')->update(['tipe_item' => 'obat', 'harga_default' => 9999]);
         $this->medicine->update(['tipe_item' => 'jasa', 'harga_default' => 9999]);
         $this->packaging->update(['tipe_item' => 'obat', 'harga_default' => 9999]);
-        $payment = app(PaymentService::class)->payCash('TRX-R3');
+        $payment = app(PaymentService::class)->payCash('TRX-R3', $this->cashTenderFor('TRX-R3'));
         $entries = \App\Models\JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
         $this->assertSame(5000, (int) $entries->where('kode_akun', '415')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertSame(5000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));

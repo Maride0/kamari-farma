@@ -40,6 +40,7 @@ use Tests\TestCase;
 class RacikanPosPackagingFeeTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\ProvidesCashTender;
 
     private TransaksiPenjualan $trx;
 
@@ -490,8 +491,8 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame(12000, $this->trx->refresh()->subtotal);
         $this->assertSame(10800, $this->trx->total);
         $this->assertDatabaseCount('jurnal_entries', 0);
-        $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi);
-        app(PaymentService::class)->payCash($this->trx->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
+        app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
         $this->assertSame(5000, (int) $entries->firstWhere('kode_akun', '415')->nominal);
         $this->assertSame('K', $entries->firstWhere('kode_akun', '415')->posisi_dr_cr);
@@ -548,7 +549,7 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->import();
         $this->package();
         $this->assertSame(114000, $this->trx->refresh()->subtotal);
-        $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
         $this->assertSame(54000, (int) $entries->firstWhere('kode_akun', '212')->nominal);
         $this->assertSame(36000, (int) $entries->firstWhere('kode_akun', '412')->nominal);

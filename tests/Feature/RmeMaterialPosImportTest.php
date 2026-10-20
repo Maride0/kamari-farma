@@ -34,6 +34,7 @@ use Tests\TestCase;
 class RmeMaterialPosImportTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\ProvidesCashTender;
 
     private TransaksiPenjualan $trx;
 
@@ -351,7 +352,7 @@ class RmeMaterialPosImportTest extends TestCase
         $this->import();
         foreach (['finalize', 'cash'] as $action) {
             try {
-                $action === 'cash' ? app(PaymentService::class)->payCash($this->trx->id_transaksi) : app(TransaksiPostingService::class)->finalize($this->trx);
+                $action === 'cash' ? app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi)) : app(TransaksiPostingService::class)->finalize($this->trx);
                 $this->fail('Unresolved materials must not finalize or pay.');
             } catch (RuntimeException $e) {
                 $this->assertStringContainsString('belum lengkap', $e->getMessage());
@@ -369,8 +370,8 @@ class RmeMaterialPosImportTest extends TestCase
         $this->trx->update(['diskon' => 10]);
         app(TransaksiPostingService::class)->finalize($this->trx);
         $this->item->update(['tipe_item' => 'obat', 'kode_akun_pendapatan' => '411']);
-        $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi);
-        app(PaymentService::class)->payCash($this->trx->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
+        app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
         $journal = JurnalEntry::where('ref_id', $payment->id_pembayaran)->get();
         $this->assertEquals(2000, $journal->where('kode_akun', '417')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertEquals(30000, $journal->where('kode_akun', '413')->where('posisi_dr_cr', 'K')->sum('nominal'));

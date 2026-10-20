@@ -31,6 +31,7 @@ use Tests\TestCase;
 class RacikanPharmacyQueueTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\ProvidesCashTender;
 
     private TransaksiPenjualan $trx;
 
@@ -85,7 +86,7 @@ class RacikanPharmacyQueueTest extends TestCase
 
     private function paid(): PrescriptionPickupQueue
     {
-        app(PaymentService::class)->payCash($this->trx->id_transaksi);
+        app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
 
         return PrescriptionPickupQueue::sole();
     }
@@ -101,7 +102,7 @@ class RacikanPharmacyQueueTest extends TestCase
         $this->purchase();
         $this->assertDatabaseCount('prescription_pickup_queues', 0);
         $queue = $this->paid();
-        app(PaymentService::class)->payCash($this->trx->id_transaksi);
+        app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
         $this->assertDatabaseCount('prescription_pickup_queues', 1);
         $this->assertSame('TRX-R3', $queue->id_transaksi);
         $this->assertSame('ER-R3', $queue->id_eresep);

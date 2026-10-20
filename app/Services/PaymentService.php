@@ -16,9 +16,9 @@ use App\Services\MidtransWebhookService;
 
 class PaymentService
 {
-    public function payCash(string $id_transaksi): Pembayaran
+    public function payCash(string $id_transaksi, int $cashAmount): Pembayaran
     {
-        return DB::transaction(function () use ($id_transaksi) {
+        return DB::transaction(function () use ($id_transaksi, $cashAmount) {
             $trx = TransaksiPenjualan::with('detailTransaksis')
                 ->whereKey($id_transaksi)
                 ->lockForUpdate()
@@ -28,19 +28,35 @@ class PaymentService
                 throw new RuntimeException('Transaksi harus memiliki minimal 1 detail.');
             }
 
-            $this->ensureFinalized($trx);
+            // Lock every attempt, including older QRIS orders hidden by a newer row.
+            // Match the transaction -> payment lock order used by QRIS callbacks.
+            $attempts = Pembayaran::where('id_transaksi', $trx->id_transaksi)
+                ->latestAttempt()->lockForUpdate()->get();
+            foreach ($attempts->where('metode_pembayaran', 'qris') as $attempt) {
+                $status = Pembayaran::normalizeQrisStatus($attempt->status_pembayaran);
+                if (! in_array($status, array_merge(Pembayaran::QRIS_TERMINAL, Pembayaran::QRIS_PAID), true)) {
+                    throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException(
+                        'Pembayaran QRIS masih aktif. Cek status QRIS terlebih dahulu sebelum memilih pembayaran tunai.'
+                    );
+                }
+            }
+
+            $totalTagihan = $this->resolveTotalTagihan($trx);
+            if ($cashAmount < 0 || $cashAmount < $totalTagihan) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'cash_amount' => 'Jumlah uang yang dibayar kurang dari total transaksi.',
+                ]);
+            }
 
             // A confirmed cash payment is the idempotency boundary for this
             // operation. Repeated requests return the existing payment instead
             // of creating another payment and journal event. Calling the
             // journal service here also safely completes a legacy paid-cash row
             // that predates Phase B without creating a duplicate.
-            $existingCashPayment = Pembayaran::where('id_transaksi', $trx->id_transaksi)
-                ->where('metode_pembayaran', 'cash')
-                ->where('status_pembayaran', 'paid_by_customer')
-                ->latest('tgl_pembayaran')
-                ->first();
+            $existingCashPayment = $attempts->first(fn ($payment) => $payment->metode_pembayaran === 'cash'
+                && $payment->status_pembayaran === 'paid_by_customer');
             if ($existingCashPayment) {
+                $this->ensureFinalized($trx);
                 $trx->status_pembayaran = 'paid';
                 $trx->save();
                 app(InvoiceNumberService::class)->ensureInvoiceNumber($trx);
@@ -50,25 +66,19 @@ class PaymentService
                 return $existingCashPayment->refresh();
             }
 
-            if (Pembayaran::where('id_transaksi', $trx->id_transaksi)
-                ->whereIn('status_pembayaran', ['paid_by_customer', 'settled_to_bank'])->exists()) {
-                throw new RuntimeException('Transaksi sudah memiliki pembayaran berhasil.');
+            if ($trx->status_pembayaran !== 'unpaid'
+                || $attempts->contains(fn ($payment) => in_array(Pembayaran::normalizeQrisStatus($payment->status_pembayaran), Pembayaran::QRIS_PAID, true))) {
+                throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('Transaksi sudah memiliki pembayaran berhasil.');
             }
 
-            $totalTagihan = $this->resolveTotalTagihan($trx);
+            // Tender and active-order checks precede lifecycle, stock and payment writes.
+            $this->ensureFinalized($trx);
 
-            $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
-                ->where('status_pembayaran', 'unpaid')
-                ->latestAttempt()
-                ->first();
-
-            if (! $pembayaran) {
-                $pembayaran = new Pembayaran([
-                    // Keep ID short to fit pembayarans.id_pembayaran (max 30 chars).
-                    'id_pembayaran' => $this->generatePembayaranId(),
-                    'id_transaksi' => $trx->id_transaksi,
-                ]);
-            }
+            // Never repurpose a QRIS attempt, including failed/expired historical orders.
+            $pembayaran = new Pembayaran([
+                'id_pembayaran' => $this->generatePembayaranId(),
+                'id_transaksi' => $trx->id_transaksi,
+            ]);
 
             $this->setPembayaranField($pembayaran, 'metode_pembayaran', 'cash');
             $this->setPembayaranField($pembayaran, 'gross_amount', $totalTagihan);

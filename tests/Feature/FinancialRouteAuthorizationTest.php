@@ -47,7 +47,7 @@ class FinancialRouteAuthorizationTest extends TestCase
             'status' => 'active',
         ]);
 
-        $this->actingAs($cashier)->post($uri)->assertNotFound();
+        $this->actingAs($cashier)->post($uri, ['cash_amount' => 1])->assertNotFound();
     }
 
     public function test_duplicate_public_financial_api_routes_are_unavailable(): void

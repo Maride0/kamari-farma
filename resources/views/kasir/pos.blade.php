@@ -535,6 +535,7 @@
                         <div class="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
                             Kembali: <span id="cash-change" class="font-semibold">Rp 0</span>
                         </div>
+                        <p id="cash-payment-error" role="alert" class="mt-3 hidden text-sm text-rose-700"></p>
                         <button
                             type="button"
                             id="cash-pay-button"
@@ -659,6 +660,8 @@
             const rupiah = window.KamariRupiah;
             const cashChange = document.getElementById('cash-change');
             const cashPayButton = document.getElementById('cash-pay-button');
+            const cashPaymentError = document.getElementById('cash-payment-error');
+            let cashSubmitting = false;
             const qrisPayButton = document.getElementById('qris-pay-button');
             const qrisStatusButton = document.getElementById('qris-status-button');
             const qrisResult = document.getElementById('qris-result');
@@ -1085,24 +1088,39 @@
                 });
             });
 
-            cashPayButton?.addEventListener('click', () => {
-                if (!selectedId) return;
+            cashPayButton?.addEventListener('click', async () => {
+                if (!selectedId || cashSubmitting) return;
                 const rawAmount = rupiah.sync(cashAmount, cashAmountRaw);
-                fetch(`{{ route('kasir.transaksi.pay-cash', '__ID__') }}`.replace('__ID__', selectedId), {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': csrfToken || '',
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ cash_amount: rawAmount }),
-                }).then(async (response) => {
+                const showCashError = message => {
+                    cashPaymentError.textContent = message;
+                    cashPaymentError.classList.remove('hidden');
+                };
+                cashPaymentError.classList.add('hidden');
+                cashSubmitting = true;
+                cashPayButton.disabled = true;
+                try {
+                    const response = await fetch(`{{ route('kasir.transaksi.pay-cash', '__ID__') }}`.replace('__ID__', selectedId), {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRF-TOKEN': csrfToken || '',
+                            'Content-Type': 'application/json',
+                            Accept: 'application/json',
+                        },
+                        body: JSON.stringify({ cash_amount: rawAmount }),
+                    });
                     const payload = await response.json().catch(() => ({}));
                     if (response.ok && payload.success) {
+                        cashChange.textContent = rupiah.currency(payload.change);
                         window.location.href = `{{ route('kasir.pos.index') }}?paid=${encodeURIComponent(selectedId)}`;
                         return;
                     }
-                    window.location.reload();
-                });
+                    showCashError(payload.errors ? Object.values(payload.errors).flat().join(' ') : payload.message || 'Pembayaran tunai belum dapat diproses.');
+                } catch (_) {
+                    showCashError('Status pembayaran belum dapat dipastikan. Periksa transaksi sebelum mencoba lagi.');
+                } finally {
+                    cashSubmitting = false;
+                    cashPayButton.disabled = false;
+                }
             });
 
             const showQrisMessage = (message) => {

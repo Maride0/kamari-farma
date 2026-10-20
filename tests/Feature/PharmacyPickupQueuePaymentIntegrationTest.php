@@ -23,15 +23,16 @@ use Tests\TestCase;
 class PharmacyPickupQueuePaymentIntegrationTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\ProvidesCashTender;
 
     public function test_cash_payment_creates_and_reuses_one_queue(): void
     {
         $trx = $this->qualifyingTransaction('CASH');
         $this->fakeJournals();
 
-        app(PaymentService::class)->payCash($trx->id_transaksi);
+        app(PaymentService::class)->payCash($trx->id_transaksi, $this->cashTenderFor($trx->id_transaksi));
         $first = PrescriptionPickupQueue::firstOrFail();
-        app(PaymentService::class)->payCash($trx->id_transaksi);
+        app(PaymentService::class)->payCash($trx->id_transaksi, $this->cashTenderFor($trx->id_transaksi));
 
         $this->assertSame(1, PrescriptionPickupQueue::count());
         $this->assertSame($first->id_queue, PrescriptionPickupQueue::first()->id_queue);
@@ -78,7 +79,7 @@ class PharmacyPickupQueuePaymentIntegrationTest extends TestCase
         ]);
         $this->fakeJournals();
 
-        app(PaymentService::class)->payCash($trx->id_transaksi);
+        app(PaymentService::class)->payCash($trx->id_transaksi, $this->cashTenderFor($trx->id_transaksi));
 
         $this->assertSame('paid', $trx->refresh()->status_pembayaran);
         $this->assertDatabaseCount('prescription_pickup_queues', 0);
@@ -126,7 +127,7 @@ class PharmacyPickupQueuePaymentIntegrationTest extends TestCase
         $this->app->instance(PharmacyPickupQueueService::class, $queue);
 
         try {
-            app(PaymentService::class)->payCash($trx->id_transaksi);
+            app(PaymentService::class)->payCash($trx->id_transaksi, $this->cashTenderFor($trx->id_transaksi));
             $this->fail('Expected queue failure.');
         } catch (RuntimeException $exception) {
             $this->assertSame('queue failure', $exception->getMessage());

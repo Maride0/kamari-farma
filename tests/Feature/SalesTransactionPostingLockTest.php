@@ -34,6 +34,7 @@ use Tests\TestCase;
 class SalesTransactionPostingLockTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\ProvidesCashTender;
 
     private int $sequence = 0;
 
@@ -486,7 +487,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture = $this->fixture();
         $first = app(TransaksiPostingService::class)->finalize($fixture['trx']);
 
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
 
         $this->assertDatabaseMissing('jurnal_entries', ['ref_id' => $fixture['trx']->id_transaksi]);
         $this->assertSame('paid', $fixture['trx']->refresh()->status_pembayaran);
@@ -502,7 +503,7 @@ class SalesTransactionPostingLockTest extends TestCase
 
         $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'payment']);
 
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
 
         $this->assertSame(2000, (int) $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
@@ -523,7 +524,7 @@ class SalesTransactionPostingLockTest extends TestCase
         Setting::set('coa_kas_code', '112');
 
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
 
         $this->assertSame(2000, (int) $entries->where('kode_akun', '112')->where('posisi_dr_cr', 'D')->sum('nominal'));
@@ -546,7 +547,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture['trx']->update(['subtotal' => 100000, 'total' => 100000]);
 
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
 
         $this->assertSame(100000, (int) $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
@@ -573,7 +574,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture['trx']->update(['subtotal' => 100000, 'total' => 100000]);
 
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
 
         $this->assertSame(55000, (int) $entries->where('kode_akun', '212')->where('posisi_dr_cr', 'K')->sum('nominal'));
@@ -589,14 +590,14 @@ class SalesTransactionPostingLockTest extends TestCase
         $first['detail']->update(['id_item' => $service->id_item, 'nama_item_snapshot' => $service->nama_item, 'qty' => 1, 'harga_satuan' => 100000, 'subtotal' => 100000, 'kode_akun_pendapatan' => '412']);
         $first['trx']->update(['subtotal' => 100000, 'total' => 100000]);
         app(TransaksiPostingService::class)->finalize($first['trx']);
-        $firstPayment = app(PaymentService::class)->payCash($first['trx']->id_transaksi);
+        $firstPayment = app(PaymentService::class)->payCash($first['trx']->id_transaksi, $this->cashTenderFor($first['trx']->id_transaksi));
 
         Setting::set('doctor_fee_percent', '55');
         $second = $this->fixture();
         $second['detail']->update(['id_item' => 'JSA001', 'nama_item_snapshot' => 'KONSULTASI DOKTER', 'qty' => 1, 'harga_satuan' => 100000, 'subtotal' => 100000, 'kode_akun_pendapatan' => '412']);
         $second['trx']->update(['subtotal' => 100000, 'total' => 100000]);
         app(TransaksiPostingService::class)->finalize($second['trx']);
-        $secondPayment = app(PaymentService::class)->payCash($second['trx']->id_transaksi);
+        $secondPayment = app(PaymentService::class)->payCash($second['trx']->id_transaksi, $this->cashTenderFor($second['trx']->id_transaksi));
 
         $this->assertSame(60000, (int) JurnalEntry::where('ref_type', 'payment')->where('ref_id', $firstPayment->id_pembayaran)->where('kode_akun', '212')->sum('nominal'));
         $this->assertSame(55000, (int) JurnalEntry::where('ref_type', 'payment')->where('ref_id', $secondPayment->id_pembayaran)->where('kode_akun', '212')->sum('nominal'));
@@ -617,7 +618,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture['trx']->update(['subtotal' => 35000, 'total' => 35000]);
 
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
 
         $this->assertSame(35000, (int) $entries->where('kode_akun', '413')->where('posisi_dr_cr', 'K')->sum('nominal'));
@@ -644,7 +645,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture['trx']->update(['subtotal' => 150000, 'total' => 150000]);
 
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
 
         $this->assertSame(50000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
@@ -672,7 +673,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture['trx']->update(['subtotal' => 150000, 'diskon' => 10, 'total' => 135000]);
 
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
 
         $this->assertSame(135000, (int) $payment->gross_amount);
@@ -696,7 +697,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture['trx']->update(['subtotal' => 100000, 'diskon' => 10, 'total' => 90000]);
 
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
 
         $this->assertSame(90000, (int) $entries->where('kode_akun', '111')->where('posisi_dr_cr', 'D')->sum('nominal'));
@@ -710,9 +711,9 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture = $this->fixture();
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
 
-        $first = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $first = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $firstCount = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $first->id_pembayaran)->count();
-        $second = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $second = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
 
         $this->assertSame($first->id_pembayaran, $second->id_pembayaran);
         $this->assertSame($firstCount, JurnalEntry::where('ref_type', 'payment')->where('ref_id', $first->id_pembayaran)->count());
@@ -726,7 +727,7 @@ class SalesTransactionPostingLockTest extends TestCase
 
         $paymentTime = now()->setDate(2027, 2, 3)->setTime(14, 25, 30);
         $this->travelTo($paymentTime);
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $entry = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->firstOrFail();
 
         $this->assertSame('2027-02-03', $entry->tgl_jurnal->toDateString());
@@ -1080,7 +1081,7 @@ class SalesTransactionPostingLockTest extends TestCase
     {
         $fixture = $this->fixture();
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        $cash = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $cash = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
 
         $this->expectException(RuntimeException::class);
         app(SettlementService::class)->markSettled($cash);
@@ -1132,7 +1133,7 @@ class SalesTransactionPostingLockTest extends TestCase
 
         $cash = $this->fixture();
         app(TransaksiPostingService::class)->finalize($cash['trx']);
-        app(PaymentService::class)->payCash($cash['trx']->id_transaksi);
+        app(PaymentService::class)->payCash($cash['trx']->id_transaksi, $this->cashTenderFor($cash['trx']->id_transaksi));
 
         $unpaid = $this->fixture();
         $this->qrisPayment($unpaid['trx'], 2000);
@@ -1204,7 +1205,7 @@ class SalesTransactionPostingLockTest extends TestCase
     {
         $fixture = $this->fixture();
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
 
         $this->assertSame(2000, (int) $payment->gross_amount);
         $this->assertSame(2000, (int) $fixture['trx']->refresh()->total);
@@ -1588,7 +1589,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture['trx']->update(['subtotal' => 2000, 'diskon' => 10, 'total' => 1800]);
 
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
 
         $html = $this->actingAs($this->user('admin'))
             ->get(route('admin.laporan.jurnal-umum'))
@@ -1682,7 +1683,7 @@ class SalesTransactionPostingLockTest extends TestCase
         } elseif ($state === 'pending') {
             $fixture['trx']->update(['status_pembayaran' => 'pending']);
         } elseif ($state === 'paid') {
-            app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+            app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         }
         $id = $fixture['trx']->id_transaksi;
         $detailId = $fixture['detail']->id_detail;
@@ -1815,9 +1816,9 @@ class SalesTransactionPostingLockTest extends TestCase
     {
         $fixture = $this->fixture();
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
-        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi);
+        $payment = app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         $before = $this->r0Snapshot($fixture);
-        $this->assertSame($payment->id_pembayaran, app(PaymentService::class)->payCash($fixture['trx']->id_transaksi)->id_pembayaran);
+        $this->assertSame($payment->id_pembayaran, app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi))->id_pembayaran);
         $this->assertSame($before, $this->r0Snapshot($fixture));
         $this->assertSame(98, $fixture['item']->refresh()->stok);
     }
@@ -1897,7 +1898,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture['trx']->update(['diskon' => $discount]);
         $service = app(PaymentService::class);
         if ($method === 'cash') {
-            $payment = $service->payCash($fixture['trx']->id_transaksi);
+            $payment = $service->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         } else {
             config(['midtrans.fake' => true]);
             $payment = $service->payQris($fixture['trx']->id_transaksi);
@@ -1923,7 +1924,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame($expectedDebits, $entries->where('posisi_dr_cr', 'D')->sortBy('kode_akun')->pluck('nominal', 'kode_akun')->map(fn ($amount) => (int) $amount)->all());
         $before = $this->r0Snapshot($fixture);
         if ($method === 'cash') {
-            $service->payCash($fixture['trx']->id_transaksi);
+            $service->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
         } else {
             app(MidtransWebhookService::class)->handle(['order_id' => $payment->order_id, 'transaction_status' => 'settlement', 'gross_amount' => (string) $expectedPayment]);
         }

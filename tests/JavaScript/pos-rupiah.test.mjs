@@ -35,18 +35,54 @@ test('live change uses raw numbers for exact, overpaid and insufficient tender',
     }
 });
 
-test('actual cash handler sends only unformatted tender, never the display string', () => {
-    const source = blade.match(/cashPayButton\?\.addEventListener\('click', \(\) => \{[\s\S]*?\n            \}\);/)[0];
+const cashSource = blade.match(/cashPayButton\?\.addEventListener\('click', async \(\) => \{[\s\S]*?\n            \}\);/)[0];
+function cashContext(value, response) {
+    const context = {
+        cashAmount: input(value), cashAmountRaw: {}, rupiah, selectedId: 'TRX-TEST', csrfToken: 'test',
+        cashSubmitting: false, cashChange: {},
+        cashPaymentError: { textContent: '', classList: { add() {}, remove() {} } },
+        cashPayButton: { addEventListener(event, callback) { context.handler = callback; } },
+        window: { location: { href: 'unchanged', reload() { throw new Error('Unexpected reload'); } } },
+        async fetch(url, options) { context.sent = JSON.parse(options.body); return response; },
+    };
+    vm.runInNewContext(cashSource, context);
+    return context;
+}
+
+test('actual cash handler sends only unformatted tender, never the display string', async () => {
     for (const value of ['', '0', '1', '292.338', '300.000', 'Rp 1.000.000']) {
-        let handler;
-        let sent;
-        const cashAmount = input(value);
-        vm.runInNewContext(source, {
-            cashPayButton: { addEventListener(event, callback) { handler = callback; } },
-            cashAmount, cashAmountRaw: {}, rupiah, selectedId: 'TRX-TEST', csrfToken: 'test',
-            fetch(url, options) { sent = JSON.parse(options.body); return { then() {} }; },
-        });
-        handler();
-        assert.equal(sent.cash_amount, rupiah.digits(value));
+        const context = cashContext(value, { ok: false, async json() { return { message: 'Rejected' }; } });
+        await context.handler();
+        assert.equal(context.sent.cash_amount, rupiah.digits(value));
     }
+});
+
+test('422/409 failures show backend errors without redirecting or losing tender', async () => {
+    for (const payload of [{ errors: { cash_amount: ['Uang kurang'] } }, { message: 'QRIS masih aktif' }]) {
+        const context = cashContext('300.000', { ok: false, async json() { return payload; } });
+        await context.handler();
+        assert.equal(context.window.location.href, 'unchanged');
+        assert.equal(context.cashAmount.value, '300.000');
+        assert.equal(context.cashPaymentError.textContent, payload.message || 'Uang kurang');
+        assert.equal(context.cashPayButton.disabled, false);
+    }
+});
+
+test('success displays authoritative change and redirects only after success', async () => {
+    const context = cashContext('300.000', { ok: true, async json() { return { success: true, cash_amount: 300000, total: 292338, change: 7662 }; } });
+    await context.handler();
+    assert.equal(context.cashChange.textContent, 'Rp 7.662');
+    assert.notEqual(context.window.location.href, 'unchanged');
+});
+
+test('double clicks cannot dispatch a second request while the first is pending', async () => {
+    let resolve;
+    let calls = 0;
+    const context = cashContext('300.000', null);
+    context.fetch = () => { calls++; return new Promise(done => { resolve = done; }); };
+    const first = context.handler();
+    await context.handler();
+    assert.equal(calls, 1);
+    resolve({ ok: false, async json() { return { message: 'Rejected' }; } });
+    await first;
 });
