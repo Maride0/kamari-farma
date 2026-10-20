@@ -310,7 +310,7 @@ class DoctorScheduleRegistrationTest extends TestCase
         $this->assertSame('Asia/Jakarta', $rme->registered_at->timezoneName);
         $this->assertTrue($rme->registered_at->equalTo(CarbonImmutable::parse('2026-09-13 19:34:56', 'UTC')));
         $this->assertSame('2026-09-14', $rme->tgl_kunjungan->toDateString());
-        $this->get(route('kasir.pendaftaran.index'))->assertOk()->assertSee('14-09-2026')->assertSee('22:00');
+        $this->get(route('kasir.antrean.index'))->assertOk()->assertSee('13-09-2026')->assertSee('22:00');
         $this->actingAs($doctor->user)->get(route('dokter.ui.rme.show', $rme))->assertOk()->assertSee('02:34:56 Asia/Jakarta');
     }
 
@@ -359,7 +359,7 @@ class DoctorScheduleRegistrationTest extends TestCase
         $this->register($doctor)->assertSessionHasNoErrors();
         $later = Rme::latest('registered_at')->firstOrFail();
 
-        $response = $this->get(route('kasir.pendaftaran.index'))->assertOk();
+        $response = $this->get(route('kasir.antrean.index'))->assertOk();
         $content = $response->getContent();
         $earlierRegistration = VisitRegistration::where('id_rme', $earlier->id_rme)->firstOrFail();
         $laterRegistration = VisitRegistration::where('id_rme', $later->id_rme)->firstOrFail();
@@ -373,7 +373,7 @@ class DoctorScheduleRegistrationTest extends TestCase
         $existingIds[] = $sameFirst->id_rme;
         $this->register($doctor)->assertSessionHasNoErrors();
         $sameSecond = Rme::whereNotIn('id_rme', $existingIds)->firstOrFail();
-        $content = $this->get(route('kasir.pendaftaran.index'))->getContent();
+        $content = $this->get(route('kasir.antrean.index'))->getContent();
         $firstRegistration = VisitRegistration::where('id_rme', $sameFirst->id_rme)->firstOrFail();
         $secondRegistration = VisitRegistration::where('id_rme', $sameSecond->id_rme)->firstOrFail();
         $this->assertLessThan(strpos($content, 'data-registration-id="'.$secondRegistration->id_registrasi.'"'), strpos($content, 'data-registration-id="'.$firstRegistration->id_registrasi.'"'));

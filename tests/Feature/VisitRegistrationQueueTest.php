@@ -276,7 +276,7 @@ class VisitRegistrationQueueTest extends TestCase
         [$reservation] = $this->reservation('R2');
 
         $this->actingAs($cashier)
-            ->get(route('kasir.pendaftaran.index'))
+            ->get(route('kasir.antrean.index'))
             ->assertOk()
             ->assertSee($walkIn->id_registrasi)
             ->assertSee($reservation->id_registrasi);

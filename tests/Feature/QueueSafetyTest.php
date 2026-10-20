@@ -175,7 +175,7 @@ class QueueSafetyTest extends TestCase
 
     private function page(): string
     {
-        return $this->actingAs($this->cashier)->get(route('kasir.pendaftaran.index'))->assertOk()->getContent();
+        return $this->actingAs($this->cashier)->get(route('kasir.antrean.index'))->assertOk()->getContent();
     }
 
     private function visibleCalls(string $html): array

@@ -124,6 +124,7 @@ Route::middleware(['auth', 'verified'])
         Route::get('/riwayat', [KasirRiwayatController::class, 'index'])->name('riwayat.index');
         Route::get('/riwayat/{id_transaksi}', [KasirRiwayatController::class, 'show'])->name('riwayat.show');
         Route::post('/riwayat/bulk-delete', [KasirRiwayatController::class, 'bulkDelete'])->name('riwayat.bulk-delete');
+        Route::get('/antrean', [\App\Http\Controllers\Kasir\AntreanController::class, 'index'])->name('antrean.index');
         // Pendaftaran
         Route::get('/pendaftaran', [PendaftaranController::class, 'index'])->name('pendaftaran.index');
         Route::post('/pendaftaran', [PendaftaranController::class, 'store'])->name('pendaftaran.store');

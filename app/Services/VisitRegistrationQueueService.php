@@ -20,6 +20,7 @@ class VisitRegistrationQueueService
         return DB::transaction(function () use ($registration) {
             $locked = $this->lock($registration);
             $this->ensureReservation($locked);
+            $this->assertReservationNotExpired($locked);
             $this->ensureNotClosed($locked);
             $now = CarbonImmutable::now(config('app.timezone'));
 
@@ -115,6 +116,7 @@ class VisitRegistrationQueueService
     {
         return DB::transaction(function () use ($registration) {
             $locked = $this->lock($registration);
+            $this->assertReservationNotExpired($locked);
 
             if ($locked->queue_status !== VisitRegistration::QUEUE_WAITING) {
                 throw ValidationException::withMessages([
@@ -175,6 +177,13 @@ class VisitRegistrationQueueService
     private function lock(VisitRegistration $registration): VisitRegistration
     {
         return VisitRegistration::whereKey($registration->getKey())->lockForUpdate()->firstOrFail();
+    }
+
+    public function assertReservationNotExpired(VisitRegistration $registration): void
+    {
+        if ($registration->isExpiredReservation()) {
+            throw ValidationException::withMessages(['registration' => 'Sesi reservasi sudah habis.']);
+        }
     }
 
     private function ensureReservation(VisitRegistration $registration): void

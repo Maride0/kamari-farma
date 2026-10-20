@@ -33,7 +33,9 @@ class KasirDashboardService
                     ->where('session_start_at', '<=', $now)->where('session_end_at', '>', $now));
         });
         $attentionCount = (clone $attention)->count();
-        $attentionIds = (clone $attention)->orderBy('service_date')->orderBy('id_dokter')->orderBy('session_start_at')
+        $attentionIds = (clone $attention)
+            ->orderByRaw("CASE WHEN attendance_status = 'arrived' AND queue_status = 'waiting' THEN 0 WHEN attendance_status = 'arrived' AND queue_status = 'skipped' THEN 1 ELSE 2 END")
+            ->orderBy('created_at')->orderBy('session_start_at')
             ->orderBy('queue_number')->orderBy('id_registrasi')->limit(5)->pluck('id_registrasi');
         $pool = VisitRegistration::with(['pasien', 'dokter.user'])->whereIn('id_registrasi', $attentionIds)->get()->keyBy('id_registrasi');
         $actions = [];
@@ -92,6 +94,9 @@ class KasirDashboardService
 
     public static function queueStatus(VisitRegistration $row): string
     {
+        if ($row->isExpiredReservation()) {
+            return 'Belum Hadir • Sesi Habis';
+        }
         $attendance = $row->attendance_status === VisitRegistration::ATTENDANCE_ARRIVED ? 'Hadir' : 'Belum Hadir';
         $queue = match ($row->queue_status) {
             'waiting' => 'Menunggu', 'called' => 'Dipanggil', 'skipped' => 'Dilewati', 'in_service' => 'Sedang Diperiksa', default => 'Tidak Aktif',

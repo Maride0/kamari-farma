@@ -76,3 +76,7 @@
         });
     </script>
 @endif
+
+@if (request()->routeIs('kasir.dashboard', 'kasir.pendaftaran.index', 'kasir.antrean.index'))
+    <script src="{{ asset('js/queue-submit-once.js') }}" defer></script>
+@endif

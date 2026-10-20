@@ -167,7 +167,7 @@ class PhoneReservationTest extends TestCase
         ]))->assertOk()->assertJsonPath('data.0.label', '09:00–12:00');
         $schedule->delete();
 
-        $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))
+        $this->actingAs($cashier)->get(route('kasir.antrean.index'))
             ->assertOk()
             ->assertSee($registration->id_registrasi)
             ->assertSee('09:00–12:00')
@@ -203,7 +203,8 @@ class PhoneReservationTest extends TestCase
         ])->assertRedirect();
 
         $registration = VisitRegistration::latest('created_at')->firstOrFail();
-        $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))
+        $this->travelTo(CarbonImmutable::parse('2026-09-22 10:00', 'Asia/Jakarta'));
+        $this->actingAs($cashier)->get(route('kasir.antrean.index'))
             ->assertOk()
             ->assertSee('Antrean')->assertSee('Belum Hadir')->assertSee('Menunggu')
             ->assertSee('Tandai Hadir')->assertDontSee('Panggil')
@@ -222,10 +223,10 @@ class PhoneReservationTest extends TestCase
 
         $this->travelTo(CarbonImmutable::parse('2026-09-22 10:00:00', 'Asia/Jakarta'));
         app(VisitRegistrationQueueService::class)->checkIn($registration);
-        $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))
+        $this->actingAs($cashier)->get(route('kasir.antrean.index'))
             ->assertOk()->assertSee('Hadir')->assertSee('Panggil')->assertDontSee('Tandai Hadir');
         app(VisitRegistrationQueueService::class)->call($registration);
-        $calledHtml = $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))->assertOk()->getContent();
+        $calledHtml = $this->actingAs($cashier)->get(route('kasir.antrean.index'))->assertOk()->getContent();
         $this->assertStringContainsString('Lewati', $calledHtml);
         $this->assertSame(0, substr_count($calledHtml, 'data-cancel-url='));
         $this->actingAs($this->user('dokter'))->post(route('kasir.pendaftaran.reservasi.store'), [
@@ -251,7 +252,7 @@ class PhoneReservationTest extends TestCase
         $second = $records->create($patient, $doctorA, $afternoon, '2026-09-22');
         $third = $records->create($patient, $doctorB, $otherDoctorSession, '2026-09-22');
 
-        $html = $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))->assertOk()->getContent();
+        $html = $this->actingAs($cashier)->get(route('kasir.antrean.index'))->assertOk()->getContent();
 
         $this->assertSame(3, substr_count($html, 'data-queue-group'));
         $this->assertSame(3, substr_count($html, '>'.$patient->nama_pasien.'</td>'));

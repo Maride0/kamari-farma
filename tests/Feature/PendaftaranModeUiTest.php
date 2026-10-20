@@ -29,14 +29,11 @@ class PendaftaranModeUiTest extends TestCase
         $this->assertStringContainsString('Daftarkan pasien untuk kunjungan langsung atau reservasi.', $html);
         $this->assertStringContainsString('action="'.route('kasir.pendaftaran.reservasi.store').'"', $html);
         $this->assertStringContainsString('kasir\\/pendaftaran\\/sessions', $html);
-        $this->assertStringContainsString('>Antrean</h3>', $html);
-        $this->assertStringContainsString('Daftar pasien pada sesi yang sedang aktif.', $html);
+        $this->assertStringNotContainsString('id="queue-section"', $html);
         $this->assertStringNotContainsString('Antrean operasional', $html);
         $this->assertStringNotContainsString('Kunjungan hari ini (draft)', $html);
         $this->assertStringNotContainsString('ID Registrasi</th>', $html);
-        $this->assertStringContainsString('id="attendance-confirmation-modal"', $html);
-        $this->assertStringContainsString('Konfirmasi Kehadiran', $html);
-        $this->assertStringContainsString('Konfirmasi Hadir', $html);
+        $this->assertStringNotContainsString('id="attendance-confirmation-modal"', $html);
         $doctorPosition = strpos($html, 'id="registration-doctor"');
         $timePosition = strpos($html, 'id="walk-in-registration-time"');
         $complaintPosition = strpos($html, 'id="walk-in-complaint"');
@@ -58,10 +55,10 @@ class PendaftaranModeUiTest extends TestCase
         $this->assertStringNotContainsString('Buat reservasi telepon untuk sesi praktik yang tersedia.', $html);
         $this->assertStringNotContainsString('route(', $html);
 
-        $registrationEnd = strpos($html, 'id="patient-registration-card"');
-        $queueStart = strpos($html, '>Antrean</h3>');
-        $this->assertNotFalse($registrationEnd);
-        $this->assertNotFalse($queueStart);
-        $this->assertLessThan($queueStart, $registrationEnd);
+        $queueHtml = $this->get(route('kasir.antrean.index'))->assertOk()->getContent();
+        $this->assertStringContainsString('id="queue-section"', $queueHtml);
+        $this->assertStringContainsString('id="attendance-confirmation-modal"', $queueHtml);
+        $this->assertStringContainsString('Konfirmasi Kehadiran', $queueHtml);
+        $this->assertStringContainsString('Konfirmasi Hadir', $queueHtml);
     }
 }

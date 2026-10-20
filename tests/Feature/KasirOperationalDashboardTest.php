@@ -53,7 +53,7 @@ class KasirOperationalDashboardTest extends TestCase
             ->assertSee('Perlu Tindakan Kasir')->assertSee('Siap Diproses Kasir')->assertSee('Belum Lunas')
             ->assertSee('Ringkasan Pembayaran Hari Ini');
         $xpath = $this->xpath($response->getContent());
-        $this->assertSame(1, $xpath->query('//a[@href="'.route('kasir.pendaftaran.index').'#queue-section" and normalize-space(.)="Lihat Semua Antrean"]')->length);
+        $this->assertSame(1, $xpath->query('//a[@href="'.route('kasir.antrean.index').'" and normalize-space(.)="Lihat Semua Antrean"]')->length);
         $this->assertDatabaseCount('visit_registrations', 0);
         $this->assertDatabaseCount('transaksi_penjualans', 0);
         $this->assertDatabaseCount('pembayarans', 0);

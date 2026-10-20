@@ -93,6 +93,14 @@ class VisitRegistration extends Model
         ];
     }
 
+    public function isExpiredReservation(): bool
+    {
+        return $this->source === self::SOURCE_RESERVATION
+            && $this->attendance_status === self::ATTENDANCE_NOT_ARRIVED
+            && $this->session_end_at !== null
+            && $this->session_end_at <= now(config('app.timezone'));
+    }
+
     public static function sources(): array
     {
         return self::SOURCES;

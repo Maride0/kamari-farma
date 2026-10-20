@@ -20,6 +20,7 @@
             ],
             'Operasional' => [
                 ['label' => 'Pendaftaran', 'route' => 'kasir.pendaftaran.index', 'active' => 'kasir.pendaftaran.*', 'icon' => 'clipboard'],
+                ['label' => 'Antrean', 'route' => 'kasir.antrean.index', 'active' => 'kasir.antrean.*', 'icon' => 'queue'],
                 ['label' => 'POS', 'route' => 'kasir.pos.index', 'active' => 'kasir.pos.*', 'icon' => 'cart'],
                 ['label' => 'Riwayat', 'route' => 'kasir.riwayat.index', 'active' => 'kasir.riwayat.*', 'icon' => 'history'],
             ],

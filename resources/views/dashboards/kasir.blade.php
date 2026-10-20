@@ -5,14 +5,6 @@
             <a href="{{ route('kasir.pos.index') }}" class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Buka POS</a>
         </x-slot>
     </x-ui.page-header>
-    @if (session('success'))
-        <p role="status" class="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{{ session('success') }}</p>
-    @endif
-    @if ($errors->any())
-        <div role="alert" class="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
-            @foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach
-        </div>
-    @endif
     @php
         $cards = [
             ['key' => 'registrations', 'label' => 'Pendaftaran Hari Ini', 'value' => $registrationsToday, 'badge' => 'Pendaftaran', 'support' => 'Kunjungan aktif hari ini', 'color' => 'bg-blue-50 text-blue-700', 'icon' => 'M8 3h8l4 4v14H4V3h4 M8 11h8 M8 15h5'],
@@ -40,19 +32,27 @@
             <x-ui.card>
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <h2 id="attention-title" class="font-semibold text-slate-900">Perlu Tindakan Kasir</h2>
-                    <a href="{{ route('kasir.pendaftaran.index') }}#queue-section" class="text-sm font-semibold text-blue-700 hover:text-blue-800">Lihat Semua Antrean</a>
+                    <a href="{{ route('kasir.antrean.index') }}" class="text-sm font-semibold text-blue-700 hover:text-blue-800">Lihat Semua Antrean</a>
                 </div>
                 <div class="mt-3 divide-y divide-slate-100">
                     @forelse ($attentionRows as $registration)
                         <div class="flex flex-wrap items-start justify-between gap-3 py-3" data-attention-registration="{{ $registration->id_registrasi }}">
+                            @if (! $registration->isExpiredReservation() && ($queueActions[$registration->id_registrasi]['label'] ?? null) === 'Tandai Hadir')
+                                <div class="w-full" data-reservation-checkin-card>
+                                    <p class="text-xs font-semibold text-slate-500">Reservasi</p>
+                                    @include('kasir.partials.reservation-details', ['reservation' => $registration, 'reservationQueueCode' => $queueCodes->format($registration)])
+                                    <p class="mt-3 text-xs text-slate-600">{{ \App\Services\KasirDashboardService::queueStatus($registration) }}</p>
+                                </div>
+                            @else
                             <div class="min-w-0"><p class="text-sm font-semibold text-slate-800">{{ $queueCodes->format($registration) }} · {{ $registration->pasien?->nama_pasien ?? '-' }}</p><p class="mt-1 text-xs text-slate-500">{{ $registration->dokter?->user?->name ?? $registration->id_dokter }} · {{ $registration->session_start_at->format('d-m-Y H:i') }}–{{ $registration->session_end_at->format('H:i') }}</p><p class="mt-1 text-xs text-slate-600">{{ \App\Services\KasirDashboardService::queueStatus($registration) }}</p></div>
+                            @endif
                             @include('dashboards.partials.kasir-queue-action')
                         </div>
                     @empty
                         <p class="py-2 text-sm text-slate-500">Belum ada tindakan kasir yang perlu ditangani.</p>
                     @endforelse
                 </div>
-                @if ($attentionCount > $attentionRows->count())<p class="mt-3 text-xs text-slate-500">{{ $attentionCount - $attentionRows->count() }} tindakan lainnya · <a href="{{ route('kasir.pendaftaran.index') }}" class="text-blue-700">Buka Pendaftaran</a></p>@endif
+                @if ($attentionCount > $attentionRows->count())<p class="mt-3 text-xs text-slate-500">{{ $attentionCount - $attentionRows->count() }} tindakan lainnya · <a href="{{ route('kasir.antrean.index') }}" class="text-blue-700">Lihat Semua Antrean</a></p>@endif
             </x-ui.card>
         </section>
 

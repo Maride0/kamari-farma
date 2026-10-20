@@ -37,42 +37,6 @@ class PendaftaranController extends Controller
             ->orderBy('id_dokter')
             ->get();
 
-        $reservations = VisitRegistration::query()
-            ->with(['pasien', 'dokter.user', 'rme'])
-            ->whereIn('queue_status', VisitRegistration::ACTIVE_QUEUE_STATUSES)
-            ->where(function ($query) use ($today, $at) {
-                $query->whereDate('service_date', '>=', $today)
-                    ->orWhere('session_end_at', '>', $at);
-            })
-            ->orderBy('service_date')
-            ->orderBy('session_start_at')
-            ->orderByRaw('COALESCE(queue_positioned_at, reserved_at, checked_in_at, created_at) asc')
-            ->orderBy('queue_number')
-            ->orderBy('id_registrasi')
-            ->limit(50)
-            ->get();
-
-        // Queue numbers are scoped to this exact doctor/date/session occurrence;
-        // grouping uses the same stored snapshot identity and never renumbers rows.
-        $reservationGroups = $reservations
-            ->groupBy(function (VisitRegistration $registration): string {
-                return implode('|', [
-                    $registration->id_dokter,
-                    $registration->service_date->toDateString(),
-                    $registration->session_start_at->format('Y-m-d H:i:s'),
-                    $registration->session_end_at->format('Y-m-d H:i:s'),
-                ]);
-            })
-            ->sortBy(function ($group): string {
-                $registration = $group->first();
-                return implode('|', [
-                    $registration->service_date->toDateString(),
-                    $registration->session_start_at->format('Y-m-d H:i:s'),
-                    $registration->dokter?->user?->name ?? $registration->id_dokter,
-                    $registration->id_dokter,
-                ]);
-            });
-
         $scheduleRows = $dokters->map(function ($doctor) use ($schedules, $capacity, $at) {
             $intervals = collect($schedules->today($doctor, $at))->map(function (array $interval) use ($doctor, $capacity) {
                 [$start, $end] = $capacity->occurrenceBounds($interval['schedule_id'], $interval['start'], $interval['start'], $interval['end']);
@@ -94,9 +58,8 @@ class PendaftaranController extends Controller
         });
         $onDuty = $scheduleRows->filter(fn ($row) => $row['current'] !== null);
 
-        $callableRegistrationIds = app(VisitRegistrationQueueService::class)->callableRegistrationIds($reservations);
 
-        return view('kasir.pendaftaran', compact('callableRegistrationIds', 'pasiens', 'dokters', 'reservations', 'reservationGroups', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
+        return view('kasir.pendaftaran', compact('pasiens', 'dokters', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
     }
 
     public function store(Request $request, VisitRegistrationService $registration): RedirectResponse
@@ -203,6 +166,7 @@ class PendaftaranController extends Controller
         RmeService $rmeService,
     ): RedirectResponse {
         try {
+            app(VisitRegistrationQueueService::class)->assertReservationNotExpired($registration);
             $registration->load('rme');
             if ($registration->rme) {
                 if ($registration->rme->status_rme !== Rme::STATUS_DRAFT) {
@@ -226,6 +190,9 @@ class PendaftaranController extends Controller
     public function cancel(Rme $rme, RmeService $service): RedirectResponse
     {
         try {
+            if ($rme->visitRegistration) {
+                app(VisitRegistrationQueueService::class)->assertReservationNotExpired($rme->visitRegistration);
+            }
             $service->cancel($rme, request()->user(), true);
         } catch (RuntimeException $e) {
             return back()->withErrors(['rme' => $e->getMessage()]);

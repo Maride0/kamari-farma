@@ -46,7 +46,7 @@ class QueuePresentationTest extends TestCase
         $otherSession = app(DoctorScheduleService::class)->save($other, ['weekday' => 2, 'start_time' => '20:00', 'end_time' => '23:00']);
         $this->registration($other, $otherSession, 'P5');
         $before = VisitRegistration::orderBy('id_registrasi')->get()->toJson();
-        $response = $this->actingAs(User::factory()->create(['role' => 'kasir', 'status' => 'active']))->get(route('kasir.pendaftaran.index'))->assertOk();
+        $response = $this->actingAs(User::factory()->create(['role' => 'kasir', 'status' => 'active']))->get(route('kasir.antrean.index'))->assertOk();
         $xpath = $this->xpath($response->getContent());
         $this->assertSame(2, $xpath->query('//section[@data-queue-doctor]')->length);
         $doctorSection = '//section[@data-queue-doctor="DKT001"]';
@@ -94,7 +94,7 @@ class QueuePresentationTest extends TestCase
             $this->assertSame($before[$i], $registration->refresh()->toArray());
         }
         $response->assertSee('Dokter: dr. Contoh');
-        $cashierHtml = $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))->assertOk()->getContent();
+        $cashierHtml = $this->actingAs($cashier)->get(route('kasir.antrean.index'))->assertOk()->getContent();
         $cashierXpath = $this->xpath($cashierHtml);
         foreach ([$first, $second] as $i => $registration) {
             $this->assertSame(['D01A001', 'D01B001'][$i], trim($cashierXpath->query('//tr[@data-registration-id="'.$registration->id_registrasi.'"]/td[1]')->item(0)->textContent));
@@ -119,7 +119,7 @@ class QueuePresentationTest extends TestCase
         $queue->requeue($first);
         $before = VisitRegistration::orderBy('id_registrasi')->get()->toJson();
         $cashier = User::factory()->create(['role' => 'kasir', 'status' => 'active']);
-        $cashierHtml = $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))->assertOk()->getContent();
+        $cashierHtml = $this->actingAs($cashier)->get(route('kasir.antrean.index'))->assertOk()->getContent();
         $xpath = $this->xpath($cashierHtml);
         $rows = $xpath->query('//section[@data-queue-group]//tbody/tr');
         $this->assertSame([$second->id_registrasi, $first->id_registrasi], array_map(fn ($row) => $row->getAttribute('data-registration-id'), iterator_to_array($rows)));
@@ -203,7 +203,7 @@ class QueuePresentationTest extends TestCase
         $queue->checkIn($salma);
         $before = VisitRegistration::orderBy('id_registrasi')->get()->toJson();
         $cashier = User::factory()->create(['role' => 'kasir', 'status' => 'active']);
-        $response = $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))->assertOk()->assertDontSee('Waktu Masuk')->assertDontSee('data-queue-entry-time', false);
+        $response = $this->actingAs($cashier)->get(route('kasir.antrean.index'))->assertOk()->assertDontSee('Waktu Masuk')->assertDontSee('data-queue-entry-time', false);
         $xpath = $this->xpath($response->getContent());
         $blocks = $xpath->query('//section[@data-queue-group]');
         $this->assertSame([(string) $alyaSession->id, (string) $alyaLater->id, (string) $firstSession->id, (string) $laterSession->id], array_map(fn ($block) => $block->getAttribute('data-schedule-id'), iterator_to_array($blocks)));
@@ -221,7 +221,7 @@ class QueuePresentationTest extends TestCase
 
         // Changing queue-position timestamps must not move doctor/session blocks.
         $salma->update(['queue_positioned_at' => $maryam->refresh()->queue_positioned_at]);
-        $tied = $this->actingAs($cashier)->get(route('kasir.pendaftaran.index'))->assertOk();
+        $tied = $this->actingAs($cashier)->get(route('kasir.antrean.index'))->assertOk();
         $tiedBlocks = $this->xpath($tied->getContent())->query('//section[@data-queue-group]');
         $this->assertSame([(string) $alyaSession->id, (string) $alyaLater->id, (string) $firstSession->id, (string) $laterSession->id], array_map(fn ($block) => $block->getAttribute('data-schedule-id'), iterator_to_array($tiedBlocks)));
     }
