@@ -109,13 +109,17 @@
                 })();
             </script>
 
+            @php
+                $queueNumbers = \App\View\QueueNumber::forRegistrations($reservations, session('reservation_success.id_registrasi'));
+            @endphp
+
             @if (session('reservation_success'))
                 @php
                     $reservationSuccess = session('reservation_success');
                 @endphp
                 <div class="rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-800">
                     <p class="font-semibold">Reservasi berhasil.</p>
-                    <p class="mt-1">ID Reservasi: <span class="font-mono">{{ $reservationSuccess['id_registrasi'] }}</span> · Nomor Antrean: <strong>{{ $reservationSuccess['queue_number'] }}</strong></p>
+                    <p class="mt-1">ID Reservasi: <span class="font-mono">{{ $reservationSuccess['id_registrasi'] }}</span> · Nomor Antrean: <strong>{{ $queueNumbers->formatId($reservationSuccess['id_registrasi'], $reservationSuccess['queue_number']) }}</strong></p>
                     <p>{{ $reservationSuccess['doctor'] }} · {{ $reservationSuccess['service_date'] }} · {{ $reservationSuccess['session'] }}</p>
                 </div>
             @endif
@@ -126,52 +130,58 @@
                     <div class="mt-4 rounded-lg border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">Belum ada antrean pada sesi yang sedang aktif.</div>
                 @else
                     <div class="mt-4 space-y-5">
-                        @foreach ($reservationGroups as $group)
-                            @php
-                                $session = $group->first();
-                            @endphp
-                            <section class="overflow-hidden rounded-lg border border-slate-200" data-queue-group>
-                                <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-4 py-3">
-                                    <div>
-                                        <h4 class="font-semibold text-slate-800">{{ $session->dokter?->user?->name ?? $session->id_dokter }}</h4>
-                                        <p class="mt-1 text-xs text-slate-500">{{ $session->service_date->format('d-m-Y') }} · {{ $session->session_start_at->format('H:i') }}–{{ $session->session_end_at->format('H:i') }}</p>
-                                    </div>
-                                    <span class="text-xs text-slate-500">{{ $group->count() }} pasien</span>
-                                </div>
-                                <div class="overflow-x-auto"><table class="min-w-full divide-y divide-slate-200 text-sm"><thead class="bg-white"><tr><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Antrean</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Pasien</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Status</th><th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Aksi</th></tr></thead><tbody class="divide-y divide-slate-100 bg-white">
-                                    @foreach ($group as $registration)
-                                        @php
-                                            $attendanceLabel = $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED ? 'Hadir' : 'Belum Hadir';
-                                            $queueLabel = match ($registration->queue_status) {
-                                                \App\Models\VisitRegistration::QUEUE_WAITING => 'Menunggu',
-                                                \App\Models\VisitRegistration::QUEUE_CALLED => 'Dipanggil',
-                                                \App\Models\VisitRegistration::QUEUE_SKIPPED => 'Dilewati',
-                                                \App\Models\VisitRegistration::QUEUE_IN_SERVICE => 'Sedang Diperiksa',
-                                                default => 'Tidak Aktif',
-                                            };
-                                        @endphp
-                                        <tr data-registration-id="{{ $registration->id_registrasi }}"><td class="px-4 py-3 font-semibold text-slate-700">{{ $registration->queue_number }}</td><td class="px-4 py-3 text-slate-700">{{ $registration->pasien?->nama_pasien ?? '-' }}</td><td class="px-4 py-3 text-slate-700">{{ $attendanceLabel }} · {{ $queueLabel }}</td><td class="px-4 py-3 text-right"><div class="flex flex-wrap justify-end gap-2">
-                                            <?php if ($registration->source === \App\Models\VisitRegistration::SOURCE_RESERVATION && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_NOT_ARRIVED && in_array($registration->queue_status, \App\Models\VisitRegistration::ACTIVE_QUEUE_STATUSES, true)): ?>
-                                                <button type="button" data-open-attendance-modal data-check-in-url="{{ route('kasir.pendaftaran.registration.check-in', $registration) }}" data-registration-id="{{ $registration->id_registrasi }}" data-patient="{{ $registration->pasien?->nama_pasien ?? '-' }}" data-doctor="{{ $registration->dokter?->user?->name ?? $registration->id_dokter }}" data-session="{{ $registration->service_date->format('d-m-Y').' · '.$registration->session_start_at->format('H:i').'–'.$registration->session_end_at->format('H:i') }}" data-queue="{{ $registration->queue_number }}" class="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white">Tandai Hadir</button>
-                                            <?php endif; ?>
-                                            <?php if ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_WAITING && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED && in_array($registration->id_registrasi, $callableRegistrationIds, true)): ?>
-                                                <form method="POST" action="{{ route('kasir.pendaftaran.registration.call', $registration) }}">@csrf<button type="submit" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Panggil</button></form>
-                                            <?php elseif ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_CALLED && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED): ?>
-                                                <form method="POST" action="{{ route('kasir.pendaftaran.registration.skip', $registration) }}">@csrf<button type="submit" class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">Lewati</button></form>
-                                            <?php elseif ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_SKIPPED && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED): ?>
-                                                <form method="POST" action="{{ route('kasir.pendaftaran.registration.requeue', $registration) }}">@csrf<button type="submit" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Masukkan Kembali</button></form>
-                                            <?php endif; ?>
-                                            <?php if ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_WAITING && (! $registration->rme || $registration->rme->status_rme === \App\Models\Rme::STATUS_DRAFT)): ?>
+                        @foreach ($reservationGroups->groupBy(fn ($group) => $group->first()->id_dokter) as $doctorId => $doctorSessions)
+                            <section class="space-y-3" data-queue-doctor="{{ $doctorId }}">
+                                <h4 class="font-semibold text-slate-800">{{ $doctorSessions->first()->first()->dokter?->user?->name ?? $doctorId }}</h4>
+                                @foreach ($doctorSessions as $group)
+                                    @php
+                                        $session = $group->first();
+                                    @endphp
+                                    <section class="overflow-hidden rounded-lg border border-slate-200" data-queue-group data-schedule-id="{{ $session->doctor_practice_schedule_id }}" data-service-date="{{ $session->service_date->toDateString() }}">
+                                        <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-4 py-3">
+                                            <div>
+                                                <h5 class="text-sm font-semibold text-slate-800">Sesi {{ $session->session_start_at->format('H:i') }}–{{ $session->session_end_at->format('H:i') }}@if (! $session->session_start_at->isSameDay($session->session_end_at)) (+1 hari)@endif</h5>
+                                                <p class="mt-1 text-xs text-slate-500">{{ $session->service_date->format('d-m-Y') }}</p>
+                                            </div>
+                                            <span class="text-xs text-slate-500">{{ $group->count() }} pasien</span>
+                                        </div>
+                                        <div class="overflow-x-auto"><table class="min-w-full divide-y divide-slate-200 text-sm"><thead class="bg-white"><tr><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Antrean</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Pasien</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">Status</th><th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-600">Aksi</th></tr></thead><tbody class="divide-y divide-slate-100 bg-white">
+                                            @foreach ($group as $registration)
                                                 @php
-                                                    $cancelUrl = $registration->rme
-                                                        ? route('kasir.pendaftaran.cancel', $registration->rme)
-                                                        : route('kasir.pendaftaran.registration.cancel', $registration);
+                                                    $attendanceLabel = $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED ? 'Hadir' : 'Belum Hadir';
+                                                    $queueLabel = match ($registration->queue_status) {
+                                                        \App\Models\VisitRegistration::QUEUE_WAITING => 'Menunggu',
+                                                        \App\Models\VisitRegistration::QUEUE_CALLED => 'Dipanggil',
+                                                        \App\Models\VisitRegistration::QUEUE_SKIPPED => 'Dilewati',
+                                                        \App\Models\VisitRegistration::QUEUE_IN_SERVICE => 'Sedang Diperiksa',
+                                                        \App\Models\VisitRegistration::QUEUE_COMPLETED => 'Selesai',
+                                                        default => 'Tidak Aktif',
+                                                    };
                                                 @endphp
-                                                <button type="button" data-open-cancellation-modal data-cancel-url="{{ $cancelUrl }}" data-registration-id="{{ $registration->id_registrasi }}" data-patient="{{ $registration->pasien?->nama_pasien ?? '-' }}" data-doctor="{{ $registration->dokter?->user?->name ?? $registration->id_dokter }}" data-session="{{ $registration->service_date->format('d-m-Y').' · '.$registration->session_start_at->format('H:i').'–'.$registration->session_end_at->format('H:i') }}" data-queue="{{ $registration->queue_number }}" class="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50">Batalkan Kunjungan</button>
-                                            <?php endif; ?>
-                                        </div></td></tr>
-                                    @endforeach
-                                </tbody></table></div>
+                                                <tr data-registration-id="{{ $registration->id_registrasi }}"><td class="px-4 py-3 font-semibold text-slate-700">{{ $queueNumbers->format($registration) }}</td><td class="px-4 py-3 text-slate-700">{{ $registration->pasien?->nama_pasien ?? '-' }}</td><td class="px-4 py-3 text-slate-700">{{ $attendanceLabel }} • {{ $queueLabel }}</td><td class="px-4 py-3 text-right"><div class="flex flex-wrap justify-end gap-2">
+                                                    <?php if ($registration->source === \App\Models\VisitRegistration::SOURCE_RESERVATION && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_NOT_ARRIVED && in_array($registration->queue_status, \App\Models\VisitRegistration::ACTIVE_QUEUE_STATUSES, true)): ?>
+                                                        <button type="button" data-open-attendance-modal data-check-in-url="{{ route('kasir.pendaftaran.registration.check-in', $registration) }}" data-registration-id="{{ $registration->id_registrasi }}" data-patient="{{ $registration->pasien?->nama_pasien ?? '-' }}" data-doctor="{{ $registration->dokter?->user?->name ?? $registration->id_dokter }}" data-session="{{ $registration->service_date->format('d-m-Y').' · '.$registration->session_start_at->format('H:i').'–'.$registration->session_end_at->format('H:i') }}" data-queue="{{ $queueNumbers->format($registration) }}" class="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white">Tandai Hadir</button>
+                                                    <?php endif; ?>
+                                                    <?php if ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_WAITING && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED && in_array($registration->id_registrasi, $callableRegistrationIds, true)): ?>
+                                                        <form method="POST" action="{{ route('kasir.pendaftaran.registration.call', $registration) }}">@csrf<button type="submit" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Panggil</button></form>
+                                                    <?php elseif ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_CALLED && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED): ?>
+                                                        <form method="POST" action="{{ route('kasir.pendaftaran.registration.skip', $registration) }}">@csrf<button type="submit" class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">Lewati</button></form>
+                                                    <?php elseif ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_SKIPPED && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED): ?>
+                                                        <form method="POST" action="{{ route('kasir.pendaftaran.registration.requeue', $registration) }}">@csrf<button type="submit" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Masukkan Kembali</button></form>
+                                                    <?php endif; ?>
+                                                    <?php if ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_WAITING && (! $registration->rme || $registration->rme->status_rme === \App\Models\Rme::STATUS_DRAFT)): ?>
+                                                        @php
+                                                            $cancelUrl = $registration->rme
+                                                                ? route('kasir.pendaftaran.cancel', $registration->rme)
+                                                                : route('kasir.pendaftaran.registration.cancel', $registration);
+                                                        @endphp
+                                                        <button type="button" data-open-cancellation-modal data-cancel-url="{{ $cancelUrl }}" data-registration-id="{{ $registration->id_registrasi }}" data-patient="{{ $registration->pasien?->nama_pasien ?? '-' }}" data-doctor="{{ $registration->dokter?->user?->name ?? $registration->id_dokter }}" data-session="{{ $registration->service_date->format('d-m-Y').' · '.$registration->session_start_at->format('H:i').'–'.$registration->session_end_at->format('H:i') }}" data-queue="{{ $queueNumbers->format($registration) }}" class="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50">Batalkan Kunjungan</button>
+                                                    <?php endif; ?>
+                                                </div></td></tr>
+                                            @endforeach
+                                        </tbody></table></div>
+                                    </section>
+                                @endforeach
                             </section>
                         @endforeach
                     </div>

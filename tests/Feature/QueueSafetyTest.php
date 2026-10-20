@@ -64,6 +64,8 @@ class QueueSafetyTest extends TestCase
         $before = VisitRegistration::orderBy('id_registrasi')->get()->toJson();
         $html = $this->page();
         $this->assertSame([$first->id_registrasi], $this->visibleCalls($html));
+        $this->assertStringContainsString('D01A002', $html);
+        $this->assertStringContainsString('Hadir • Menunggu', $html);
         $this->assertStringNotContainsString('Waktu Masuk', $html);
         $this->actingAs($this->cashier)->post(route('kasir.pendaftaran.registration.call', $second))->assertSessionHasErrors('registration');
         $this->assertSame($before, VisitRegistration::orderBy('id_registrasi')->get()->toJson());
@@ -89,6 +91,7 @@ class QueueSafetyTest extends TestCase
         $before = VisitRegistration::orderBy('id_registrasi')->get()->toJson();
         $html = $this->page();
         $this->assertSame([], $this->visibleCalls($html));
+        $this->assertStringContainsString($crossSession ? 'D01B001' : 'D01A002', $html);
         $this->actingAs($this->cashier)->post(route('kasir.pendaftaran.registration.call', $next))->assertSessionHasErrors('registration');
         $this->assertSame($before, VisitRegistration::orderBy('id_registrasi')->get()->toJson());
     }

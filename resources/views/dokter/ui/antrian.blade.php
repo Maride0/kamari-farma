@@ -1,6 +1,9 @@
 @extends('dokter.ui.layout')
 
 @section('content')
+    @php
+        $queueNumbers = \App\View\QueueNumber::forRegistrations($rmes->pluck('visitRegistration')->filter());
+    @endphp
     <div class="mb-6">
         <h1 class="text-2xl font-bold text-slate-900">Antrian</h1>
         <p class="mt-1 text-sm text-slate-600">
@@ -60,11 +63,13 @@
         </div>
     </form>
 
-    <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+    <p class="mb-3 text-sm font-semibold text-slate-700">Dokter: {{ auth()->user()->name }}</p>
+    <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         <table class="min-w-full divide-y divide-slate-200">
             <thead class="bg-slate-50">
                 <tr>
                     <th class="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Tanggal</th>
+                    <th class="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Antrean / Sesi</th>
                     <th class="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Pasien</th>
                     <th class="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Telepon</th>
                     <th class="px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Waktu Daftar</th>
@@ -87,9 +92,18 @@
                         $today = now()->toDateString();
                         $isOverdue = ! $isFinal && $visitDate && $visitDate->toDateString() < $today;
                     @endphp
-                    <tr class="hover:bg-slate-50 transition-colors">
+                    <tr class="hover:bg-slate-50 transition-colors" data-rme-id="{{ $rme->id_rme }}">
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">
                             {{ $visitDate?->format('d/m/Y') ?? '-' }}
+                        </td>
+                        <td class="px-6 py-4 text-sm text-slate-700" data-queue-context>
+                            @if ($registration = $rme->visitRegistration)
+                                <p class="font-semibold tabular-nums">{{ $queueNumbers->format($registration) }}</p>
+                                <p class="mt-1 whitespace-nowrap text-xs text-slate-500">Sesi {{ $registration->session_start_at->format('H:i') }}–{{ $registration->session_end_at->format('H:i') }}@if (! $registration->session_start_at->isSameDay($registration->session_end_at)) (+1 hari)@endif</p>
+                                <p class="text-xs text-slate-500">{{ $registration->service_date->format('d-m-Y') }}</p>
+                            @else
+                                <span class="text-xs text-slate-500">Tanpa registrasi antrean</span>
+                            @endif
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap">
                             <div class="font-semibold text-slate-900">{{ $displayName }}</div>
@@ -146,7 +160,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td class="px-6 py-12 text-center text-slate-500" colspan="6">
+                        <td class="px-6 py-12 text-center text-slate-500" colspan="7">
                             <div class="text-sm">Belum ada pasien di antrian.</div>
                         </td>
                     </tr>

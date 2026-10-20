@@ -215,7 +215,7 @@ class PhoneReservationTest extends TestCase
             ->assertSee('data-cancel-url="'.route('kasir.pendaftaran.registration.cancel', $registration).'"', false)
             ->assertSee('data-patient="'.$patient->nama_pasien.'"', false)
             ->assertSee('data-doctor="'.$doctor->user->name.'"', false)
-            ->assertSee('data-queue="'.$registration->queue_number.'"', false)
+            ->assertSee('data-queue="'.\App\View\QueueNumber::forRegistrations([$registration])->format($registration).'"', false)
             ->assertSee('Batalkan Kunjungan?')
             ->assertSee('Pastikan data reservasi sesuai dengan pasien yang datang.')
             ->assertSee('data-check-in-url="'.route('kasir.pendaftaran.registration.check-in', $registration).'"', false);
@@ -255,7 +255,7 @@ class PhoneReservationTest extends TestCase
 
         $this->assertSame(3, substr_count($html, 'data-queue-group'));
         $this->assertSame(3, substr_count($html, '>'.$patient->nama_pasien.'</td>'));
-        $this->assertSame(3, substr_count($html, '>1</td>'));
+        $this->assertSame(3, substr_count($html, '>001</td>'));
         $this->assertStringContainsString('dr. Ario', $html);
         $this->assertStringContainsString('dr. Raka', $html);
         $this->assertGreaterThanOrEqual(2, substr_count($html, '08:00–11:00'));
