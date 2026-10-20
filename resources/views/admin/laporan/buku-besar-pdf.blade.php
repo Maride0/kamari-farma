@@ -23,7 +23,9 @@
 </head>
 <body>
     {{-- Same facility-name convention/source as the existing General Journal PDF. --}}
-    <div class="facility-header"><h1>APOTEK KAMARI FARMA</h1><h1>BUKU BESAR</h1></div>
+    <div class="facility-header">
+        @include('shared.reports.facility-logo')
+        <h1>APOTEK KAMARI FARMA</h1><h1>BUKU BESAR</h1></div>
     <p>Periode: {{ $periodLabel }}</p>
     @if (filled($filters['q'] ?? null)) <p>Pencarian: {{ $filters['q'] }}</p> @endif
     <p class="account-heading">Akun: {{ $accountLabel }}</p>

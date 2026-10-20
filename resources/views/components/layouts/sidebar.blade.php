@@ -113,6 +113,9 @@
     class="sticky top-0 hidden h-screen border-r border-slate-200 bg-white lg:flex lg:w-64 lg:flex-col [.sidebar-collapsed_&]:lg:w-20"
 >
     <div class="flex h-full flex-col px-4 py-6">
+        <div class="mb-4 flex justify-center [.sidebar-collapsed_&]:hidden" data-pharmacy-brand>
+            <x-application-logo class="h-auto w-40 max-w-full" />
+        </div>
         <div class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 justify-start [.sidebar-collapsed_&]:justify-center">
             <div class="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-sm font-semibold text-white">
                 {{ Str::upper(Str::substr($user?->name ?? 'U', 0, 1)) }}

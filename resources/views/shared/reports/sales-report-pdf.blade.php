@@ -68,6 +68,7 @@
     </head>
     <body>
         <div class="header full-facility-header">
+            @include('shared.reports.facility-logo')
             <h1>LAPORAN PENJUALAN</h1>
             <div class="sub">Apotek Kamari Farma</div>
             <div class="period">Periode Pembayaran: {{ $periodLabel }}</div>

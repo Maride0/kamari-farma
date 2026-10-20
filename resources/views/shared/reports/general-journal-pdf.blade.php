@@ -190,6 +190,7 @@
 </head>
 <body>
     <div class="report-header facility-header">
+        @include('shared.reports.facility-logo')
         <div class="report-title">APOTEK KAMARI FARMA</div>
         <div class="report-title">LAPORAN JURNAL UMUM</div>
         <div class="report-subtitle">Periode: {{ $formatPeriod($periodFrom) }} s/d {{ $formatPeriod($periodTo) }}</div>

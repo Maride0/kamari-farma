@@ -29,6 +29,7 @@
 </head>
 <body>
     <header class="facility-header">
+        @include('shared.reports.facility-logo')
         <div class="facility-name">{{ $facility['name'] }}</div>
         @if ($facility['address'] !== '') <p class="text">{{ $facility['address'] }}</p> @endif
         @if ($facility['phone'] !== '') <p>Telp. Apotek: {{ $facility['phone'] }}</p> @endif

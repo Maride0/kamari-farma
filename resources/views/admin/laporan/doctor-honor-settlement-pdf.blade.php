@@ -29,6 +29,7 @@
 </head>
 <body>
     <div class="header facility-header">
+        @include('shared.reports.facility-logo')
         <h2>{{ $settlement->facility_name_snapshot }}</h2>
         @if (filled($settlement->facility_address_snapshot))<p class="multiline">{{ $settlement->facility_address_snapshot }}</p>@endif
         @if (filled($settlement->facility_phone_snapshot))<p>Telp: {{ $settlement->facility_phone_snapshot }}</p>@endif

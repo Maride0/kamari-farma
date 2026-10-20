@@ -1,6 +1,7 @@
 @props([
     'title' => null,
     'hideToggle' => false,
+    'showBrand' => false,
 ])
 
 @php
@@ -11,6 +12,9 @@
 <header class="border-b border-slate-200 bg-white">
     <div class="flex h-14 items-center justify-between px-4 sm:px-6 lg:px-8">
         <div class="flex items-center gap-3">
+            @if ($showBrand)
+                <x-application-logo class="h-10 w-20 shrink-0 sm:w-24" />
+            @endif
             <div>
                 <p class="text-sm font-semibold text-slate-900">{{ $title ?? 'Kasir' }}</p>
                 <p class="text-xs text-slate-500">{{ $roleLabel }}</p>
