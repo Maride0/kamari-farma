@@ -78,7 +78,7 @@ class KamariBrandingTest extends TestCase
         if ($view) {
             $html = view($view, $document)->render();
             $this->assertSame(1, substr_count($html, public_path('images/logo-kamari.png')));
-            $this->assertStringContainsString('width: 32mm; height: auto;', $html);
+            $this->assertStringContainsString($kind === 'prescription' ? 'width: 25mm; height: auto;' : 'width: 32mm; height: auto;', $html);
         }
         $callback = $pdf->getDomPDF()->getCallbacks()['end_document'][0];
         $images = [];

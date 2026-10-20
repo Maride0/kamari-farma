@@ -11,17 +11,6 @@
 
     <div class="bg-slate-50 px-4 py-6 sm:px-6">
         <div class="mx-auto max-w-4xl space-y-4">
-            @if (session('success'))
-                <p class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{{ session('success') }}</p>
-            @endif
-            @if ($errors->any())
-                <ul class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700" role="alert">
-                    @foreach ($errors->all() as $error)
-                        <li>{{ $error }}</li>
-                    @endforeach
-                </ul>
-            @endif
-
             <div class="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
                 <p>Jadwal berulang setiap minggu. Dokter dapat memiliki lebih dari satu jam praktik dalam satu hari.</p>
             </div>

@@ -14,14 +14,16 @@ class AntreanController extends Controller
     {
         $at = $schedules->now();
         $today = $at->toDateString();
-        $reservations = VisitRegistration::query()
+        $operational = VisitRegistration::query()
             ->with(['pasien', 'dokter.user', 'rme'])
             ->whereIn('queue_status', VisitRegistration::ACTIVE_QUEUE_STATUSES)
             ->where(function ($query) use ($today, $at) {
                 $query->whereDate('service_date', '>=', $today)
                     ->orWhere('session_end_at', '>=', $at->startOfDay());
-            })
-            ->orderBy('service_date')
+            });
+        $queueKpis = (clone $operational)->withoutEagerLoads()->selectRaw("COALESCE(SUM(CASE WHEN attendance_status = 'arrived' AND queue_status = 'waiting' THEN 1 ELSE 0 END),0) AS waiting, COALESCE(SUM(CASE WHEN queue_status = 'called' THEN 1 ELSE 0 END),0) AS called, COALESCE(SUM(CASE WHEN queue_status = 'in_service' THEN 1 ELSE 0 END),0) AS examining")
+            ->selectRaw("COALESCE(SUM(CASE WHEN source = 'reservation' AND attendance_status = 'not_arrived' AND session_end_at > ? THEN 1 ELSE 0 END),0) AS absent", [$at])->first();
+        $reservations = $operational->orderBy('service_date')
             ->orderBy('session_start_at')
             ->orderByRaw('COALESCE(queue_positioned_at, reserved_at, checked_in_at, created_at) asc')
             ->orderBy('queue_number')
@@ -52,6 +54,6 @@ class AntreanController extends Controller
 
         $callableRegistrationIds = $queue->callableRegistrationIds($reservations);
 
-        return view('kasir.antrean', compact('reservations', 'reservationGroups', 'callableRegistrationIds', 'at'));
+        return view('kasir.antrean', compact('reservations', 'reservationGroups', 'callableRegistrationIds', 'at', 'queueKpis'));
     }
 }

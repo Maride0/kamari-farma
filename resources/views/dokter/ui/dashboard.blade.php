@@ -116,15 +116,16 @@
 
     @php
         $prescriptionCards = [
-            ['key' => 'draft', 'label' => 'e-Resep Draft', 'support' => '7 hari terakhir', 'badge' => 'Draft', 'color' => 'bg-amber-50 text-amber-800', 'badgeColor' => 'bg-amber-100 text-amber-800', 'icon' => 'M8 3h8l4 4v14H4V3h4 M8 11h8 M8 15h5'],
-            ['key' => 'final', 'label' => 'e-Resep Final', 'support' => '7 hari terakhir', 'badge' => 'Final', 'color' => 'bg-emerald-50 text-emerald-700', 'badgeColor' => 'bg-emerald-100 text-emerald-700', 'icon' => 'M8 3h8l4 4v14H4V3h4 M8 13l3 3 5-6'],
-            ['key' => 'patients_today', 'label' => 'Pasien dengan e-Resep', 'support' => 'Hari ini', 'badge' => 'Pasien', 'color' => 'bg-blue-50 text-blue-700', 'badgeColor' => 'bg-blue-100 text-blue-700', 'icon' => 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a8 8 0 0 1 16 0v2'],
-            ['key' => 'racikan', 'label' => 'e-Resep Racikan', 'support' => '7 hari terakhir', 'badge' => 'Racikan', 'color' => 'bg-teal-50 text-teal-700', 'badgeColor' => 'bg-teal-100 text-teal-700', 'icon' => 'M9 3h6 M10 3v7L4 20h16l-6-10V3 M8 15h8'],
+            ['key' => 'draft', 'label' => 'e-Resep Draft', 'support' => 'Hari Ini', 'badge' => 'Draft', 'color' => 'bg-amber-50 text-amber-800', 'badgeColor' => 'bg-amber-100 text-amber-800', 'icon' => 'M8 3h8l4 4v14H4V3h4 M8 11h8 M8 15h5'],
+            ['key' => 'final', 'label' => 'e-Resep Final', 'support' => 'Hari Ini', 'badge' => 'Final', 'color' => 'bg-emerald-50 text-emerald-700', 'badgeColor' => 'bg-emerald-100 text-emerald-700', 'icon' => 'M8 3h8l4 4v14H4V3h4 M8 13l3 3 5-6'],
+            ['key' => 'patients_today', 'label' => 'Pasien dengan e-Resep', 'support' => 'Hari Ini', 'badge' => 'Pasien', 'color' => 'bg-blue-50 text-blue-700', 'badgeColor' => 'bg-blue-100 text-blue-700', 'icon' => 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a8 8 0 0 1 16 0v2'],
+            ['key' => 'racikan', 'label' => 'e-Resep Racikan', 'support' => 'Hari Ini', 'badge' => 'Racikan', 'color' => 'bg-teal-50 text-teal-700', 'badgeColor' => 'bg-teal-100 text-teal-700', 'icon' => 'M9 3h6 M10 3v7L4 20h16l-6-10V3 M8 15h8'],
         ];
+        $periodLabels = ['today' => 'Hari Ini', '7d' => '7 Hari', '30d' => '30 Hari', 'year' => 'Tahun Ini'];
         $weeklyMaximum = max(1, max(array_column($analytics['consultations'], 'count')));
         $weeklyTicks = array_unique([0, intdiv($weeklyMaximum, 2), $weeklyMaximum]);
         $weeklyCoordinates = collect($analytics['consultations'])->map(fn ($point, $index) => [
-            'x' => 40 + $index * 80,
+            'x' => count($analytics['consultations']) === 1 ? 280 : 40 + $index * 480 / (count($analytics['consultations']) - 1),
             'y' => 150 - ($point['count'] / $weeklyMaximum) * 120,
             'count' => $point['count'],
         ]);
@@ -151,12 +152,20 @@
         <p class="mt-2 text-xs text-slate-500">Berdasarkan tanggal dokumen resep. Pasien dihitung satu kali per hari; racikan dihitung per e-Resep.</p>
     </section>
 
-    <section class="mt-8 grid gap-6 lg:grid-cols-2" aria-label="Analitik klinis 7 hari terakhir">
+    <section class="mt-8 grid gap-6 lg:grid-cols-2" aria-label="Analitik klinis">
         <x-ui.card class="min-w-0">
-            <h2 id="weekly-consultation-heading" class="text-base font-semibold text-slate-900">Konsultasi Mingguan</h2>
-            <p class="mt-1 text-xs text-slate-500">Jumlah RME final berdasarkan tanggal kunjungan · 7 hari terakhir</p>
+            <h2 id="weekly-consultation-heading" class="text-base font-semibold text-slate-900">Tren Konsultasi</h2>
+            <form method="GET" action="{{ route('dokter.ui.dashboard') }}" class="mt-2 flex items-center gap-2">
+                <input type="hidden" name="diagnosis_period" value="{{ $analytics['diagnosis_period'] }}">
+                <label for="consultation-period" class="sr-only">Periode konsultasi</label>
+                <select id="consultation-period" name="consultation_period" class="rounded-lg border border-slate-300 px-2 py-1 text-xs">
+                    @foreach ($periodLabels as $value => $label)<option value="{{ $value }}" @selected($analytics['consultation_period'] === $value)>{{ $label }}</option>@endforeach
+                </select>
+                <button type="submit" class="text-xs font-semibold text-blue-700">Terapkan</button>
+            </form>
+            <p class="mt-1 text-xs text-slate-500">Jumlah RME final berdasarkan tanggal kunjungan</p>
             <svg class="mt-5 h-auto w-full text-blue-700" viewBox="0 0 560 175" role="img" aria-labelledby="weekly-consultation-heading weekly-consultation-description" data-consultation-chart>
-                <desc id="weekly-consultation-description">Garis menghubungkan tujuh jumlah kunjungan harian tanpa penghalusan. Tanggal dan nilai lengkap tercantum pada tabel di bawah.</desc>
+                <desc id="weekly-consultation-description">Garis menghubungkan jumlah kunjungan per periode tanpa penghalusan. Tanggal dan nilai lengkap tercantum pada tabel di bawah.</desc>
                 @foreach ($weeklyTicks as $tick)
                     @php $tickY = 150 - ($tick / $weeklyMaximum) * 120; @endphp
                     <line x1="40" y1="{{ $tickY }}" x2="520" y2="{{ $tickY }}" class="stroke-slate-200" stroke-width="1" />
@@ -167,12 +176,12 @@
                     <circle cx="{{ $point['x'] }}" cy="{{ $point['y'] }}" r="4" class="fill-blue-700" />
                 @endforeach
             </svg>
-            <table class="mt-2 w-full table-fixed text-center text-xs" data-consultation-values>
-                <caption class="sr-only">Jumlah RME final per tanggal kunjungan, 7 hari terakhir</caption>
+            <div class="overflow-x-auto"><table class="mt-2 w-full table-fixed text-center text-xs" style="min-width: {{ count($analytics['consultations']) * 64 }}px" data-consultation-values>
+                <caption class="sr-only">Jumlah RME final per periode kunjungan</caption>
                 <thead><tr>
                     @foreach ($analytics['consultations'] as $point)
                         @php $pointDate = \Carbon\CarbonImmutable::parse($point['date'])->locale('id'); @endphp
-                        <th scope="col" class="px-1 py-1 font-medium text-slate-500"><time datetime="{{ $point['date'] }}"><span class="block">{{ $pointDate->isoFormat('ddd') }}</span><span class="block">{{ $pointDate->format('d/m') }}</span></time></th>
+                        <th scope="col" class="px-1 py-1 font-medium text-slate-500"><time datetime="{{ $point['date'] }}"><span class="block">{{ $analytics['consultation_period'] === 'year' ? $pointDate->isoFormat('MMM') : $pointDate->isoFormat('ddd') }}</span><span class="block">{{ $analytics['consultation_period'] === 'year' ? $pointDate->format('Y') : $pointDate->format('d/m') }}</span></time></th>
                     @endforeach
                 </tr></thead>
                 <tbody><tr>
@@ -180,15 +189,23 @@
                         <td class="px-1 py-1 text-sm font-semibold text-slate-900">{{ $point['count'] }}</td>
                     @endforeach
                 </tr></tbody>
-            </table>
+            </table></div>
             @if ($analytics['final_rme_count'] === 0)
-                <p class="mt-4 text-sm text-slate-500">Belum ada konsultasi selesai dalam 7 hari terakhir.</p>
+                <p class="mt-4 text-sm text-slate-500">Belum ada konsultasi selesai untuk periode ini.</p>
             @endif
         </x-ui.card>
 
         <x-ui.card class="min-w-0">
             <h2 class="text-base font-semibold text-slate-900">Ringkasan Diagnosis</h2>
-            <p class="mt-1 text-xs text-slate-500">5 diagnosis terbanyak · 7 hari terakhir</p>
+            <form method="GET" action="{{ route('dokter.ui.dashboard') }}" class="mt-2 flex items-center gap-2">
+                <input type="hidden" name="consultation_period" value="{{ $analytics['consultation_period'] }}">
+                <label for="diagnosis-period" class="sr-only">Periode diagnosis</label>
+                <select id="diagnosis-period" name="diagnosis_period" class="rounded-lg border border-slate-300 px-2 py-1 text-xs">
+                    @foreach ($periodLabels as $value => $label)<option value="{{ $value }}" @selected($analytics['diagnosis_period'] === $value)>{{ $label }}</option>@endforeach
+                </select>
+                <button type="submit" class="text-xs font-semibold text-blue-700">Terapkan</button>
+            </form>
+            <p class="mt-1 text-xs text-slate-500">5 diagnosis terbanyak · {{ $periodLabels[$analytics['diagnosis_period']] }}</p>
             @if ($analytics['diagnoses'])
                 <ol class="mt-5 space-y-4" aria-label="Diagnosis menurut jumlah RME final" data-diagnosis-bars>
                     @foreach ($analytics['diagnoses'] as $diagnosis)
@@ -204,7 +221,7 @@
                     @endforeach
                 </ol>
             @else
-                <p class="mt-6 text-sm text-slate-500">Belum ada data diagnosis untuk 7 hari terakhir.</p>
+                <p class="mt-6 text-sm text-slate-500">Belum ada data diagnosis untuk periode ini.</p>
             @endif
         </x-ui.card>
     </section>

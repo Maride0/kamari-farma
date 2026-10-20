@@ -30,11 +30,28 @@ class PrescriptionPdfLayoutTest extends TestCase
         $this->assertStringNotContainsString('position: fixed', $html);
     }
 
+    public function test_compact_header_and_identity_columns_keep_a_short_prescription_and_signature_on_one_page(): void
+    {
+        $document = self::document();
+        $document['items'] = array_slice($document['items'], 0, 1);
+        $document['compounds'] = [];
+        $html = view('dokter.ui.eresep_pdf', $document)->render();
+        foreach (['class="facility-table"', 'class="logo-cell"', 'class="facility-copy"', 'class="identity-columns"', 'class="patient-column"', 'class="doctor-column"'] as $marker) $this->assertStringContainsString($marker, $html);
+        foreach (['width: 27%; vertical-align: middle', 'width: 73%', 'width: 25mm; height: auto', 'font-size: 16pt; font-weight: bold', 'border-bottom: 1px solid #000', 'APOTEK LAYOUT TEST', 'Alamat Apotek untuk fixture cetak', '021-TEST', 'SIA-TEST'] as $value) {
+            $this->assertStringContainsString($value, $html);
+        }
+        [$pdf, $pages] = $this->renderPages($document);
+        $this->assertSame(1, $pdf->getDomPDF()->getCanvas()->get_page_count());
+        $this->assertSame(1, $this->pageWith($pages, 'Dokter Penulis Resep'));
+    }
+
     #[\PHPUnit\Framework\Attributes\DataProvider('ordinaryCounts')]
     public function test_multipage_pdf_keeps_racikan_and_signature_together_and_preserves_contents(int $ordinaryCount): void
     {
         $document = self::document();
         $document['items'] = array_slice($document['items'], 0, $ordinaryCount);
+        foreach ($document['items'] as &$item) $item['notes'] .= str_repeat("\nCatatan lanjutan obat.", 32);
+        unset($item);
         [$pdf, $pages] = $this->renderPages($document);
         $this->assertGreaterThanOrEqual(2, $pdf->getDomPDF()->getCanvas()->get_page_count());
         $this->assertStringStartsWith('%PDF-', $pdf->output());

@@ -11,9 +11,6 @@
 
     <div class="bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
         <div class="mx-auto max-w-7xl space-y-4">
-            @if (session('success'))
-                <p class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{{ session('success') }}</p>
-            @endif
             <form method="GET" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                 <div class="min-w-[240px] flex-1">
                     <label for="schedule-search" class="text-sm font-semibold text-slate-700">Cari dokter</label>

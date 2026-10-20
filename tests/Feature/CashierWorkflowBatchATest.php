@@ -57,6 +57,37 @@ class CashierWorkflowBatchATest extends TestCase
         return $dom->saveHTML($node);
     }
 
+    public function test_antrean_kpis_use_full_operational_scope_without_expired_absent_reservations(): void
+    {
+        $this->row(true);
+        $called = $this->row(true); $called->update(['queue_status' => 'called']);
+        $examining = $this->row(true); $examining->update(['queue_status' => 'in_service']);
+        $this->row();
+        $future = app(DoctorScheduleService::class)->save($this->doctor, ['weekday' => 2, 'start_time' => '13:00', 'end_time' => '16:00']);
+        $this->row(schedule: $future);
+        $ended = app(DoctorScheduleService::class)->save($this->doctor, ['weekday' => 2, 'start_time' => '07:00', 'end_time' => '08:00']);
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 07:30', 'Asia/Jakarta'));
+        $this->row(schedule: $ended);
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 10:00', 'Asia/Jakarta'));
+        $counts = $this->get(route('kasir.antrean.index'))->assertOk()->viewData('queueKpis');
+        foreach (['waiting' => 1, 'called' => 1, 'examining' => 1, 'absent' => 2] as $key => $expected) $this->assertSame($expected, (int) $counts->$key);
+    }
+
+    public function test_antrean_kpis_include_active_overnight_occurrence(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 01:00', 'Asia/Jakarta'));
+        $night = app(DoctorScheduleService::class)->save($this->doctor, ['weekday' => 1, 'start_time' => '22:00', 'end_time' => '02:00']);
+        $this->row(true, schedule: $night, date: '2026-10-19');
+        $this->row(schedule: $night, date: '2026-10-19');
+        $counts = $this->get(route('kasir.antrean.index'))->assertOk()->viewData('queueKpis');
+        $this->assertSame(1, (int) $counts->waiting);
+        $this->assertSame(1, (int) $counts->absent);
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 02:00', 'Asia/Jakarta'));
+        $counts = $this->get(route('kasir.antrean.index'))->assertOk()->viewData('queueKpis');
+        $this->assertSame(1, (int) $counts->waiting);
+        $this->assertSame(0, (int) $counts->absent);
+    }
+
     public function test_queue_is_separate_from_intake_and_dashboard_reuses_hidden_checkin_confirmation(): void
     {
         $row = $this->row();

@@ -32,6 +32,7 @@ class ItemSearchController extends Controller
                 'id_item' => $item->id_item,
                 'nama_item' => $item->nama_item,
                 'satuan' => $item->prescriptionUnitCode(),
+                'racikan_unit' => app(\App\Services\RacikanClinicalUnitService::class)->code($item),
             ])
             ->values();
 

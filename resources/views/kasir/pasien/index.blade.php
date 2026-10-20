@@ -13,11 +13,6 @@
 
     <div class="min-h-[calc(100vh-120px)] bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
         <div class="mx-auto max-w-6xl space-y-6">
-            @if (session('success'))
-                <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-                    {{ session('success') }}
-                </div>
-            @endif
 
             <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <form method="GET" class="flex flex-wrap items-end gap-3">

@@ -96,7 +96,7 @@ class EResepIntegrityTest extends TestCase
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.eresep.show', $eresep))
             ->assertOk()
-            ->assertSee('e-Resep final. Siap ditarik kasir.');
+            ->assertSee('FINAL')->assertDontSee('e-Resep final. Siap ditarik kasir.');
     }
 
     public function test_other_doctor_cannot_access_prescription_by_id(): void

@@ -16,10 +16,7 @@
     <div class="min-h-[calc(100vh-120px)] bg-slate-50 px-4 py-6 sm:px-6 lg:px-8">
         <div class="mx-auto max-w-6xl space-y-6">
             @if (session('error'))
-                <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                    {{ session('error') }}
-                    <a href="{{ route('kasir.riwayat.index', request()->query()) }}" class="ml-2 font-semibold text-rose-700 underline">Coba lagi</a>
-                </div>
+                <a href="{{ route('kasir.riwayat.index', request()->query()) }}" class="text-sm font-semibold text-rose-700 underline">Coba lagi</a>
             @endif
 
             <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

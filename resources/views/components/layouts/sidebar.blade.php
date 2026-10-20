@@ -71,6 +71,12 @@
         ],
     ];
 
+    $accent = match ($role) {
+        'kasir' => ['active' => 'bg-teal-50 text-teal-700 ring-teal-100', 'text' => 'text-teal-700', 'surface' => 'bg-white bg-gradient-to-b from-teal-50/40 to-teal-50/40'],
+        'dokter' => ['active' => 'bg-indigo-50 text-indigo-700 ring-indigo-100', 'text' => 'text-indigo-700', 'surface' => 'bg-white bg-gradient-to-b from-indigo-50/40 to-indigo-50/40'],
+        'apoteker' => ['active' => 'bg-emerald-50 text-emerald-700 ring-emerald-100', 'text' => 'text-emerald-700', 'surface' => 'bg-white bg-gradient-to-b from-emerald-50/40 to-emerald-50/40'],
+        default => ['active' => 'bg-blue-50 text-blue-700 ring-blue-100', 'text' => 'text-blue-700', 'surface' => 'bg-white bg-gradient-to-b from-blue-50/40 to-blue-50/40'],
+    };
     $sections = $nav[$role] ?? [];
     $footerSections = [];
     if ($role === 'admin' && isset($sections['System'])) {
@@ -97,37 +103,37 @@
         };
     };
 
-    $navItem = function (bool $active) {
+    $navItem = function (bool $active) use ($accent) {
         return $active
-            ? 'flex items-center gap-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 ring-1 ring-blue-100'
+            ? 'flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold ring-1 '.$accent['active']
             : 'flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900';
     };
 
-    $childItem = function (bool $active) {
+    $childItem = function (bool $active) use ($accent) {
         return $active
-            ? 'flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700'
+            ? 'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold '.$accent['active']
             : 'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900';
     };
 @endphp
 
 <aside
-    class="sticky top-0 hidden h-screen border-r border-slate-200 bg-white lg:flex lg:w-64 lg:flex-col [.sidebar-collapsed_&]:lg:w-20"
+    class="sticky top-0 hidden h-screen max-h-screen shrink-0 self-start overflow-hidden border-r border-slate-200 {{ $accent['surface'] }} lg:flex lg:w-64 lg:flex-col [.sidebar-collapsed_&]:lg:w-20"
 >
-    <div class="flex h-full flex-col px-4 py-6">
-        <div class="mb-4 flex justify-center [.sidebar-collapsed_&]:hidden" data-pharmacy-brand>
+    <div class="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain px-4 py-6">
+        <div class="mb-4 flex shrink-0 justify-center [.sidebar-collapsed_&]:hidden" data-pharmacy-brand>
             <x-application-logo class="h-auto w-40 max-w-full" />
         </div>
-        <div class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 justify-start [.sidebar-collapsed_&]:justify-center">
+        <div class="flex shrink-0 items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 justify-start [.sidebar-collapsed_&]:justify-center">
             <div class="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-sm font-semibold text-white">
                 {{ Str::upper(Str::substr($user?->name ?? 'U', 0, 1)) }}
             </div>
             <div class="min-w-0 [.sidebar-collapsed_&]:hidden">
                 <p class="truncate text-sm font-semibold text-slate-900">{{ $user?->name ?? '-' }}</p>
-                <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">{{ $role }}</p>
+                <p class="text-xs font-semibold uppercase tracking-wider {{ $accent['text'] }}" data-role-accent="{{ $role }}">{{ $role }}</p>
             </div>
         </div>
 
-        <div class="mt-6 flex-1 space-y-6 overflow-y-auto pr-1">
+        <div class="mt-6 flex-1 space-y-6 pr-1">
             @foreach ($sections as $section => $items)
                 <div>
                     <p class="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400 [.sidebar-collapsed_&]:hidden">{{ $section }}</p>
@@ -185,7 +191,7 @@
             @endforeach
         </div>
 
-        <div class="mt-auto pt-6">
+        <div class="mt-auto shrink-0 pt-6">
             <div class="mb-4 border-t border-slate-200 pt-4"></div>
             @foreach ($footerSections as $section => $items)
                 <div class="mb-4">
@@ -224,7 +230,7 @@
     x-transition
 >
     <div class="fixed inset-0 bg-slate-900/50" @click="closeMobile()"></div>
-    <div class="relative h-full w-72 bg-white shadow-xl">
+    <div class="relative h-full max-h-full w-72 overflow-y-auto overscroll-contain {{ $accent['surface'] }} shadow-xl">
         <div class="flex items-center justify-between border-b border-slate-200 px-4 py-4">
             <div class="text-sm font-semibold text-slate-900">Menu</div>
             <button class="text-slate-500" @click="closeMobile()" aria-label="Tutup menu">

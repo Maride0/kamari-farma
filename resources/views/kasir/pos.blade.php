@@ -132,7 +132,7 @@
                                     href="{{ $paidInvoiceUrl }}"
                                     class="inline-flex items-center rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
                                 >
-                                    Cetak Struk
+                                    Cetak Invoice
                                 </a>
                                 <a
                                     href="{{ route('kasir.pos.index') }}"

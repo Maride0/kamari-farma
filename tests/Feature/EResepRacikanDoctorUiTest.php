@@ -38,7 +38,7 @@ class EResepRacikanDoctorUiTest extends TestCase
             'satuan_hasil_snapshot' => 'bungkus',
             'aturan_pakai' => '3x sehari 1 bungkus',
             'ingredients' => [
-                ['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan_snapshot' => 'mg'],
+                ['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan_snapshot' => 'tablet'],
                 ['id_item' => $items[1]->id_item, 'qty' => '2', 'satuan_snapshot' => 'tablet'],
             ],
         ]);
@@ -50,7 +50,7 @@ class EResepRacikanDoctorUiTest extends TestCase
             ->assertDontSee('<details data-add-racikan open', false);
         $this->assertDatabaseCount('e_resep_racikans', 1);
         $this->assertDatabaseCount('e_resep_racikan_ingredients', 2);
-        $this->assertDatabaseHas('e_resep_racikan_ingredients', ['qty' => '0.500', 'satuan_snapshot' => 'mg']);
+        $this->assertDatabaseHas('e_resep_racikan_ingredients', ['qty' => '0.500', 'satuan_snapshot' => 'tablet']);
     }
 
     public function test_final_racikan_is_presented_read_only_and_other_doctor_is_forbidden(): void
@@ -58,14 +58,14 @@ class EResepRacikanDoctorUiTest extends TestCase
         [$doctor, $eresep, $items] = $this->prescription();
         $racikan = app(\App\Services\EResepService::class)->createRacikan($eresep, $doctor, [
             'nama_racikan' => 'Puyer', 'qty_hasil' => 10, 'satuan_hasil' => 'bungkus',
-        ], [['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan' => 'mg']]);
+        ], [['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan' => 'tablet']]);
         $eresep->forceFill(['status_eresep' => 'final'])->save();
 
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.eresep.show', $eresep))
             ->assertOk()
             ->assertSee('Puyer')
-            ->assertSee('0.500 mg')
+            ->assertSee('0.500 tablet')
             ->assertDontSee('Simpan Racikan')
             ->assertDontSee('Hapus Racikan')
             ->assertDontSee('data-add-racikan', false)
@@ -74,7 +74,7 @@ class EResepRacikanDoctorUiTest extends TestCase
         $other = $this->doctor('OTHER');
         $this->actingAs($other->user)->put(route('dokter.ui.eresep.racikan.update', [$eresep, $racikan]), [
             'nama_racikan' => 'Tidak boleh', 'qty_hasil' => 1, 'satuan_hasil_snapshot' => 'bungkus',
-            'ingredients' => [['id_item' => $items[0]->id_item, 'qty' => 1, 'satuan_snapshot' => 'mg']],
+            'ingredients' => [['id_item' => $items[0]->id_item, 'qty' => 1, 'satuan_snapshot' => 'tablet']],
         ])->assertForbidden();
     }
 
@@ -91,11 +91,11 @@ class EResepRacikanDoctorUiTest extends TestCase
         ]);
         $racikan = app(\App\Services\EResepService::class)->createRacikan($first, $doctor, [
             'nama_racikan' => 'Asli', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus',
-        ], [['id_item' => $items[0]->id_item, 'qty' => 1, 'satuan' => 'mg']]);
+        ], [['id_item' => $items[0]->id_item, 'qty' => 1, 'satuan' => 'tablet']]);
 
         $this->actingAs($doctor->user)->put(route('dokter.ui.eresep.racikan.update', [$second, $racikan]), [
             'nama_racikan' => 'Pindah', 'qty_hasil' => 1, 'satuan_hasil_snapshot' => 'bungkus',
-            'ingredients' => [['id_item' => $items[0]->id_item, 'qty' => 1, 'satuan_snapshot' => 'mg']],
+            'ingredients' => [['id_item' => $items[0]->id_item, 'qty' => 1, 'satuan_snapshot' => 'tablet']],
         ])->assertNotFound();
 
         $this->assertDatabaseHas('e_resep_racikans', ['id_racikan' => $racikan->id_racikan, 'id_eresep' => $first->id_eresep, 'nama_racikan' => 'Asli']);
@@ -106,7 +106,7 @@ class EResepRacikanDoctorUiTest extends TestCase
         [$doctor, $eresep, $items] = $this->prescription();
         $payload = [
             'nama_racikan' => 'Puyer UI', 'qty_hasil' => '10', 'satuan_hasil_snapshot' => 'bungkus',
-            'ingredients' => [['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan_snapshot' => 'mg']],
+            'ingredients' => [['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan_snapshot' => 'tablet']],
         ];
         $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.racikan.store', $eresep), $payload)->assertRedirect();
         $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.finalize', $eresep), [
@@ -122,7 +122,7 @@ class EResepRacikanDoctorUiTest extends TestCase
         ]);
         $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.racikan.store', $mixed), [
             'nama_racikan' => 'Campur', 'qty_hasil' => 1, 'satuan_hasil_snapshot' => 'kapsul',
-            'ingredients' => [['id_item' => $items[1]->id_item, 'qty' => 1, 'satuan_snapshot' => 'mg']],
+            'ingredients' => [['id_item' => $items[1]->id_item, 'qty' => 1, 'satuan_snapshot' => 'tablet']],
         ])->assertRedirect();
         $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.finalize', $mixed), [
             'tgl_eresep' => now()->toDateString(), 'catatan' => '',
@@ -202,6 +202,115 @@ class EResepRacikanDoctorUiTest extends TestCase
     public static function displayQuantities(): array
     {
         return [['10.000', '10', '10'], ['1.000', '1', '1'], ['10.500', '10.5', '10,5'], ['10.250', '10.25', '10,25'], ['0.001', '0.001', '0,001']];
+    }
+
+    public function test_clinical_entry_uses_item_specific_base_units_and_preserves_per_output_quantity_and_notes(): void
+    {
+        [$doctor, $eresep, $items] = $this->prescription();
+        $items[0]->update(['nama_item' => 'Paracetamol 500 mg', 'satuan' => 'strip']);
+        foreach ([$items[0], $items[1]] as $i => $item) {
+            foreach ([[$i === 0 ? 'tablet' : 'kaplet', 1, false], ['strip', 10, true]] as [$code, $factor, $default]) {
+                $unit = \App\Models\Satuan::firstOrCreate(['kode' => $code], ['nama' => $code]);
+                \App\Models\ItemUnit::create(['id_item' => $item->id_item, 'satuan_id' => $unit->id, 'factor_to_base' => $factor, 'is_default' => $default]);
+            }
+        }
+        $this->actingAs($doctor->user)->getJson(route('dokter.ui.items.search', ['q' => 'Paracetamol']))
+            ->assertOk()->assertJsonPath('0.racikan_unit', 'tablet');
+        $payload = ['nama_racikan' => 'Puyer Demam', 'qty_hasil' => 10, 'ingredients' => [
+            ['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan_snapshot' => 'tablet', 'dosis' => 'Catatan lama', 'catatan_item' => 'Catatan tambahan lama'],
+            ['id_item' => $items[1]->id_item, 'qty' => '0.25', 'satuan_snapshot' => 'kaplet'],
+        ]];
+        $this->post(route('dokter.ui.eresep.racikan.store', $eresep), $payload)->assertSessionHasNoErrors();
+        $group = $eresep->racikans()->sole();
+        $html = $this->get(route('dokter.ui.eresep.show', $eresep))->assertOk()
+            ->assertSee('Jumlah per Bungkus')->assertSee('Catatan Bahan')->assertSee('Opsional')
+            ->assertSee('Catatan lama')->assertSee('Catatan tambahan lama')->assertDontSee('Dosis/Catatan Bahan')->assertDontSee('Setara 250 mg')->getContent();
+        $dom = new \DOMDocument; @$dom->loadHTML($html);
+        $xpath = new \DOMXPath($dom);
+        $form = $xpath->query('//form[@data-racikan-id="'.$group->id_racikan.'"]')->item(0);
+        $this->assertSame(2, $xpath->query('.//input[@data-racikan-unit and @readonly]', $form)->length);
+        $this->assertSame('tablet', $xpath->query('.//input[@data-racikan-unit]', $form)->item(0)->getAttribute('value'));
+        $this->assertSame('kaplet', $xpath->query('.//input[@data-racikan-unit]', $form)->item(1)->getAttribute('value'));
+        $this->put(route('dokter.ui.eresep.racikan.update', [$eresep, $group]), $payload)->assertSessionHasNoErrors();
+        $first = $group->ingredients()->orderBy('urutan')->first();
+        $this->assertSame('0.500', $first->qty);
+        $this->assertSame('tablet', $first->satuan_snapshot);
+        $this->assertSame('Catatan lama', $first->dosis);
+        $this->assertSame('Catatan tambahan lama', $first->catatan_item);
+        $doctor->update(['nomor_izin_praktik' => 'SIP-CLINICAL']);
+        $eresep->forceFill(['status_eresep' => 'final'])->save();
+        $this->get(route('dokter.ui.eresep.show', $eresep))->assertOk()
+            ->assertSee('Komposisi per bungkus:')->assertSee('0.500 tablet')->assertSee('Catatan Bahan: Catatan lama')
+            ->assertSee(route('dokter.ui.eresep.print', $eresep), false)->assertDontSee('Simpan Racikan');
+        $document = app(\App\Services\PrescriptionPrintPresenter::class)->present($eresep, $doctor);
+        $this->assertSame('0.5', $document['compounds'][0]['ingredients'][0]['quantity']);
+        $this->assertSame('tablet', $document['compounds'][0]['ingredients'][0]['unit']);
+        $pdfHtml = view('dokter.ui.eresep_pdf', $document)->render();
+        $this->assertStringContainsString('Komposisi per bungkus:', $pdfHtml);
+        $this->assertStringContainsString('Paracetamol 500 mg — 0.5 tablet', $pdfHtml);
+        $this->get(route('dokter.ui.eresep.print', $eresep))->assertOk()->assertHeader('content-type', 'application/pdf');
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidClinicalUnits')]
+    public function test_forged_nonclinical_unit_is_rejected_atomically_for_tablet_medicine(string $invalidUnit): void
+    {
+        [$doctor, $eresep, $items] = $this->prescription();
+        foreach ([['tablet', 1, false], ['strip', 10, true]] as [$code, $factor, $default]) {
+            $unit = \App\Models\Satuan::firstOrCreate(['kode' => $code], ['nama' => $code]);
+            \App\Models\ItemUnit::create(['id_item' => $items[0]->id_item, 'satuan_id' => $unit->id, 'factor_to_base' => $factor, 'is_default' => $default]);
+        }
+        \App\Models\Satuan::firstOrCreate(['kode' => $invalidUnit], ['nama' => $invalidUnit]);
+        $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.racikan.store', $eresep), [
+            'nama_racikan' => 'Invalid', 'qty_hasil' => 10,
+            'ingredients' => [['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan_snapshot' => $invalidUnit]],
+        ])->assertSessionHasErrors('racikan');
+        $this->assertDatabaseCount('e_resep_racikans', 0);
+        $this->assertDatabaseCount('e_resep_racikan_ingredients', 0);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidClinicalQuantities')]
+    public function test_invalid_clinical_quantity_is_rejected_without_creating_records(string $qty): void
+    {
+        [$doctor, $eresep, $items] = $this->prescription();
+        $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.racikan.store', $eresep), [
+            'nama_racikan' => 'Invalid quantity', 'qty_hasil' => 10,
+            'ingredients' => [['id_item' => $items[0]->id_item, 'qty' => $qty, 'satuan_snapshot' => 'tablet']],
+        ])->assertSessionHasErrors('ingredients.0.qty');
+        $this->assertDatabaseCount('e_resep_racikans', 0);
+    }
+
+    public static function invalidClinicalQuantities(): array
+    {
+        return [['0'], ['-0.25'], ['not-a-number']];
+    }
+
+    public static function invalidClinicalUnits(): array
+    {
+        return [['mg'], ['strip'], ['kaplet']];
+    }
+
+    public function test_conflicting_base_mappings_require_review_instead_of_arbitrary_selection(): void
+    {
+        [$doctor, $eresep, $items] = $this->prescription();
+        foreach (['tablet', 'kaplet'] as $code) {
+            $unit = \App\Models\Satuan::firstOrCreate(['kode' => $code], ['nama' => $code]);
+            \App\Models\ItemUnit::create(['id_item' => $items[0]->id_item, 'satuan_id' => $unit->id, 'factor_to_base' => 1, 'is_default' => $code === 'tablet']);
+        }
+        $this->assertNull(app(\App\Services\RacikanClinicalUnitService::class)->code($items[0]->fresh()));
+    }
+
+    public function test_legacy_draft_unit_is_not_silently_replaced_and_final_history_remains_readable(): void
+    {
+        [$doctor, $eresep, $items] = $this->prescription();
+        $group = \App\Models\EResepRacikan::create(['id_racikan' => 'LEGACY-UNIT', 'id_eresep' => $eresep->id_eresep, 'nama_racikan' => 'Legacy', 'qty_hasil' => 10, 'satuan_hasil_snapshot' => 'bungkus']);
+        $ingredient = $group->ingredients()->create(['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan_snapshot' => 'mg', 'dosis' => 'Legacy note']);
+        $before = $ingredient->fresh()->getAttributes();
+        $this->actingAs($doctor->user)->get(route('dokter.ui.eresep.show', $eresep))->assertOk()
+            ->assertSee('Satuan tersimpan perlu ditinjau.')->assertSee('Legacy note');
+        $this->assertSame($before, $ingredient->fresh()->getAttributes());
+        $eresep->forceFill(['status_eresep' => 'final'])->save();
+        $this->get(route('dokter.ui.eresep.show', $eresep))->assertOk()->assertSee('0.500 mg')->assertDontSee('Simpan Racikan');
+        $this->assertSame($before, $ingredient->fresh()->getAttributes());
     }
 
     private function prescription(): array

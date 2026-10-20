@@ -346,13 +346,13 @@ class EResepService
 
     private function racikanIngredientUnit(Item $item, mixed $requested): string
     {
-        $requested = trim((string) ($requested ?? ''));
-        $unit = $requested !== '' ? $requested : trim((string) $item->prescriptionUnitCode());
-        if ($unit === '' || mb_strlen($unit) > 20) {
-            throw new RuntimeException('Satuan bahan racikan wajib diisi dan maksimal 20 karakter.');
+        $unit = app(RacikanClinicalUnitService::class)->code($item);
+        $requested = trim((string) ($requested ?? $unit ?? ''));
+        if ($unit === null || mb_strtolower($requested) !== mb_strtolower($unit)) {
+            throw new RuntimeException('Satuan bahan racikan harus sesuai satuan klinis obat. Pilih ulang obat atau periksa master satuan.');
         }
 
-        return $unit;
+        return $requested;
     }
 
     private function positiveDecimal(mixed $value, string $message): string

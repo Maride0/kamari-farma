@@ -14,11 +14,11 @@
         {{ $slot }}
     </div>
 @else
-    <div x-data="appShell" x-init="init()" class="h-screen bg-slate-50 text-slate-900">
-        <div class="flex h-screen overflow-hidden">
+    <div x-data="appShell" x-init="init()" class="h-screen overflow-hidden bg-slate-50 text-slate-900">
+        <div class="flex h-full min-h-0 overflow-hidden">
             <x-layouts.sidebar />
 
-            <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div class="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 {{-- (optional) hide burger/toggle on dashboard --}}
                 <x-layouts.topbar
                     :title="$title"
@@ -26,7 +26,7 @@
                 />
 
                 {{-- ✅ FIX: konsisten padding, dashboard tidak mepet --}}
-                <main class="flex-1 overflow-y-auto py-6 px-4 sm:px-6 lg:px-8">
+                <main class="min-h-0 flex-1 overflow-y-auto overscroll-contain py-6 px-4 sm:px-6 lg:px-8">
                     @if (session('success'))
                         <x-ui.alert type="success" class="mb-4">{{ session('success') }}</x-ui.alert>
                     @endif

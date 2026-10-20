@@ -9,17 +9,24 @@ use Carbon\CarbonImmutable;
 
 class DoctorDashboardAnalyticsService
 {
-    public function forDoctor(Dokter $doctor): array
+    public function forDoctor(Dokter $doctor, mixed $consultationPeriod = '7d', mixed $diagnosisPeriod = '30d'): array
     {
         $user = auth()->user();
         abort_unless($user && $user->role === 'dokter' && (int) $doctor->user_id === (int) $user->id, 403);
 
         $today = CarbonImmutable::now(config('app.timezone'))->startOfDay();
-        $start = $today->subDays(6)->toDateString();
+        $allowed = ['today', '7d', '30d', 'year'];
+        $consultationPeriod = in_array($consultationPeriod, $allowed, true) ? $consultationPeriod : '7d';
+        $diagnosisPeriod = in_array($diagnosisPeriod, $allowed, true) ? $diagnosisPeriod : '30d';
+        $rangeStart = fn ($period) => match ($period) {
+            'today' => $today, '30d' => $today->subDays(29), 'year' => $today->startOfYear(), default => $today->subDays(6),
+        };
+        $start = $rangeStart($consultationPeriod)->toDateString();
+        $diagnosisStart = $rangeStart($diagnosisPeriod)->toDateString();
         $tomorrow = $today->addDay()->toDateString();
         $prescriptions = EResep::query()
             ->whereHas('rme', fn ($query) => $query->where('id_dokter', $doctor->id_dokter))
-            ->where('tgl_eresep', '>=', $start)
+            ->where('tgl_eresep', '>=', $today->toDateString())
             ->where('tgl_eresep', '<', $tomorrow);
         $statuses = (clone $prescriptions)
             ->selectRaw("COALESCE(SUM(CASE WHEN status_eresep = 'draft' THEN 1 ELSE 0 END), 0) AS draft_count")
@@ -39,17 +46,18 @@ class DoctorDashboardAnalyticsService
             ->where('rmes.status_rme', Rme::STATUS_FINAL)
             ->where('rmes.tgl_kunjungan', '>=', $start)
             ->where('rmes.tgl_kunjungan', '<', $tomorrow);
-        $daily = (clone $finalRecords)
-            // DATE is equivalent for MySQL DATE columns and also normalizes SQLite date casts.
-            ->selectRaw('DATE(tgl_kunjungan) AS visit_date, COUNT(*) AS total')
-            ->groupByRaw('DATE(tgl_kunjungan)')->orderBy('visit_date')
-            ->pluck('total', 'visit_date');
+        $groupExpression = $consultationPeriod === 'year' ? 'SUBSTR(tgl_kunjungan, 1, 7)' : 'DATE(tgl_kunjungan)';
+        $daily = (clone $finalRecords)->selectRaw($groupExpression.' AS visit_date, COUNT(*) AS total')
+            ->groupByRaw($groupExpression)->orderBy('visit_date')->pluck('total', 'visit_date');
         $points = [];
-        for ($offset = 6; $offset >= 0; $offset--) {
-            $date = $today->subDays($offset)->toDateString();
-            $points[] = ['date' => $date, 'count' => (int) ($daily[$date] ?? 0)];
+        for ($date = $rangeStart($consultationPeriod); $date <= $today; $date = $consultationPeriod === 'year' ? $date->addMonth() : $date->addDay()) {
+            $key = $date->format($consultationPeriod === 'year' ? 'Y-m' : 'Y-m-d');
+            $points[] = ['date' => $date->toDateString(), 'count' => (int) ($daily[$key] ?? 0)];
         }
-        $diagnoses = (clone $finalRecords)
+        $diagnosisRecords = Rme::where('rmes.id_dokter', $doctor->id_dokter)
+            ->where('rmes.status_rme', Rme::STATUS_FINAL)
+            ->where('rmes.tgl_kunjungan', '>=', $diagnosisStart)->where('rmes.tgl_kunjungan', '<', $tomorrow);
+        $diagnoses = (clone $diagnosisRecords)
             ->join('icd10_codes', 'icd10_codes.id', '=', 'rmes.icd10_code_id')
             ->select('rmes.icd10_code_id', 'icd10_codes.code', 'icd10_codes.name')
             ->selectRaw('COUNT(*) AS total')
@@ -61,6 +69,9 @@ class DoctorDashboardAnalyticsService
 
         return [
             'period' => ['start' => $start, 'end' => $today->toDateString()],
+            'consultation_period' => $consultationPeriod,
+            'diagnosis_period' => $diagnosisPeriod,
+            'diagnosis_start' => $diagnosisStart,
             'prescriptions' => [
                 'draft' => (int) $statuses->draft_count,
                 'final' => (int) $statuses->final_count,
@@ -70,7 +81,7 @@ class DoctorDashboardAnalyticsService
             'consultations' => $points,
             'final_rme_count' => array_sum(array_column($points, 'count')),
             'diagnoses' => $diagnoses,
-            'uncoded_count' => (clone $finalRecords)->whereNull('rmes.icd10_code_id')->count(),
+            'uncoded_count' => (clone $diagnosisRecords)->whereNull('rmes.icd10_code_id')->count(),
         ];
     }
 }

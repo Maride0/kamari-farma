@@ -69,16 +69,16 @@ class EResepRacikanTest extends TestCase
         $this->assertSame('6.500', $racikan->refresh()->qty_hasil);
     }
 
-    public function test_clinical_fraction_and_unit_are_preserved_independently_of_item_units(): void
+    public function test_clinical_fraction_is_preserved_with_the_items_explicit_clinical_unit(): void
     {
         [$doctor, $eresep, $items] = $this->prescription();
         $racikan = app(EResepService::class)->createRacikan($eresep, $doctor, [
             'nama_racikan' => 'Puyer', 'qty_hasil' => '10', 'satuan_hasil' => 'bungkus',
-        ], [['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan' => 'mg']]);
+        ], [['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan' => 'tablet']]);
 
         $ingredient = $racikan->ingredients->sole();
         $this->assertSame('0.500', $ingredient->qty);
-        $this->assertSame('mg', $ingredient->satuan_snapshot);
+        $this->assertSame('tablet', $ingredient->satuan_snapshot);
     }
 
     public function test_ordinary_item_update_does_not_remove_or_change_racikan(): void

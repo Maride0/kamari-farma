@@ -5,51 +5,63 @@
     <title>Resep {{ $number }}</title>
     <style>
         @page { margin: 30mm 20mm 20mm; }
-        @page :first { margin-top: 20mm; }
-        body { font-family: "DejaVu Sans", sans-serif; font-size: 10pt; color: #000; line-height: 1.5; }
-        header { text-align: center; border-bottom: 1px solid #000; padding-bottom: 12px; }
-        h1 { font-size: 16pt; margin: 14px 0 6px; }
-        h2 { font-size: 11pt; margin: 14px 0 5px; page-break-after: avoid; break-after: avoid; }
+        @page :first { margin-top: 15mm; }
+        body { font-family: "DejaVu Sans", sans-serif; font-size: 10pt; color: #000; line-height: 1.3; }
+        header { text-align: center; border-bottom: 1px solid #000; padding-bottom: 6px; }
+        h1 { font-size: 13pt; margin: 8px 0 4px; }
+        h2 { font-size: 11pt; margin: 8px 0 4px; page-break-after: avoid; break-after: avoid; }
         p { margin: 3px 0; }
-        .facility-name { font-size: 14pt; font-weight: bold; }
+        .facility-table, .identity-columns { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        .facility-table td, .identity-columns td { vertical-align: top; overflow-wrap: break-word; }
+        .facility-table .logo-cell { width: 27%; vertical-align: middle; }
+        .prescription-logo { width: 25mm; height: auto; }
+        .facility-table .facility-copy { width: 73%; text-align: left; line-height: 1.15; }
+        .facility-copy p { margin: 2px 0; }
+        .identity-columns .patient-column { width: 60%; padding-right: 12px; }
+        .identity-columns .doctor-column { width: 40%; }
+        .prescription-identity { margin: 6px 0; }
+        .facility-name { font-size: 16pt; font-weight: bold; }
         .text { white-space: pre-wrap; overflow-wrap: break-word; }
         /* Dompdf may relax avoid for blocks taller than a page; do not use fixed heights or table rows. */
         .print-block { page-break-inside: avoid; break-inside: avoid; }
-        .medicine { margin: 12px 0; }
+        .medicine { margin: 8px 0; }
         .composition-heading { page-break-after: avoid; break-after: avoid; }
         p, li { orphans: 2; widows: 2; }
         li { page-break-inside: avoid; break-inside: avoid; }
         .indent { margin-left: 18px; }
-        .divider { border-top: 1px solid #000; margin: 16px 0; }
-        .signature { margin-top: 30px; text-align: right; page-break-inside: avoid; }
-        .signature-space { height: 65px; }
+        .divider { border-top: 1px solid #000; margin: 8px 0; }
+        .signature { margin-top: 16px; text-align: right; page-break-inside: avoid; }
+        .signature-space { height: 40px; }
         ul { padding-left: 20px; }
         li { margin-bottom: 5px; }
     </style>
 </head>
 <body>
     <header class="facility-header">
-        @include('shared.reports.facility-logo')
+        <table class="facility-table"><tr><td class="logo-cell"><img class="prescription-logo" src="{{ public_path('images/logo-kamari.png') }}" alt="Logo apotek" /></td><td class="facility-copy">
         <div class="facility-name">{{ $facility['name'] }}</div>
         @if ($facility['address'] !== '') <p class="text">{{ $facility['address'] }}</p> @endif
         @if ($facility['phone'] !== '') <p>Telp. Apotek: {{ $facility['phone'] }}</p> @endif
         @if ($facility['sia'] !== '') <p>SIA Apotek: {{ $facility['sia'] }}</p> @endif
+        </td></tr></table>
     </header>
 
-    <h1>RESEP</h1>
+    <div class="prescription-identity"><h1>RESEP</h1>
     <p>No. Resep: {{ $number }}</p>
     <p>Tanggal: {{ $date }}</p>
 
-    <h2>Pasien</h2>
+    </div>
+    <table class="identity-columns"><tr><td class="patient-column"><h2>Pasien</h2>
     <p>Nama: {{ $patient['name'] }}</p>
     <p>No. RM: {{ $patient['number'] }}</p>
     <p>Tanggal Lahir / Umur: {{ $patient['dob'] }} / {{ $patient['age'] }} tahun</p>
     <p>Jenis Kelamin: {{ $patient['sex'] }}</p>
     @if ($patient['weight'] !== null) <p>Berat Badan: {{ $patient['weight'] }} kg</p> @endif
 
-    <h2>Dokter</h2>
+    </td><td class="doctor-column"><h2>Dokter</h2>
     <p>Nama: {{ $doctor['name'] }}</p>
     <p>SIP: {{ $doctor['sip'] }}</p>
+    </td></tr></table>
     <div class="divider"></div>
 
     @if ($items !== [])

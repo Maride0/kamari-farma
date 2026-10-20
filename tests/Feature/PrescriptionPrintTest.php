@@ -79,13 +79,33 @@ class PrescriptionPrintTest extends TestCase
         Setting::set('apoteker_sipa', 'SIPA-MUST-NOT-PRINT');
     }
 
+    public function test_final_prescription_feedback_renders_once_and_persistent_state_remains(): void
+    {
+        $message = 'e-Resep difinalkan.';
+        $html = $this->actingAs($this->doctor->user)->withSession(['success' => $message])
+            ->get(route('dokter.ui.eresep.show', $this->prescription))->assertOk()->getContent();
+        $this->assertSame(1, substr_count($html, $message));
+        $this->assertStringContainsString('FINAL', $html);
+        $this->assertStringNotContainsString('e-Resep final. Siap ditarik kasir.', $html);
+    }
+
+    public function test_prescription_field_validation_remains_available_beside_shell_summary(): void
+    {
+        $this->prescription->forceFill(['status_eresep' => 'draft'])->save();
+        $message = 'Periksa dosis obat ini.';
+        $errors = (new \Illuminate\Support\ViewErrorBag)->put('default', new \Illuminate\Support\MessageBag(['items.0.dosis' => $message]));
+        $html = $this->actingAs($this->doctor->user)->withSession(['errors' => $errors])
+            ->get(route('dokter.ui.eresep.show', $this->prescription))->assertOk()->getContent();
+        $this->assertSame(2, substr_count($html, $message)); // One shell summary and one field-specific message.
+    }
+
     public function test_dose_strength_uses_clinical_snapshot_consistently_in_detail_and_pdf(): void
     {
         $this->ordinary->update(['dosis' => '500 MG', 'satuan_snapshot' => 'kapsul']);
         $this->compound->ingredients()->update(['dosis' => '0.75 mg', 'satuan_snapshot' => 'kaplet']);
         $before = $this->ordinary->fresh()->getAttributes();
         $this->actingAs($this->doctor->user)->get(route('dokter.ui.eresep.show', $this->prescription))
-            ->assertOk()->assertSee('DOSIS / SATUAN')->assertSee('500 mg/kapsul')->assertSee('0.75 mg/kaplet');
+            ->assertOk()->assertSee('DOSIS / SATUAN')->assertSee('500 mg/kapsul')->assertSee('Catatan Bahan: 0.75 mg');
         $html = view('dokter.ui.eresep_pdf', $this->document())->render();
         $this->assertStringContainsString('DOSIS / SATUAN: 500 mg/kapsul', $html);
         $this->assertStringContainsString('DOSIS / SATUAN: 0.75 mg/kaplet', $html);

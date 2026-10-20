@@ -245,17 +245,6 @@
                 </div>
             </div>
 
-            @if ($errors->has('racikan'))
-                <x-ui.alert type="error">{{ $errors->first('racikan') }}</x-ui.alert>
-            @endif
-            @if ($errors->any() && ! $errors->has('eresep'))
-                <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                    @foreach ($errors->all() as $message)
-                        <p>{{ $message }}</p>
-                    @endforeach
-                </div>
-            @endif
-
             @foreach ($eresep->racikans as $racikan)
                 <form method="POST" action="{{ route('dokter.ui.eresep.racikan.update', [$eresep, $racikan]) }}" class="racikan-form rounded-lg border border-slate-200 bg-slate-50 p-4" data-racikan-form data-racikan-id="{{ $racikan->id_racikan }}">
                     @csrf
@@ -289,7 +278,7 @@
                         </div>
                         <div class="space-y-3" data-ingredients>
                             @foreach ($racikan->ingredients as $ingredientIndex => $ingredient)
-                                @include('dokter.ui._racikan_ingredient_row', ['ingredient' => $ingredient, 'index' => $ingredientIndex])
+                                @include('dokter.ui._racikan_ingredient_row', ['ingredient' => $ingredient, 'index' => $ingredientIndex, 'outputUnit' => $racikan->satuan_hasil_snapshot])
                             @endforeach
                         </div>
                     </div>
@@ -432,10 +421,10 @@
                                 <h3 class="font-semibold text-slate-900">{{ $racikan->nama_racikan }}</h3>
                                 <span class="text-sm text-slate-700">Jumlah Racikan: {{ $formatRacikanQuantity($racikan->qty_hasil, true) }} {{ $racikan->satuan_hasil_snapshot }}</span>
                             </div>
-                            <p class="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Bahan</p>
+                            <p class="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Komposisi per {{ $racikan->satuan_hasil_snapshot }}:</p>
                             <ul class="mt-1 space-y-1 text-sm text-slate-700">
                                 @foreach ($racikan->ingredients as $ingredient)
-                                    <li>• {{ $ingredient->nama_item_snapshot ?: ($ingredient->item?->nama_item ?? '-') }} — {{ $ingredient->qty }} {{ $ingredient->satuan_snapshot ?: '-' }}<p class="text-xs text-slate-500">DOSIS / SATUAN: {{ \App\View\PrescriptionDose::format($ingredient->dosis, $ingredient->satuan_snapshot) }}</p></li>
+                                    <li>• {{ $ingredient->nama_item_snapshot ?: ($ingredient->item?->nama_item ?? '-') }} — {{ $ingredient->qty }} {{ $ingredient->satuan_snapshot ?: '-' }}<p class="text-xs text-slate-500">Catatan Bahan: {{ $ingredient->dosis ?: '-' }}</p></li>
                                 @endforeach
                             </ul>
                             <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
@@ -448,98 +437,16 @@
             </x-ui.card>
         @endif
 
-        <x-ui.alert type="success" class="mt-6">
-            <div class="flex items-center gap-2">
-                <span>✓</span>
-                <p class="text-sm font-semibold">{{ $isFinal ? 'e-Resep final. Siap ditarik kasir.' : 'RME tidak sedang diperiksa. e-Resep hanya dapat dilihat.' }}</p>
-            </div>
-        </x-ui.alert>
+        @if (! $isFinal)
+            <p class="mt-6 text-sm text-slate-600">RME tidak sedang diperiksa. e-Resep hanya dapat dilihat.</p>
+        @endif
     @endif
 
     @if ($editable)
-        <script>
-            (function () {
-                const searchUrl = "{{ route('dokter.ui.items.search') }}";
-                const rowHtml = (index) => `
-                    <div class="grid items-end gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-12" data-ingredient-row>
-                        <div class="relative sm:col-span-4"><label class="block text-xs font-semibold text-slate-700">Obat</label><input type="text" placeholder="Cari obat" data-racikan-item-input class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" autocomplete="off"><input type="hidden" name="ingredients[${index}][id_item]" data-racikan-item-id><div class="racikan-item-results absolute z-20 mt-1 hidden w-full rounded-lg border border-slate-200 bg-white shadow-lg"></div></div>
-                        <div class="sm:col-span-2"><label class="block text-xs font-semibold text-slate-700">Jumlah</label><input type="number" step="0.001" min="0.001" name="ingredients[${index}][qty]" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></div>
-                        <div class="sm:col-span-2"><label class="block text-xs font-semibold text-slate-700">Satuan Klinis</label><input type="text" maxlength="20" name="ingredients[${index}][satuan_snapshot]" placeholder="mg, tablet, mL" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></div>
-                        <div class="sm:col-span-3"><label class="block text-xs font-semibold text-slate-700">Dosis/Catatan Bahan</label><input type="text" maxlength="50" name="ingredients[${index}][dosis]" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></div>
-                        <button type="button" data-remove-ingredient class="sm:col-span-1 rounded-lg border border-red-200 bg-red-50 px-2 py-2 text-xs font-semibold text-red-700">Hapus</button>
-                    </div>`;
-
-                const setupSearch = (row) => {
-                    const input = row.querySelector('[data-racikan-item-input]');
-                    const hidden = row.querySelector('[data-racikan-item-id]');
-                    const results = row.querySelector('.racikan-item-results');
-                    const unit = row.querySelector('input[name*="[satuan_snapshot]"]');
-                    if (!input || !hidden || !results) return;
-                    let timer;
-                    const render = (items) => {
-                        results.innerHTML = '';
-                        if (!items.length) {
-                            results.innerHTML = '<div class="px-3 py-2 text-xs text-slate-500">Tidak ada obat aktif</div>';
-                            return;
-                        }
-                        items.forEach((item) => {
-                            const button = document.createElement('button');
-                            button.type = 'button';
-                            button.className = 'block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50';
-                            button.textContent = item.nama_item;
-                            button.dataset.id = item.id_item;
-                            button.dataset.unit = item.satuan || '';
-                            results.appendChild(button);
-                        });
-                    };
-                    input.addEventListener('input', () => {
-                        hidden.value = '';
-                        if (timer) clearTimeout(timer);
-                        const query = input.value.trim();
-                        if (!query) { results.classList.add('hidden'); return; }
-                        timer = setTimeout(() => fetch(`${searchUrl}?q=${encodeURIComponent(query)}`).then((response) => response.ok ? response.json() : []).then(render).then(() => results.classList.remove('hidden')).catch(() => results.classList.add('hidden')), 250);
-                    });
-                    input.addEventListener('blur', () => setTimeout(() => results.classList.add('hidden'), 150));
-                    results.addEventListener('click', (event) => {
-                        const button = event.target.closest('button');
-                        if (!button) return;
-                        input.value = button.textContent.trim();
-                        hidden.value = button.dataset.id || '';
-                        if (unit && !unit.value.trim()) unit.value = button.dataset.unit || '';
-                        results.classList.add('hidden');
-                    });
-                };
-
-                const addRacikan = document.querySelector('[data-add-racikan]');
-                addRacikan?.querySelector('[data-cancel-racikan]')?.addEventListener('click', () => {
-                    const form = addRacikan.querySelector('form');
-                    form.reset();
-                    const container = form.querySelector('[data-ingredients]');
-                    container.innerHTML = rowHtml(0);
-                    setupSearch(container.firstElementChild);
-                    addRacikan.open = false;
-                    addRacikan.querySelector('summary').focus();
-                });
-
-                document.querySelectorAll('[data-racikan-form]').forEach((form) => {
-                    const container = form.querySelector('[data-ingredients]');
-                    if (!container) return;
-                    container.querySelectorAll('[data-ingredient-row]').forEach(setupSearch);
-                    form.querySelector('[data-add-ingredient]')?.addEventListener('click', () => {
-                        const indexes = Array.from(container.querySelectorAll('input[name^="ingredients["]')).map((input) => Number((input.name.match(/ingredients\[(\d+)\]/) || [])[1] || 0));
-                        const index = indexes.length ? Math.max(...indexes) + 1 : 0;
-                        container.insertAdjacentHTML('beforeend', rowHtml(index));
-                        setupSearch(container.lastElementChild);
-                    });
-                    container.addEventListener('click', (event) => {
-                        if (event.target.closest('[data-remove-ingredient]')) {
-                            const rows = container.querySelectorAll('[data-ingredient-row]');
-                            if (rows.length > 1) event.target.closest('[data-ingredient-row]').remove();
-                        }
-                    });
-                });
-            })();
-        </script>
+        <template id="racikan-ingredient-template">
+            @include('dokter.ui._racikan_ingredient_row', ['ingredient' => null, 'index' => '__INDEX__', 'outputUnit' => 'bungkus'])
+        </template>
+        <script src="{{ asset('js/racikan-clinical-entry.js') }}" data-item-search-url="{{ route('dokter.ui.items.search') }}" defer></script>
         <template id="row-template">
             <tr class="hover:bg-slate-50 transition-colors">
                 <td class="px-6 py-4">

@@ -49,7 +49,7 @@ class DoctorDashboardAnalyticsTest extends TestCase
         $this->prescription($this->doctor, '2026-10-14', 'final');
         $this->prescription($this->doctor, '2026-10-20', 'draft');
         $this->prescription($this->doctor, '2026-10-14', 'draft');
-        foreach (['2026-10-13', '2026-10-21', null] as $date) {
+        foreach (['2026-10-19', '2026-10-13', '2026-10-21', null] as $date) {
             foreach (['draft', 'final'] as $status) {
                 $this->prescription($this->doctor, $date, $status);
             }
@@ -60,7 +60,7 @@ class DoctorDashboardAnalyticsTest extends TestCase
         $external->forceFill(['id_eresep' => 'EXTERNAL', 'id_rme' => null, 'id_pasien' => $this->patient->id_pasien, 'source' => 'external', 'external_doctor_name' => $this->doctor->user->name, 'tgl_eresep' => '2026-10-20', 'status_eresep' => 'final'])->save();
 
         $response = $this->get(route('dokter.ui.dashboard', ['id_dokter' => 'OTHER', 'doctor_id' => 'OTHER']))->assertOk();
-        $this->assertSame(['draft' => 2, 'final' => 4, 'patients_today' => 2, 'racikan' => 0], $response->viewData('analytics')['prescriptions']);
+        $this->assertSame(['draft' => 1, 'final' => 3, 'patients_today' => 2, 'racikan' => 0], $response->viewData('analytics')['prescriptions']);
         // All parent RMEs are claimed and dated outside the document period.
         $this->assertSame(0, $response->viewData('analytics')['final_rme_count']);
     }
@@ -79,7 +79,7 @@ class DoctorDashboardAnalyticsTest extends TestCase
                 $group->ingredients()->create(['id_item' => $item->id_item, 'nama_item_snapshot' => 'Obat', 'qty' => 1]);
             }
         }
-        foreach ([[$this->otherDoctor, '2026-10-20'], [$this->doctor, '2026-10-13']] as $i => [$doctor, $date]) {
+        foreach ([[$this->otherDoctor, '2026-10-20'], [$this->doctor, '2026-10-19']] as $i => [$doctor, $date]) {
             $this->prescription($doctor, $date, 'final')->racikans()->create(['id_racikan' => 'EXCLUDED-'.$i, 'nama_racikan' => 'Excluded', 'qty_hasil' => 10, 'satuan_hasil_snapshot' => 'bungkus']);
         }
         $this->prescription($this->doctor, '2026-10-20', 'final');
@@ -118,13 +118,13 @@ class DoctorDashboardAnalyticsTest extends TestCase
         $id = Icd10Code::where('code', 'A09')->value('id');
         $this->rme($this->doctor, '2026-10-20', 'draft', $id);
         $this->rme($this->doctor, '2026-10-20', 'claimed', $id);
-        $this->rme($this->doctor, '2026-10-13', 'final', $id);
+        $this->rme($this->doctor, '2026-09-20', 'final', $id);
         $this->rme($this->doctor, '2026-10-21', 'final', $id);
         foreach (range(1, 4) as $i) {
             $this->rme($this->otherDoctor, '2026-10-20', 'final', $id);
         }
         $this->rme($this->doctor, '2026-10-20', 'draft');
-        $this->rme($this->doctor, '2026-10-13');
+        $this->rme($this->doctor, '2026-09-20');
         $this->rme($this->otherDoctor, '2026-10-20');
 
         $analytics = $this->analytics();
@@ -163,11 +163,11 @@ class DoctorDashboardAnalyticsTest extends TestCase
     public function test_zero_state_preserves_existing_sections_and_renders_seven_real_zero_values(): void
     {
         $response = $this->get(route('dokter.ui.dashboard'))->assertOk();
-        foreach (['Antrean Hari Ini', 'Dalam Pemeriksaan', 'RME Selesai', 'Final e-Resep', 'Pasien Berikutnya', 'e-Resep Draft', 'e-Resep Final', 'Pasien dengan e-Resep', 'e-Resep Racikan', 'Konsultasi Mingguan', 'Ringkasan Diagnosis'] as $label) {
+        foreach (['Antrean Hari Ini', 'Dalam Pemeriksaan', 'RME Selesai', 'Final e-Resep', 'Pasien Berikutnya', 'e-Resep Draft', 'e-Resep Final', 'Pasien dengan e-Resep', 'e-Resep Racikan', 'Tren Konsultasi', 'Ringkasan Diagnosis'] as $label) {
             $response->assertSee($label, false);
         }
-        $response->assertSee('Belum ada konsultasi selesai dalam 7 hari terakhir.')
-            ->assertSee('Belum ada data diagnosis untuk 7 hari terakhir.')->assertDontSee('ICD-10');
+        $response->assertSee('Belum ada konsultasi selesai untuk periode ini.')
+            ->assertSee('Belum ada data diagnosis untuk periode ini.')->assertDontSee('ICD-10');
         $analytics = $response->viewData('analytics');
         $this->assertSame(['draft' => 0, 'final' => 0, 'patients_today' => 0, 'racikan' => 0], $analytics['prescriptions']);
         $this->assertSame(array_fill(0, 7, 0), array_column($analytics['consultations'], 'count'));
@@ -185,9 +185,9 @@ class DoctorDashboardAnalyticsTest extends TestCase
     {
         $this->rme($this->doctor, '2026-10-20');
         $this->get(route('dokter.ui.dashboard'))->assertOk()
-            ->assertSee('Belum ada data diagnosis untuk 7 hari terakhir.')
+            ->assertSee('Belum ada data diagnosis untuk periode ini.')
             ->assertDontSee('ICD-10')
-            ->assertDontSee('Belum ada konsultasi selesai dalam 7 hari terakhir.');
+            ->assertDontSee('Belum ada konsultasi selesai untuk periode ini.');
         $this->assertSame(1, $this->analytics()['uncoded_count']);
         $this->assertSame([], $this->analytics()['diagnoses']);
     }
@@ -198,7 +198,7 @@ class DoctorDashboardAnalyticsTest extends TestCase
         $icd = Icd10Code::create(['code' => 'LONG', 'name' => $name]);
         $this->rme($this->doctor, '2026-10-20', 'final', $icd->id);
         $this->get(route('dokter.ui.dashboard'))->assertOk()->assertSee($name)->assertDontSee('LONG')->assertDontSee('ICD-10')
-            ->assertSee('5 diagnosis terbanyak · 7 hari terakhir')
+            ->assertSee('5 diagnosis terbanyak · 30 Hari')
             ->assertSee('break-words', false)->assertSee('width: 100.00%', false);
         $this->assertSame([['id' => $icd->id, 'code' => 'LONG', 'name' => $name, 'count' => 1]], $this->analytics()['diagnoses']);
     }
@@ -228,6 +228,37 @@ class DoctorDashboardAnalyticsTest extends TestCase
         $this->actingAs($this->doctor->user);
         $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
         app(DoctorDashboardAnalyticsService::class)->forDoctor($this->otherDoctor);
+    }
+
+    public function test_independent_period_filters_have_explicit_bounds_and_safe_defaults(): void
+    {
+        $diagnosis = Icd10Code::create(['code' => 'PERIOD', 'name' => 'Period diagnosis']);
+        foreach (['2025-12-31', '2026-01-01', '2026-09-20', '2026-09-21', '2026-10-13', '2026-10-14', '2026-10-19', '2026-10-20', '2026-10-21'] as $date) {
+            $this->rme($this->doctor, $date, 'final', $diagnosis->id);
+        }
+        $this->rme($this->otherDoctor, '2026-10-20', 'final', $diagnosis->id);
+        $this->rme($this->doctor, '2026-10-20', 'draft', $diagnosis->id);
+        $expected = ['today' => [1, 1], '7d' => [7, 3], '30d' => [30, 5], 'year' => [10, 7]];
+        foreach ($expected as $period => [$points, $total]) {
+            $data = $this->get(route('dokter.ui.dashboard', ['consultation_period' => $period, 'diagnosis_period' => $period]))->assertOk()->viewData('analytics');
+            $this->assertCount($points, $data['consultations']);
+            $this->assertSame($total, $data['final_rme_count']);
+            $this->assertSame($total, $data['diagnoses'][0]['count']);
+            $dates = array_column($data['consultations'], 'date');
+            $sorted = $dates; sort($sorted);
+            $this->assertSame($sorted, $dates);
+        }
+        $data = $this->get(route('dokter.ui.dashboard'))->assertOk()->viewData('analytics');
+        $this->assertSame('7d', $data['consultation_period']);
+        $this->assertSame('30d', $data['diagnosis_period']);
+        $this->assertSame(3, $data['final_rme_count']);
+        $this->assertSame(5, $data['diagnoses'][0]['count']);
+        $independent = $this->get(route('dokter.ui.dashboard', ['consultation_period' => 'today', 'diagnosis_period' => 'year']))->assertOk()->viewData('analytics');
+        $this->assertSame(1, $independent['final_rme_count']);
+        $this->assertSame(7, $independent['diagnoses'][0]['count']);
+        $fallback = $this->get(route('dokter.ui.dashboard', ['consultation_period' => ['bad'], 'diagnosis_period' => 'bad']))->assertOk()->viewData('analytics');
+        $this->assertSame('7d', $fallback['consultation_period']);
+        $this->assertSame('30d', $fallback['diagnosis_period']);
     }
 
     private function analytics(): array

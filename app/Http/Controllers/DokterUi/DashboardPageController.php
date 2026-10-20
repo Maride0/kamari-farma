@@ -48,7 +48,7 @@ class DashboardPageController extends Controller
             'inProgressCount' => $inProgressCount,
             'completedCount' => $completedCount,
             'finalEResepCount' => $finalEResepCount,
-            'analytics' => $analytics->forDoctor($dokter),
+            'analytics' => $analytics->forDoctor($dokter, request()->query('consultation_period', '7d'), request()->query('diagnosis_period', '30d')),
         ]);
     }
 
