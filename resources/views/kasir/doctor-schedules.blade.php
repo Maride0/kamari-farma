@@ -8,33 +8,40 @@
     </div>
     <div class="mt-4 overflow-x-auto">
         <table class="min-w-full text-left text-sm">
-            <thead><tr><th class="p-2">Dokter</th><th class="p-2">Jam Praktik</th><th class="p-2">Status</th></tr></thead>
+            <thead><tr><th scope="col" class="p-2">Dokter</th><th scope="col" class="p-2">Jadwal Hari Ini</th></tr></thead>
             <tbody>
                 @foreach ($scheduleRows as $row)
-                    @forelse ($row['intervals'] as $interval)
-                        @php
-                            $intervalLabel = $interval['start']->format('H:i').'–'.$interval['end']->format('H:i');
-                            if (! $interval['start']->isSameDay($interval['end'])) {
-                                $intervalLabel .= ' (+1 hari)';
-                            }
-                        @endphp
-                        <tr class="border-t border-slate-100">
-                            <td class="p-2">{{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}</td>
-                            <td class="p-2">{{ $intervalLabel }}
-                                @if ($interval['capacity']['configured'])
-                                    <div class="text-xs text-slate-500">Estimasi kapasitas · {{ $interval['capacity']['used'] }}/{{ $interval['capacity']['capacity'] }} pasien</div>
-                                    @if ($interval['capacity']['exceeded'])
-                                        <p class="text-xs text-amber-700" role="status">{{ $interval['capacity']['warning'] }}</p>
-                                    @endif
-                                @else
-                                    <div class="text-xs text-amber-600">Estimasi kapasitas belum diatur</div>
-                                @endif
-                            </td>
-                            <td class="p-2">{{ $interval['status'] }}</td>
-                        </tr>
-                    @empty
-                        <tr class="border-t border-slate-100"><td class="p-2">{{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}</td><td class="p-2">—</td><td class="p-2">Tidak Praktik</td></tr>
-                    @endforelse
+                    <tr class="border-t border-slate-100" data-doctor-id="{{ $row['doctor']->id_dokter }}">
+                        <td class="p-2 align-top font-medium text-slate-800">{{ $row['doctor']->user?->name ?? $row['doctor']->id_dokter }}</td>
+                        <td class="p-2 align-top">
+                            <div class="space-y-3">
+                                @forelse ($row['intervals'] as $interval)
+                                    @php
+                                        $intervalLabel = $interval['start']->format('H:i').'–'.$interval['end']->format('H:i');
+                                        if (! $interval['start']->isSameDay($interval['end'])) {
+                                            $intervalLabel .= ' (+1 hari)';
+                                        }
+                                    @endphp
+                                    <div data-schedule-id="{{ $interval['schedule_id'] }}">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <span class="font-semibold text-slate-800">{{ $intervalLabel }}</span>
+                                            <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{{ $interval['status'] }}</span>
+                                        </div>
+                                        @if ($interval['capacity']['configured'])
+                                            <div class="mt-1 text-xs text-slate-500">Estimasi kapasitas · {{ $interval['capacity']['used'] }}/{{ $interval['capacity']['capacity'] }} pasien</div>
+                                            @if ($interval['capacity']['exceeded'])
+                                                <p class="text-xs text-amber-700" role="status">{{ $interval['capacity']['warning'] }}</p>
+                                            @endif
+                                        @else
+                                            <div class="mt-1 text-xs text-amber-600">Estimasi kapasitas belum diatur</div>
+                                        @endif
+                                    </div>
+                                @empty
+                                    <p class="text-slate-500">Tidak praktik hari ini</p>
+                                @endforelse
+                            </div>
+                        </td>
+                    </tr>
                 @endforeach
             </tbody>
         </table>
