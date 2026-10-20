@@ -59,6 +59,12 @@ class RmeWorkflowTest extends TestCase
             'id_pasien' => $patient->id_pasien,
             'status_eresep' => 'draft',
         ]);
+        $prescription = \App\Models\EResep::sole();
+        $this->assertNotNull($prescription->id_rme);
+        $this->assertSame($patient->id_pasien, $prescription->rme->id_pasien);
+        $this->assertSame($doctor->id_dokter, $prescription->rme->id_dokter);
+        $this->assertSame('internal', $prescription->source);
+
     }
 
     public function test_get_show_never_claims_a_draft(): void

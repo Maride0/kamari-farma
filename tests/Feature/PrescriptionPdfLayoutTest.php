@@ -22,7 +22,7 @@ class PrescriptionPdfLayoutTest extends TestCase
         $this->assertSame(1, substr_count($html, 'class="medicine print-block racikan-block"'));
         $this->assertMatchesRegularExpression('/ordinary-item">\s*<h2>OBAT<\/h2>/', $html);
         foreach (['RACIKAN: RacikanUtuh', 'Jumlah: 10 bungkus', 'Komposisi per bungkus:',
-            'IngredientFirst — 0.25 tablet', 'IngredientLast — 0.5 tablet', 'Dosis: Dosis bahan',
+            'IngredientFirst — 0.25 tablet', 'IngredientLast — 0.5 tablet', 'DOSIS / SATUAN: Dosis bahan',
             'Catatan bahan: Catatan bahan', 'Aturan pakai: AturanRacikan', 'Catatan racikan: AkhirRacikan',
             'Catatan resep: CatatanResep', 'Dokter Penulis Resep', 'SIP-DOKTER'] as $text) {
             $this->assertStringContainsString($text, $html);

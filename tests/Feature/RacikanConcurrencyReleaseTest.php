@@ -178,7 +178,9 @@ class RacikanConcurrencyReleaseTest extends TestCase
         $strip = $this->unit($this->medicine, 'strip', 10, false);
         $bundle = $this->unit($this->packaging, 'bundle', 10, false);
         $this->ingredient->update(['satuan_snapshot' => 'mg', 'qty' => 250]);
-        app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3', [$this->ingredient->id => ['item_unit_id' => $strip->id, 'qty' => 2]]);
+        $base = $this->medicine->itemUnits()->where('factor_to_base', 1)->sole();
+        app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3', [$this->ingredient->id => ['item_unit_id' => $base->id, 'qty' => 20]]);
+        $base->update(['factor_to_base' => 12]);
 
         $strip->update(['factor_to_base' => 12]);
         $this->sheet->update(['factor_to_base' => 12]);

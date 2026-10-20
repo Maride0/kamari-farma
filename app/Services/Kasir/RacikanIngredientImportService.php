@@ -181,7 +181,7 @@ class RacikanIngredientImportService
                     'automatic' => ! $detail && $item && $item->is_active && $item->tipe_item === 'obat'
                         ? $this->automaticResolution($item, $ingredient, $total)
                         : null,
-                    'units' => $item?->itemUnits->filter(fn ($unit) => $unit->factor_to_base > 0 && $unit->satuan)
+                    'units' => $item?->itemUnits->filter(fn ($unit) => $unit->factor_to_base === 1 && $unit->satuan)
                         ->map(fn ($unit) => ['id' => $unit->id, 'code' => $unit->satuan->kode]) ?? collect(),
                 ];
             });
@@ -219,10 +219,11 @@ class RacikanIngredientImportService
             if ($clinicalUnits->count() !== 1) {
                 return null;
             }
-            $sell = $item->sellingUnit();
-            $info = $this->cart->resolveUnitInfo($item, $sell->satuan->kode);
+            // Bill whole base units, never whole default-selling packages.
+            $base = $item->itemUnits->sole(fn ($unit) => $unit->factor_to_base === 1);
+            $info = $this->cart->resolveUnitInfo($item, $base->satuan->kode);
             $quantity = $total->multipliedBy($clinicalUnits->first()->factor_to_base)
-                ->dividedBy($sell->factor_to_base, 0, RoundingMode::CEILING);
+                ->toScale(0, RoundingMode::CEILING);
         }
         if ($quantity->isGreaterThan(2147483647)) {
             throw new RuntimeException('Jumlah penjualan racikan melebihi batas.');
@@ -242,11 +243,11 @@ class RacikanIngredientImportService
         }
         if ((! is_int($unitId) && ! (is_string($unitId) && preg_match('/^[1-9][0-9]*$/D', $unitId)))
             || ! $this->validUnits($item)) {
-            throw ValidationException::withMessages(['racikan' => 'Pilih ItemUnit valid milik bahan racikan; periksa konfigurasi satuan.']);
+            throw ValidationException::withMessages(['racikan' => 'Pilih satuan dasar valid milik bahan racikan; periksa konfigurasi satuan.']);
         }
         $unit = $item->itemUnits->firstWhere('id', $unitId);
-        if (! $unit) {
-            throw ValidationException::withMessages(['racikan' => 'Pilih ItemUnit valid milik bahan racikan; periksa konfigurasi satuan.']);
+        if (! $unit || $unit->factor_to_base !== 1) {
+            throw ValidationException::withMessages(['racikan' => 'Pilih satuan dasar valid milik bahan racikan; periksa konfigurasi satuan.']);
         }
 
         return ['qty' => (int) $qty, 'unit' => $this->cart->resolveUnitInfo($item, $unit->satuan->kode)];

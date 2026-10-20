@@ -143,7 +143,7 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->assertSame($beforePrescription, $this->prescription->refresh()->getAttributes());
     }
 
-    public function test_known_item_unit_path_converts_ml_to_bottle(): void
+    public function test_known_item_unit_path_bills_base_ml_instead_of_bottle(): void
     {
         $this->tablet->delete();
         $this->unit($this->item, 'mL', 1, false);
@@ -151,22 +151,23 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->ingredient->update(['qty' => '0.5', 'satuan_snapshot' => ' ML ']);
         $this->import();
         $detail = $this->detail();
-        $this->assertSame(1, $detail->qty);
-        $this->assertSame('bottle', $detail->satuan_snapshot);
-        $this->assertSame(60, $detail->stock_factor_snapshot);
-        $this->assertSame(1000, $detail->harga_satuan);
+        $this->assertSame(5, $detail->qty);
+        $this->assertSame('ml', $detail->satuan_snapshot);
+        $this->assertSame(1, $detail->stock_factor_snapshot);
+        $this->assertSame(17, $detail->harga_satuan);
     }
 
-    public function test_multi_unit_default_is_used_instead_of_smallest_unit(): void
+    public function test_multi_level_packaging_still_bills_base_unit(): void
     {
         $this->tablet->update(['is_default' => false]);
         $this->unit($this->item, 'strip', 10, false);
         $this->unit($this->item, 'box', 100, true);
         $this->ingredient->update(['qty' => '15', 'satuan_snapshot' => 'tablet']);
         $this->import();
-        $this->assertSame(2, $this->detail()->qty);
-        $this->assertSame('box', $this->detail()->satuan_snapshot);
-        $this->assertSame(100, $this->detail()->stock_factor_snapshot);
+        $this->assertSame(150, $this->detail()->qty);
+        $this->assertSame('tablet', $this->detail()->satuan_snapshot);
+        $this->assertSame(1, $this->detail()->stock_factor_snapshot);
+        $this->assertSame(10, $this->detail()->harga_satuan);
     }
 
     #[DataProvider('unsafeUnits')]
@@ -395,12 +396,13 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->tablet->update(['is_default' => false]);
         $strip = $this->unit($this->item, 'strip', 10, true);
         $this->import();
-        $this->assertSame(1, $this->detail()->qty);
-        $this->assertSame(10, $this->detail()->stock_factor_snapshot);
+        $this->assertSame(5, $this->detail()->qty);
+        $this->assertSame(1, $this->detail()->stock_factor_snapshot);
+        $this->tablet->update(['factor_to_base' => 2]);
         $strip->update(['factor_to_base' => 20]);
         app(TransaksiPostingService::class)->finalize($this->trx);
         app(TransaksiPostingService::class)->finalize($this->trx);
-        $this->assertSame(990, $this->item->refresh()->stok);
+        $this->assertSame(995, $this->item->refresh()->stok);
         $this->assertDatabaseCount('jurnal_entries', 0);
     }
 
@@ -672,6 +674,67 @@ class RacikanPosIngredientImportTest extends TestCase
     {
         $this->actingAs(User::factory()->create(['role' => 'dokter', 'status' => 'active', 'email_verified_at' => now()]));
         $this->postJson($this->url(), ['id_eresep' => 'ER-R2'])->assertForbidden();
+    }
+
+    public function test_fractional_allopurinol_batch_bills_three_base_tablets_and_deducts_three_once(): void
+    {
+        $this->tablet->update(['is_default' => false]);
+        $this->unit($this->item, 'strip', 10, true);
+        $this->item->update(['harga_default' => 5669]);
+        $this->ingredient->update(['qty' => '0.25']);
+        $before = $this->ingredient->refresh()->getAttributes();
+        $this->assertSame('2.5', $this->importDescriptionUsage());
+        $this->import();
+        $detail = $this->detail();
+        $this->assertSame(3, $detail->qty);
+        $this->assertSame('tablet', $detail->satuan_snapshot);
+        $this->assertSame(567, $detail->harga_satuan);
+        $this->assertSame(1701, $detail->subtotal);
+        $this->assertSame(1, $detail->stock_factor_snapshot);
+        $this->assertSame($before, $this->ingredient->refresh()->getAttributes());
+        $this->assertSame(0, $this->import()['added']);
+        app(TransaksiPostingService::class)->finalize($this->trx);
+        app(TransaksiPostingService::class)->finalize($this->trx);
+        $this->assertSame(997, $this->item->refresh()->stok);
+        $this->assertSame($detail->getAttributes(), $this->detail()->getAttributes());
+        $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi, $this->cashTenderFor($this->trx->id_transaksi));
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+        $this->assertSame(2701, (int) $payment->gross_amount);
+        $this->assertSame(1701, (int) $entries->firstWhere('kode_akun', '411')->nominal);
+        $this->assertSame($entries->where('posisi_dr_cr', 'D')->sum('nominal'), $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(997, $this->item->refresh()->stok);
+
+    }
+
+    private function importDescriptionUsage(): string
+    {
+        $this->trx->update(['id_eresep' => 'ER-R2']);
+        return app(RacikanIngredientImportService::class)->describe($this->trx->fresh())->sole()['total_usage'];
+    }
+
+    public function test_half_kaplet_batch_bills_five_base_units_without_package_rounding(): void
+    {
+        $this->tablet->satuan->update(['kode' => 'kaplet']);
+        $this->tablet->update(['is_default' => false]);
+        $this->unit($this->item, 'strip', 10, true);
+        $this->ingredient->update(['satuan_snapshot' => 'kaplet']);
+        $this->import();
+        $this->assertSame(5, $this->detail()->qty);
+        $this->assertSame('kaplet', $this->detail()->satuan_snapshot);
+        $this->assertSame(100, $this->detail()->harga_satuan);
+        $this->assertSame(1, $this->detail()->stock_factor_snapshot);
+    }
+
+    public function test_unresolved_manual_billing_cannot_choose_a_package_instead_of_base(): void
+    {
+        $this->tablet->update(['is_default' => false]);
+        $strip = $this->unit($this->item, 'strip', 10, true);
+        $this->ingredient->update(['satuan_snapshot' => 'mg']);
+        $this->postJson($this->url(), $this->manualPayload($strip->id, 1))->assertUnprocessable();
+        $this->assertDatabaseCount('detail_transaksis', 0);
+        $this->import([$this->ingredient->id => ['item_unit_id' => $this->tablet->id, 'qty' => 3]]);
+        $this->assertSame(3, $this->detail()->qty);
+        $this->assertSame(1, $this->detail()->stock_factor_snapshot);
     }
 
     private function import(array $manual = []): array

@@ -59,7 +59,7 @@
                 <p><strong>{{ $loop->iteration }}. {{ $item['name'] }}</strong></p>
                 <div class="indent">
                     <p>Jumlah: {{ $item['quantity'] }} {{ $item['unit'] }}</p>
-                    @if (filled($item['dose'])) <p class="text">Dosis: {{ $item['dose'] }}</p> @endif
+                    <p class="text">DOSIS / SATUAN: {{ \App\View\PrescriptionDose::format($item['dose'], $item['unit']) }}</p>
                     @if (filled($item['instructions'])) <p class="text">Aturan pakai: {{ $item['instructions'] }}</p> @endif
                     @if (filled($item['notes'])) <p class="text">Catatan: {{ $item['notes'] }}</p> @endif
                 </div>
@@ -76,7 +76,7 @@
                 @foreach ($compound['ingredients'] as $ingredient)
                     <li>
                         {{ $ingredient['name'] }} — {{ $ingredient['quantity'] }} {{ $ingredient['unit'] }}
-                        @if (filled($ingredient['dose'])) <p class="text">Dosis: {{ $ingredient['dose'] }}</p> @endif
+                        <p class="text">DOSIS / SATUAN: {{ \App\View\PrescriptionDose::format($ingredient['dose'], $ingredient['unit']) }}</p>
                         @if (filled($ingredient['notes'])) <p class="text">Catatan bahan: {{ $ingredient['notes'] }}</p> @endif
                     </li>
                 @endforeach

@@ -630,6 +630,31 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame(350, $existing->refresh()->harga_default);
     }
 
+    public function test_prescription_badges_belong_to_ordinary_rows_and_racikan_parent_only(): void
+    {
+        $ordinary = EResepItem::create(['id_eresep' => 'ER-R3', 'id_item' => 'OB-R3', 'qty' => 2]);
+        app(PosCartService::class)->attachEresep($this->trx, 'ER-R3', [$ordinary->id]);
+        $this->import();
+        $this->package();
+        $service = Item::create(['id_item' => 'JSA-C', 'nama_item' => 'Treatment C', 'tipe_item' => 'jasa',
+            'satuan' => 'layanan', 'harga_default' => 1000, 'stok' => 0, 'kode_akun_pendapatan' => '412', 'is_active' => true]);
+        $this->ordinaryDetail(['id_item' => $service->id_item, 'nama_item_snapshot' => 'Treatment C']);
+        $html = $this->get(route('kasir.pos.index', ['trx' => 'TRX-R3']))->assertOk()->getContent();
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($html);
+        $xpath = new \DOMXPath($dom);
+        $parent = $xpath->query('//tr[@data-racikan-group]');
+        $this->assertSame(1, $parent->length);
+        $this->assertStringContainsString('E-RESEP', $parent->item(0)->textContent);
+        foreach ($xpath->query('//tr[@data-racikan-component]') as $row) {
+            $this->assertStringNotContainsString('E-RESEP', mb_strtoupper($row->textContent));
+        }
+        $this->assertSame(2, $xpath->query('//span[translate(normalize-space(.), "eresep", "ERESEP")="E-RESEP"]')->length);
+        foreach ($xpath->query('//tr[td//text()[contains(., "Treatment C")]]') as $row) {
+            $this->assertStringNotContainsString('E-RESEP', mb_strtoupper($row->textContent));
+        }
+    }
+
     public function test_cashier_ui_groups_components_and_exposes_whole_group_removal(): void
     {
         $this->import();

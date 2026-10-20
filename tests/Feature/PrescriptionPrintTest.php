@@ -79,6 +79,22 @@ class PrescriptionPrintTest extends TestCase
         Setting::set('apoteker_sipa', 'SIPA-MUST-NOT-PRINT');
     }
 
+    public function test_dose_strength_uses_clinical_snapshot_consistently_in_detail_and_pdf(): void
+    {
+        $this->ordinary->update(['dosis' => '500 MG', 'satuan_snapshot' => 'kapsul']);
+        $this->compound->ingredients()->update(['dosis' => '0.75 mg', 'satuan_snapshot' => 'kaplet']);
+        $before = $this->ordinary->fresh()->getAttributes();
+        $this->actingAs($this->doctor->user)->get(route('dokter.ui.eresep.show', $this->prescription))
+            ->assertOk()->assertSee('DOSIS / SATUAN')->assertSee('500 mg/kapsul')->assertSee('0.75 mg/kaplet');
+        $html = view('dokter.ui.eresep_pdf', $this->document())->render();
+        $this->assertStringContainsString('DOSIS / SATUAN: 500 mg/kapsul', $html);
+        $this->assertStringContainsString('DOSIS / SATUAN: 0.75 mg/kaplet', $html);
+        $this->assertSame($before, $this->ordinary->fresh()->getAttributes());
+        $this->ordinary->update(['dosis' => null]);
+        $this->actingAs($this->doctor->user)->get(route('dokter.ui.eresep.show', $this->prescription))->assertOk();
+        $this->assertStringContainsString('DOSIS / SATUAN: -', view('dokter.ui.eresep_pdf', $this->document())->render());
+    }
+
     #[DataProvider('rmeStates')]
     public function test_owner_can_stream_a_real_pdf_without_transaction_payment_or_stock(string $rmeStatus): void
     {
@@ -261,6 +277,7 @@ class PrescriptionPrintTest extends TestCase
         }
         $html = view('dokter.ui.eresep_pdf', $this->document())->render();
         $this->assertStringContainsString('Apotek Kamari Farma', $html);
+        $this->assertStringContainsString('DOSIS / SATUAN: -', $html);
         foreach (['Dosis:', 'Aturan pakai:', 'Catatan:', 'Catatan resep:', 'Telp. Apotek:', 'SIA Apotek:', 'RACIKAN:'] as $text) {
             $this->assertStringNotContainsString($text, $html);
         }

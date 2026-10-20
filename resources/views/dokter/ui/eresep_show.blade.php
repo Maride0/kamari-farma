@@ -111,7 +111,7 @@
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Obat</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Satuan</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Jumlah</th>
-                                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Dosis</th>
+                                <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">DOSIS / SATUAN</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Aturan Pakai</th>
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Catatan</th>
                                 <th class="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-700">Aksi</th>
@@ -185,6 +185,7 @@
                                             class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                                             placeholder="Dosis"
                                         />
+                                        <p class="mt-1 text-xs text-slate-500">{{ \App\View\PrescriptionDose::format(old("items.$index.dosis", $item->dosis), old("items.$index.satuan_snapshot", $item->satuan_snapshot)) }}</p>
                                         @error("items.$index.dosis")
                                             <p class="mt-1 text-xs font-medium text-red-600">{{ $message }}</p>
                                         @enderror
@@ -391,7 +392,7 @@
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Obat</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Satuan</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Jumlah</th>
-                            <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Dosis</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">DOSIS / SATUAN</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Aturan Pakai</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-700">Catatan</th>
                         </tr>
@@ -405,7 +406,7 @@
                                     </td>
                                     <td class="px-6 py-4 text-slate-700">{{ strtoupper($item->satuan_snapshot ?: ($item->item?->prescriptionUnitCode() ?? '-')) }}</td>
                                     <td class="px-6 py-4 text-slate-700">{{ $item->qty }}</td>
-                                    <td class="px-6 py-4 text-slate-700">{{ $item->dosis ?? '-' }}</td>
+                                    <td class="px-6 py-4 text-slate-700">{{ \App\View\PrescriptionDose::format($item->dosis, $item->satuan_snapshot) }}</td>
                                     <td class="px-6 py-4 text-slate-700">{{ $item->aturan_pakai ?? '-' }}</td>
                                     <td class="px-6 py-4 text-slate-700">{{ $item->catatan_item ?? '-' }}</td>
                                 </tr>
@@ -434,7 +435,7 @@
                             <p class="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Bahan</p>
                             <ul class="mt-1 space-y-1 text-sm text-slate-700">
                                 @foreach ($racikan->ingredients as $ingredient)
-                                    <li>• {{ $ingredient->nama_item_snapshot ?: ($ingredient->item?->nama_item ?? '-') }} — {{ $ingredient->qty }} {{ $ingredient->satuan_snapshot ?: '-' }}</li>
+                                    <li>• {{ $ingredient->nama_item_snapshot ?: ($ingredient->item?->nama_item ?? '-') }} — {{ $ingredient->qty }} {{ $ingredient->satuan_snapshot ?: '-' }}<p class="text-xs text-slate-500">DOSIS / SATUAN: {{ \App\View\PrescriptionDose::format($ingredient->dosis, $ingredient->satuan_snapshot) }}</p></li>
                                 @endforeach
                             </ul>
                             <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
