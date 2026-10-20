@@ -9,9 +9,12 @@ class PasienSeeder extends Seeder
 {
     public function run(): void
     {
+        // Fixed current demo identities: reseeding must not regenerate NIKs or lose allergies.
         $seedPatients = [
             [
                 'id_pasien' => 'PSN001',
+                'nik' => '3273016108045934',
+                'alergi' => null,
                 'no_rm' => 'RM001',
                 'nama_pasien' => 'Maryam Fatimah Ahyuddin',
                 'jenis_kelamin' => 'P',
@@ -21,6 +24,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN002',
+                'nik' => '3273015709050421',
+                'alergi' => null,
                 'no_rm' => 'RM002',
                 'nama_pasien' => 'Siti Fara Ryska',
                 'jenis_kelamin' => 'P',
@@ -30,6 +35,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN003',
+                'nik' => '3273015305053316',
+                'alergi' => null,
                 'no_rm' => 'RM003',
                 'nama_pasien' => 'Salma Arifah',
                 'jenis_kelamin' => 'P',
@@ -39,6 +46,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN004',
+                'nik' => '3273011403027782',
+                'alergi' => null,
                 'no_rm' => 'RM004',
                 'nama_pasien' => 'Jason',
                 'jenis_kelamin' => 'L',
@@ -48,6 +57,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN005',
+                'nik' => '3273015709057431',
+                'alergi' => 'Amoxicillin — gatal dan ruam',
                 'no_rm' => 'RM005',
                 'nama_pasien' => 'Neva Talitha Amodia',
                 'jenis_kelamin' => 'P',
@@ -57,6 +68,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN006',
+                'nik' => '3273015305056924',
+                'alergi' => null,
                 'no_rm' => 'RM006',
                 'nama_pasien' => 'Vanesha Aulia Anggraeni',
                 'jenis_kelamin' => 'P',
@@ -66,6 +79,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN007',
+                'nik' => '3273015111055299',
+                'alergi' => null,
                 'no_rm' => 'RM007',
                 'nama_pasien' => 'Chepi Luna Sereniti',
                 'jenis_kelamin' => 'P',
@@ -75,6 +90,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN008',
+                'nik' => '3273015407053617',
+                'alergi' => null,
                 'no_rm' => 'RM008',
                 'nama_pasien' => 'Tyara Yulian Putri',
                 'jenis_kelamin' => 'P',
@@ -84,6 +101,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN009',
+                'nik' => '3273014805058883',
+                'alergi' => null,
                 'no_rm' => 'RM009',
                 'nama_pasien' => 'Syakira Naura Amalia',
                 'jenis_kelamin' => 'P',
@@ -93,6 +112,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN010',
+                'nik' => '3273011403924479',
+                'alergi' => 'amoxilin',
                 'no_rm' => 'RM010',
                 'nama_pasien' => 'Brando Franco Windah',
                 'jenis_kelamin' => 'L',
@@ -102,6 +123,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN011',
+                'nik' => '3273010307040436',
+                'alergi' => null,
                 'no_rm' => 'RM011',
                 'nama_pasien' => 'Farrel Dharmawan',
                 'jenis_kelamin' => 'L',
@@ -111,6 +134,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN012',
+                'nik' => '3273010812050361',
+                'alergi' => null,
                 'no_rm' => 'RM012',
                 'nama_pasien' => 'Suara Jingga',
                 'jenis_kelamin' => 'L',
@@ -120,6 +145,8 @@ class PasienSeeder extends Seeder
             ],
             [
                 'id_pasien' => 'PSN013',
+                'nik' => '3273010910029609',
+                'alergi' => null,
                 'no_rm' => 'RM013',
                 'nama_pasien' => 'Jaudan Afzal',
                 'jenis_kelamin' => 'L',
@@ -132,7 +159,8 @@ class PasienSeeder extends Seeder
         foreach ($seedPatients as $p) {
             $payload = [
                 'nama_pasien' => $p['nama_pasien'],
-                'nik' => $this->generateFakeNikFromBirthdate($p['tgl_lahir'], $p['jenis_kelamin'] === 'P'),
+                'nik' => $p['nik'],
+                'alergi' => $p['alergi'],
                 'no_rm' => $p['no_rm'],
                 'tgl_lahir' => $p['tgl_lahir'],
                 'jenis_kelamin' => $p['jenis_kelamin'],
@@ -145,36 +173,5 @@ class PasienSeeder extends Seeder
                 $payload
             );
         }
-    }
-
-    /**
-     * Generate NIK format-valid (dummy) from birthdate + gender.
-     * NOTE: Ini bukan NIK asli/terdaftar Dukcapil, hanya format-valid untuk data demo.
-     */
-    private function generateFakeNikFromBirthdate(string $birthdate, bool $female = false): string
-    {
-        // kode wilayah dummy (Bandung)
-        $prov = '32';
-        $kab  = '73';
-        $kec  = '01';
-
-        // birthdate: YYYY-MM-DD
-        [$y, $m, $d] = explode('-', $birthdate);
-
-        $day = (int) $d;
-        if ($female) {
-            $day += 40; // rule umum NIK: perempuan +40 di tanggal
-        }
-
-        $dd = str_pad((string) $day, 2, '0', STR_PAD_LEFT);
-        $mm = str_pad((string) ((int) $m), 2, '0', STR_PAD_LEFT);
-        $yy = substr($y, -2);
-
-        $tgl = $dd . $mm . $yy;
-
-        // 4 digit urut acak
-        $urut = str_pad((string) rand(1, 9999), 4, '0', STR_PAD_LEFT);
-
-        return $prov . $kab . $kec . $tgl . $urut;
     }
 }

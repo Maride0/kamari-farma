@@ -24,6 +24,12 @@ class DokterSeeder extends Seeder
                 'nomor_str' => '3211101987654321',
                 'nomor_izin_praktik' => '5032411987654321',
             ],
+            [
+                'id_dokter' => 'DKT003',
+                'email' => 'alya@gmail.com',
+                'nomor_str' => '3111100123456789',
+                'nomor_izin_praktik' => '503/127/SIP-DU/DPMPTSP/2026',
+            ],
         ];
 
         foreach ($doctors as $doctor) {

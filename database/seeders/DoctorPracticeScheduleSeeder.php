@@ -24,6 +24,9 @@ class DoctorPracticeScheduleSeeder extends Seeder
                 [6, '09:00:00', '11:00:00'],
                 [7, '11:00:00', '14:00:00'],
             ],
+            'DKT003' => [
+                [1, '08:00:00', '11:00:00'],
+            ],
         ];
 
         foreach ($schedules as $doctorId => $intervals) {

@@ -43,29 +43,94 @@ class DemoSeederReadinessTest extends TestCase
     public function test_all_roles_authenticate_and_profiles_are_ready_without_local_auto_creation(): void
     {
         foreach (['admin@gmail.com' => 'admin', 'kasir@gmail.com' => 'kasir', 'dokter@gmail.com' => 'dokter',
-            'raka@gmail.com' => 'dokter', 'apoteker@gmail.com' => 'apoteker'] as $email => $role) {
+            'raka@gmail.com' => 'dokter', 'alya@gmail.com' => 'dokter', 'apoteker@gmail.com' => 'apoteker'] as $email => $role) {
             $user = User::where('email', $email)->sole();
             $this->assertSame($role, $user->role);
             $this->assertSame('active', $user->status);
+            $this->assertNull($user->email_verified_at);
             $this->assertTrue(Hash::check('password', $user->password));
             $this->assertTrue(Auth::once(['email' => $email, 'password' => 'password']));
         }
-        $this->assertDatabaseCount('users', 5);
+        $this->assertDatabaseCount('users', 6);
+        $this->assertSame(4, User::distinct()->count('role'));
+        $this->assertSame('Citra', User::where('email', 'kasir@gmail.com')->value('name'));
         $this->assertDatabaseCount('kasirs', 1);
         $this->assertSame(User::where('email', 'kasir@gmail.com')->value('id'), Kasir::sole()->user_id);
-        $this->assertDatabaseCount('dokters', 2);
+        $this->assertSame(1, Kasir::sole()->shift_jaga);
+        $this->assertNull(Kasir::sole()->active_transaksi_id);
+        $this->assertDatabaseCount('dokters', 3);
         foreach (Dokter::with('user', 'practiceSchedules')->get() as $doctor) {
             $this->assertSame('dokter', $doctor->user->role);
             $this->assertNotEmpty($doctor->nomor_str);
             $this->assertNotEmpty($doctor->nomor_izin_praktik);
             $this->assertSame(10, $doctor->standard_service_duration_minutes);
-            $this->assertCount(5, $doctor->practiceSchedules);
+            $this->assertCount($doctor->id_dokter === 'DKT003' ? 1 : 5, $doctor->practiceSchedules);
             foreach ($doctor->practiceSchedules as $schedule) {
                 $this->assertContains($schedule->weekday, range(1, 7));
                 $this->assertLessThan($schedule->end_time, $schedule->start_time);
             }
         }
-        $this->assertDatabaseCount('doctor_practice_schedules', 10);
+        $this->assertDatabaseCount('doctor_practice_schedules', 11);
+        $alya = Dokter::findOrFail('DKT003');
+        $this->assertSame('dr. Alya Maheswari', $alya->user->name);
+        $this->assertSame('alya@gmail.com', $alya->user->email);
+        $this->assertSame('3111100123456789', $alya->nomor_str);
+        $this->assertSame('503/127/SIP-DU/DPMPTSP/2026', $alya->nomor_izin_praktik);
+        $this->assertSame('umum', $alya->spesialisasi);
+        $this->assertDatabaseHas('doctor_practice_schedules', [
+            'id_dokter' => 'DKT003', 'weekday' => 1, 'start_time' => '08:00:00', 'end_time' => '11:00:00',
+        ]);
+    }
+
+    public function test_all_current_patient_identities_and_allergies_are_deterministic_across_reseeding(): void
+    {
+        $expectedNiks = [
+            'PSN001' => '3273016108045934', 'PSN002' => '3273015709050421',
+            'PSN003' => '3273015305053316', 'PSN004' => '3273011403027782',
+            'PSN005' => '3273015709057431', 'PSN006' => '3273015305056924',
+            'PSN007' => '3273015111055299', 'PSN008' => '3273015407053617',
+            'PSN009' => '3273014805058883', 'PSN010' => '3273011403924479',
+            'PSN011' => '3273010307040436', 'PSN012' => '3273010812050361',
+            'PSN013' => '3273010910029609',
+        ];
+        $this->assertDatabaseCount('pasiens', 13);
+        $this->assertSame($expectedNiks, Pasien::orderBy('id_pasien')->pluck('nik', 'id_pasien')->all());
+        foreach ($expectedNiks as $id => $nik) {
+            $patient = Pasien::findOrFail($id);
+            $this->assertSame('RM'.substr($id, 3), $patient->no_rm);
+            $this->assertSame(match ($id) {
+                'PSN005' => 'Amoxicillin — gatal dan ruam',
+                'PSN010' => 'amoxilin',
+                default => null,
+            }, $patient->alergi);
+        }
+        $snapshot = fn () => Pasien::orderBy('id_pasien')->get([
+            'id_pasien', 'nik', 'no_rm', 'nama_pasien', 'jenis_kelamin', 'tgl_lahir', 'no_telp', 'alamat', 'alergi',
+        ])->toArray();
+        $before = $snapshot();
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->assertSame($before, $snapshot());
+        $this->assertDatabaseCount('pasiens', 13);
+        $this->assertSame(13, Pasien::distinct()->count('nik'));
+    }
+
+    public function test_fresh_seed_contains_only_masters_and_no_transactional_or_runtime_state(): void
+    {
+        $this->assertDatabaseCount('items', 55);
+        $this->assertDatabaseCount('item_units', 73);
+        $this->assertDatabaseCount('satuans', 14);
+        $this->assertDatabaseCount('icd10_codes', 50);
+        foreach ([
+            'visit_registrations', 'rmes', 'rme_layanans', 'rme_layanan_materials', 'e_reseps', 'e_resep_items',
+            'e_resep_racikans', 'e_resep_racikan_ingredients', 'transaksi_penjualans', 'detail_transaksis',
+            'pembayarans', 'jurnal_entries', 'doctor_fee_settlements', 'doctor_fee_settlement_details',
+            'prescription_pickup_queues', 'pharmacy_queue_sequences', 'racikan_pos_groups', 'coa_opening_balances',
+            'sessions', 'password_reset_tokens', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs',
+        ] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+        $this->assertNull(Kasir::sole()->active_transaksi_id);
     }
 
     public function test_facility_and_supported_regulatory_settings_mirror_the_approved_demo_identity(): void
