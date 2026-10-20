@@ -57,14 +57,27 @@ class CashierWorkflowBatchATest extends TestCase
         return $dom->saveHTML($node);
     }
 
-    public function test_queue_is_separate_from_intake_and_checkin_card_reuses_reservation_identity(): void
+    public function test_queue_is_separate_from_intake_and_dashboard_reuses_hidden_checkin_confirmation(): void
     {
         $row = $this->row();
         $queue = $this->get(route('kasir.antrean.index'))->assertOk()->assertSee('D01A001')->assertSee('data-queue-doctor="DKT001"', false)->assertSee('data-queue-group', false)->assertSee('Tandai Hadir')->assertDontSee('Waktu Masuk');
         $this->assertStringContainsString('data-open-attendance-modal', $this->rowHtml($queue->getContent(), $row));
         $this->get(route('kasir.pendaftaran.index'))->assertOk()->assertSee('Datang Langsung')->assertSee('Reservasi')->assertDontSee('id="queue-section"', false)->assertDontSee('data-registration-id', false);
-        $dashboard = $this->get(route('kasir.dashboard'))->assertOk()->assertSee('data-reservation-checkin-card', false)->assertSee('No. RM')->assertSee('RM-BATCH-1')->assertSee('Pasien BATCH-1')->assertSee('Dokter DKT001')->assertSee('20-10-2026')->assertSee('09:00')->assertSee('12:00')->assertSee('D01A001')->assertSee('Belum Hadir • Menunggu');
+        $dashboard = $this->get(route('kasir.dashboard'))->assertOk()->assertDontSee('data-reservation-checkin-card', false)->assertSee('data-open-attendance-modal', false)->assertSee('No. RM')->assertSee('RM-BATCH-1')->assertSee('Pasien BATCH-1')->assertSee('Dokter DKT001')->assertSee('20-10-2026')->assertSee('09:00')->assertSee('12:00')->assertSee('D01A001')->assertSee('Belum Hadir • Menunggu');
         $this->assertStringContainsString('href="'.route('kasir.antrean.index').'"', $dashboard->getContent());
+        foreach ([$dashboard, $queue] as $response) {
+            $dom = new \DOMDocument;
+            @$dom->loadHTML($response->getContent());
+            $xpath = new \DOMXPath($dom);
+            $this->assertSame(1, $xpath->query('//div[@id="attendance-confirmation-modal" and contains(@class,"hidden")]')->length);
+            $this->assertSame(1, $xpath->query('//form[@data-attendance-form and @data-queue-action and @method="POST"]')->length);
+            $trigger = $xpath->query('//button[@data-open-attendance-modal]')->item(0);
+            $this->assertSame(route('kasir.pendaftaran.registration.check-in', $row), $trigger->getAttribute('data-check-in-url'));
+            $this->assertSame('RM-BATCH-1', $trigger->getAttribute('data-rm'));
+            $this->assertSame($row->id_registrasi, $trigger->getAttribute('data-registration-id'));
+            $this->assertSame('button', $trigger->getAttribute('type'));
+        }
+
     }
 
     public function test_expired_absent_reservation_is_informational_only_and_forged_checkin_is_rejected(): void
@@ -110,6 +123,13 @@ class CashierWorkflowBatchATest extends TestCase
         $arrived = $this->row(true, schedule: $night, date: '2026-10-19');
         $this->travelTo(CarbonImmutable::parse('2026-10-20 01:59', 'Asia/Jakarta'));
         $this->assertFalse($absent->isExpiredReservation());
+        foreach (['kasir.dashboard', 'kasir.antrean.index'] as $route) {
+            $dom = new \DOMDocument;
+            @$dom->loadHTML($this->get(route($route))->assertOk()->getContent());
+            $trigger = (new \DOMXPath($dom))->query('//button[@data-open-attendance-modal and @data-registration-id="'.$absent->id_registrasi.'"]')->item(0);
+            $this->assertNotNull($trigger);
+            $this->assertStringContainsString('(+1 hari)', $trigger->getAttribute('data-session'));
+        }
         $html = $this->get(route('kasir.antrean.index'))->assertOk()->getContent();
         $this->assertStringContainsString('Tandai Hadir', $this->rowHtml($html, $absent));
         $this->travelTo(CarbonImmutable::parse('2026-10-20 02:00', 'Asia/Jakarta'));

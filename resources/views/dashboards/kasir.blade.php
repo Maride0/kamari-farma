@@ -37,15 +37,7 @@
                 <div class="mt-3 divide-y divide-slate-100">
                     @forelse ($attentionRows as $registration)
                         <div class="flex flex-wrap items-start justify-between gap-3 py-3" data-attention-registration="{{ $registration->id_registrasi }}">
-                            @if (! $registration->isExpiredReservation() && ($queueActions[$registration->id_registrasi]['label'] ?? null) === 'Tandai Hadir')
-                                <div class="w-full" data-reservation-checkin-card>
-                                    <p class="text-xs font-semibold text-slate-500">Reservasi</p>
-                                    @include('kasir.partials.reservation-details', ['reservation' => $registration, 'reservationQueueCode' => $queueCodes->format($registration)])
-                                    <p class="mt-3 text-xs text-slate-600">{{ \App\Services\KasirDashboardService::queueStatus($registration) }}</p>
-                                </div>
-                            @else
                             <div class="min-w-0"><p class="text-sm font-semibold text-slate-800">{{ $queueCodes->format($registration) }} · {{ $registration->pasien?->nama_pasien ?? '-' }}</p><p class="mt-1 text-xs text-slate-500">{{ $registration->dokter?->user?->name ?? $registration->id_dokter }} · {{ $registration->session_start_at->format('d-m-Y H:i') }}–{{ $registration->session_end_at->format('H:i') }}</p><p class="mt-1 text-xs text-slate-600">{{ \App\Services\KasirDashboardService::queueStatus($registration) }}</p></div>
-                            @endif
                             @include('dashboards.partials.kasir-queue-action')
                         </div>
                     @empty
@@ -110,4 +102,5 @@
             </div>
         </x-ui.card>
     </section>
+    @include('kasir.partials.attendance-confirmation')
 </x-app-layout>
