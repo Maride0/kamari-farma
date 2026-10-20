@@ -529,7 +529,10 @@
                         <input type="hidden" id="cash-amount-raw" name="cash_amount" value="" />
                         <div class="mt-3 flex flex-wrap gap-2">
                             <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="exact">Uang pas</button>
-                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="60000">60.000</button>
+                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="5000">5.000</button>
+                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="10000">10.000</button>
+                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="20000">20.000</button>
+                            <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="50000">50.000</button>
                             <button type="button" class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600" data-cash-quick="100000">100.000</button>
                         </div>
                         <div class="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
