@@ -38,7 +38,7 @@ class SpuitLaboratoryRevenueClassificationTest extends TestCase
         (new CoaSeeder)->run();
         (new ItemSeeder)->run();
         (new RacikanPosMasterSeeder)->run();
-        Item::create(['id_item' => 'ITM002', 'nama_item' => 'Spuit 3 mL', 'tipe_item' => 'lainnya',
+        Item::updateOrCreate(['id_item' => 'ITM002'], ['nama_item' => 'Spuit 3 mL', 'tipe_item' => 'lainnya',
             'satuan' => 'pcs', 'harga_default' => 3000, 'stok' => 100, 'kode_akun_pendapatan' => '411', 'is_active' => true]);
         Setting::set('doctor_fee_percent', '60');
     }

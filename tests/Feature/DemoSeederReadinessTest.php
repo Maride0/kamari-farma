@@ -1,0 +1,221 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Coa;
+use App\Models\DetailTransaksi;
+use App\Models\Dokter;
+use App\Models\Item;
+use App\Models\Kasir;
+use App\Models\Pasien;
+use App\Models\Rme;
+use App\Models\Satuan;
+use App\Models\Setting;
+use App\Models\TransaksiPenjualan;
+use App\Models\User;
+use App\Services\DoctorScheduleService;
+use App\Services\EResepService;
+use App\Services\Kasir\RacikanIngredientImportService;
+use App\Services\PrescriptionPrintPresenter;
+use App\Services\RacikanReadinessService;
+use App\Services\RmeService;
+use App\Services\VisitRegistrationService;
+use Carbon\CarbonImmutable;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class DemoSeederReadinessTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        $this->seed(DatabaseSeeder::class);
+    }
+
+    public function test_all_roles_authenticate_and_profiles_are_ready_without_local_auto_creation(): void
+    {
+        foreach (['admin@gmail.com' => 'admin', 'kasir@gmail.com' => 'kasir', 'dokter@gmail.com' => 'dokter',
+            'raka@gmail.com' => 'dokter', 'apoteker@gmail.com' => 'apoteker'] as $email => $role) {
+            $user = User::where('email', $email)->sole();
+            $this->assertSame($role, $user->role);
+            $this->assertSame('active', $user->status);
+            $this->assertTrue(Hash::check('password', $user->password));
+            $this->assertTrue(Auth::once(['email' => $email, 'password' => 'password']));
+        }
+        $this->assertDatabaseCount('users', 5);
+        $this->assertDatabaseCount('kasirs', 1);
+        $this->assertSame(User::where('email', 'kasir@gmail.com')->value('id'), Kasir::sole()->user_id);
+        $this->assertDatabaseCount('dokters', 2);
+        foreach (Dokter::with('user', 'practiceSchedules')->get() as $doctor) {
+            $this->assertSame('dokter', $doctor->user->role);
+            $this->assertNotEmpty($doctor->nomor_str);
+            $this->assertNotEmpty($doctor->nomor_izin_praktik);
+            $this->assertSame(10, $doctor->standard_service_duration_minutes);
+            $this->assertCount(5, $doctor->practiceSchedules);
+            foreach ($doctor->practiceSchedules as $schedule) {
+                $this->assertContains($schedule->weekday, range(1, 7));
+                $this->assertLessThan($schedule->end_time, $schedule->start_time);
+            }
+        }
+        $this->assertDatabaseCount('doctor_practice_schedules', 10);
+    }
+
+    public function test_facility_and_supported_regulatory_settings_mirror_the_approved_demo_identity(): void
+    {
+        foreach ([
+            'apotek_name' => 'Apotek Kamari Farma',
+            'apotek_address' => 'Jl. Musyawarah No. 49A RT/RW. 004/004 Kel. Sawah, Kec. Ciputat, Kota Tangerang Selatan',
+            'apotek_phone' => '08111406662', 'apotek_sia' => '140422001411140003',
+            'apotek_operational_hours' => 'Setiap Hari: 07.30-21.30 WIB',
+            'apoteker_penanggung_jawab_name' => 'apt. Septa Rahmadini, S. Farm',
+            'apoteker_sipa' => '446.08/125-DPMPTSP/OL/2024', 'apoteker_stra' => 'CL00001008980586',
+            'doctor_fee_percent' => '60', 'qris_mdr_percent' => '0.007',
+        ] as $key => $value) {
+            $this->assertSame($value, Setting::get($key));
+        }
+        $this->assertFalse(Setting::where('key', 'like', '%server_key%')->exists());
+        $this->assertFalse(Setting::where('key', 'like', '%client_key%')->exists());
+        $this->assertFalse(Setting::where('key', 'like', '%ngrok%')->exists());
+    }
+
+    public function test_all_canonical_items_have_approved_prices_accounts_and_usable_units(): void
+    {
+        $this->assertDatabaseCount('items', 55);
+        foreach (range(1, 40) as $index) {
+            $item = Item::findOrFail(sprintf('OBT%03d', $index));
+            $this->assertSame('obat', $item->tipe_item);
+            $this->assertSame('411', $item->kode_akun_pendapatan);
+            $this->assertTrue($item->is_active);
+            $this->assertGreaterThan(0, $item->harga_default);
+            $this->assertGreaterThan(0, $item->stok);
+            $this->assertSame(1, $item->itemUnits()->where('is_default', true)->count());
+        }
+        foreach (['OBT039' => ['Paracetamol', 1000], 'OBT040' => ['CTM', 500]] as $id => [$name, $price]) {
+            $item = Item::findOrFail($id);
+            $this->assertSame($name, $item->nama_item);
+            $this->assertSame($price, $item->harga_default);
+            $this->assertSame('tablet', $item->satuan);
+            $this->assertSame('tablet', $item->prescriptionUnitCode());
+        }
+        foreach (['JSA001' => '412', 'JSA002' => '418', 'JSA003' => '418', 'JSA004' => '418',
+            'JSA005' => '413', 'JSA006' => '413', 'JSA007' => '413', 'JSA008' => '412', 'JSA009' => '412', 'JSA010' => '415'] as $id => $account) {
+            $item = Item::findOrFail($id);
+            $this->assertSame($account, $item->kode_akun_pendapatan);
+            $this->assertSame('jasa', $item->tipe_item);
+            $this->assertSame('unit', $item->sellingUnit()->satuan->kode);
+        }
+        foreach (['ITM001' => ['Masker Nebulizer Dewasa', 'pcs', 15000, '417'],
+            'ITM002' => ['Spuit 3 mL', 'pcs', 3000, '417'], 'ITM003' => ['Kasa Steril', 'pcs', 3000, '417'],
+            'ITM004' => ['Sarung Tangan Medis', 'pasang', 1500, '417'], 'ITM005' => ['Kertas Perkamen', 'lembar', 500, '416']] as $id => [$name, $unit, $price, $account]) {
+            $item = Item::findOrFail($id);
+            $this->assertSame($name, $item->nama_item);
+            $this->assertSame('lainnya', $item->tipe_item);
+            $this->assertSame($unit, $item->satuan);
+            $this->assertSame($price, $item->harga_default);
+            $this->assertSame($account, $item->kode_akun_pendapatan);
+            $this->assertTrue($item->is_active);
+            $this->assertSame(20, $item->stok);
+            $this->assertSame($unit, $item->materialUnitCode());
+            $this->assertSame(1, $item->sellingUnit()->factor_to_base);
+            $this->assertSame(1, $item->itemUnits()->count());
+        }
+        foreach (['pcs', 'pasang', 'lembar', 'layanan'] as $unit) {
+            $this->assertTrue(Satuan::where('kode', $unit)->exists());
+        }
+        foreach (['111', '112', '113', '212', '411', '412', '413', '414', '415', '416', '417', '418', '521'] as $code) {
+            $this->assertSame('aktif', Coa::findOrFail($code)->status);
+        }
+        $this->assertSame([], app(RacikanReadinessService::class)->itemErrors(Item::find('JSA010'), 'jasa'));
+        $this->assertSame([], app(RacikanReadinessService::class)->itemErrors(Item::find('ITM005'), 'lainnya', true));
+    }
+
+    public function test_ambiguous_medicine_units_are_not_invented(): void
+    {
+        foreach (['OBT003', 'OBT006', 'OBT021', 'OBT024', 'OBT026', 'OBT028', 'OBT029'] as $id) {
+            $item = Item::findOrFail($id);
+            $this->assertNull($item->satuan);
+            $this->assertSame('unit', $item->sellingUnit()->satuan->kode);
+            $this->assertSame(1, $item->sellingUnit()->factor_to_base);
+        }
+    }
+
+    public function test_seed_chain_can_repeat_without_duplicate_masters_or_packaging_reconfiguration(): void
+    {
+        $tables = ['users', 'kasirs', 'dokters', 'doctor_practice_schedules', 'coas', 'coa_headers', 'items', 'satuans', 'item_units', 'icd10_codes', 'pasiens', 'settings'];
+        $counts = collect($tables)->mapWithKeys(fn ($table) => [$table => DB::table($table)->count()])->all();
+        Item::findOrFail('ITM005')->update(['harga_default' => 700, 'stok' => 17]);
+        $packagingUnits = Item::find('ITM005')->itemUnits()->get()->toArray();
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        foreach ($counts as $table => $count) {
+            $this->assertSame($count, DB::table($table)->count(), $table);
+        }
+        $this->assertSame(700, Item::find('ITM005')->harga_default);
+        $this->assertSame(17, Item::find('ITM005')->stok);
+        $this->assertSame($packagingUnits, Item::find('ITM005')->itemUnits()->get()->toArray());
+    }
+
+    public function test_seeded_roles_open_empty_demo_pages_without_local_cashier_profile_fallback(): void
+    {
+        $this->assertFalse(app()->environment('local'));
+        foreach (['admin@gmail.com' => ['admin.dashboard', 'admin.laporan.jurnal-umum', 'admin.laporan.buku-besar', 'admin.laporan.penjualan', 'admin.laporan.jasa-dokter'],
+            'kasir@gmail.com' => ['kasir.pos.index'], 'dokter@gmail.com' => ['dokter.ui.dashboard', 'dokter.ui.antrian.index'],
+            'apoteker@gmail.com' => ['apoteker.queue.index']] as $email => $routes) {
+            $this->actingAs(User::where('email', $email)->sole());
+            foreach ($routes as $route) $this->get(route($route))->assertOk();
+        }
+        $this->assertDatabaseCount('transaksi_penjualans', 0);
+        $this->assertDatabaseCount('kasirs', 1);
+    }
+
+    public function test_seeded_baseline_supports_registration_prescription_pdf_and_ten_sheet_packaging(): void
+    {
+        config(['app.timezone' => 'Asia/Jakarta']);
+        $this->travelTo(CarbonImmutable::parse('2026-10-19 10:00:00', 'Asia/Jakarta'));
+        $cashier = User::where('email', 'kasir@gmail.com')->sole();
+        $doctor = Dokter::findOrFail('DKT001');
+        $rme = app(VisitRegistrationService::class)->register($cashier, Pasien::firstOrFail()->id_pasien, $doctor->id_dokter, 'Demam');
+        $this->assertSame(10, $doctor->standard_service_duration_minutes);
+        $rme = app(RmeService::class)->claim($rme, $doctor);
+        $rme = app(RmeService::class)->updateDraft($rme, $doctor, ['keluhan' => 'Keluhan klinis dokter', 'diagnosis_text' => 'Diagnosis demo']);
+        $service = app(EResepService::class);
+        $prescription = $service->createFromFinalRme($rme, $doctor);
+        $service->updateDraft($prescription, $doctor, [], [['id_item' => 'OBT039', 'qty' => 5, 'satuan_snapshot' => 'tablet', 'aturan_pakai' => 'Sesuai instruksi dokter']]);
+        $compound = $service->createRacikan($prescription, $doctor, ['nama_racikan' => 'Puyer Demo', 'qty_hasil' => 10], [
+            ['id_item' => 'OBT039', 'qty' => '0.5', 'satuan_snapshot' => 'tablet'],
+            ['id_item' => 'OBT040', 'qty' => '0.25', 'satuan_snapshot' => 'tablet'],
+        ]);
+        $service->finalize($prescription, $doctor);
+        $document = app(PrescriptionPrintPresenter::class)->present($prescription, $doctor);
+        $this->assertSame(1, count($document['items']));
+        $this->assertSame('0.25', $document['compounds'][0]['ingredients'][1]['quantity']);
+        $this->assertNotEmpty($document['facility']['address']);
+        $this->actingAs($doctor->user)->get(route('dokter.ui.eresep.print', $prescription))->assertOk()->assertHeader('content-type', 'application/pdf');
+        $rme = app(RmeService::class)->finalize($rme, $doctor);
+        $this->assertSame(Rme::STATUS_FINAL, $rme->status_rme);
+        $this->actingAs($cashier);
+        $this->post(route('kasir.pos.transaksi.create'), ['id_rme' => $rme->id_rme])
+            ->assertSessionHasNoErrors()->assertSessionMissing('warning');
+        $trx = TransaksiPenjualan::where('id_rme', $rme->id_rme)->sole();
+        $this->assertSame(Kasir::sole()->id_kasir, $trx->id_kasir);
+        $this->assertTrue($trx->detailTransaksis()->where('id_item', 'OBT039')->whereNotNull('eresep_item_id')->exists());
+        app(RacikanIngredientImportService::class)->import($trx, $prescription->id_eresep);
+        $packaging = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)->where('racikan_component_type', 'packaging')->sole();
+        $this->assertEquals(10, $packaging->qty);
+        $this->assertSame('lembar', $packaging->satuan_snapshot);
+        $this->assertSame('ITM005', $packaging->id_item);
+        $this->assertSame(500, (int) $packaging->harga_satuan);
+        $this->assertSame(5000, (int) $packaging->subtotal);
+        $this->assertSame($compound->id_racikan, $packaging->e_resep_racikan_id);
+        $this->assertDatabaseCount('pembayarans', 0);
+        $this->assertDatabaseCount('jurnal_entries', 0);
+    }
+}

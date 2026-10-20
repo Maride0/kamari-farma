@@ -33,6 +33,9 @@ class DokterSeeder extends Seeder
             }
 
             $payload = ['user_id' => $user->id];
+            if (Schema::hasColumn('dokters', 'standard_service_duration_minutes')) {
+                $payload['standard_service_duration_minutes'] = 10;
+            }
             if (Schema::hasColumn('dokters', 'nomor_str')) {
                 $payload['nomor_str'] = $doctor['nomor_str'];
             }

@@ -78,7 +78,7 @@ class ItemUnitSeeder extends Seeder
 
         $unit = $this->normalizeUnit($item->satuan);
         $solidUnits = ['tablet', 'kaplet', 'kapsul'];
-        $allowedBase = array_merge($solidUnits, ['botol', 'tube', 'ml', 'unit']);
+        $allowedBase = array_merge($solidUnits, ['botol', 'tube', 'ml', 'unit', 'pcs', 'pasang', 'lembar']);
 
         if (in_array($unit, $allowedBase, true)) {
             return $unit;

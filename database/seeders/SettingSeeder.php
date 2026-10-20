@@ -11,8 +11,13 @@ class SettingSeeder extends Seeder
     {
         $defaults = [
             'apotek_name' => 'Apotek Kamari Farma',
-            'apotek_address' => '',
-            'apotek_phone' => '',
+            'apotek_address' => 'Jl. Musyawarah No. 49A RT/RW. 004/004 Kel. Sawah, Kec. Ciputat, Kota Tangerang Selatan',
+            'apotek_phone' => '08111406662',
+            'apotek_sia' => '140422001411140003',
+            'apotek_operational_hours' => 'Setiap Hari: 07.30-21.30 WIB',
+            'apoteker_penanggung_jawab_name' => 'apt. Septa Rahmadini, S. Farm',
+            'apoteker_sipa' => '446.08/125-DPMPTSP/OL/2024',
+            'apoteker_stra' => 'CL00001008980586',
             'vat_percent' => '11',
             'price_tax_mode' => 'exclusive',
             'doctor_fee_percent' => '60',

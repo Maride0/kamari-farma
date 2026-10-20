@@ -14,7 +14,7 @@ class ItemSeeder extends Seeder
 {
     public function run(): void
     {
-        $requiredCodes = ['411', '412', MedicalTreatmentRevenueService::ACCOUNT, LaboratoryRevenueService::ACCOUNT];
+        $requiredCodes = ['411', '412', MedicalTreatmentRevenueService::ACCOUNT, LaboratoryRevenueService::ACCOUNT, '417'];
         $existingCodes = Coa::whereIn('kode_akun', $requiredCodes)->pluck('kode_akun')->all();
         $missingCodes = array_values(array_diff($requiredCodes, $existingCodes));
 
@@ -64,6 +64,9 @@ class ItemSeeder extends Seeder
             ['nama' => 'DEXAMETHASONE HARSEN 0.75 MG KAPLET', 'harga' => 454, 'tipe' => 'obat'],
             ['nama' => 'ALLERON 4 MG STRIP 10 TABLET', 'harga' => 3402, 'tipe' => 'obat'],
             ['nama' => 'FUROSEMIDE YARINDO 40 MG TABLET', 'harga' => 567, 'tipe' => 'obat'],
+            // Canonical demo medicines, mirrored from the configured Item master.
+            ['nama' => 'Paracetamol', 'harga' => 1000, 'tipe' => 'obat', 'satuan' => 'tablet'],
+            ['nama' => 'CTM', 'harga' => 500, 'tipe' => 'obat', 'satuan' => 'tablet'],
             ['nama' => 'KONSULTASI DOKTER', 'harga' => 200000, 'tipe' => 'jasa'],
             ['nama' => 'TINDAKAN: NEBULIZER', 'harga' => 35000, 'tipe' => 'jasa'],
             ['nama' => 'TINDAKAN: RAWAT LUKA', 'harga' => 50000, 'tipe' => 'jasa'],
@@ -73,6 +76,11 @@ class ItemSeeder extends Seeder
             ['nama' => 'LAB: CEK ASAM URAT', 'harga' => 30000, 'tipe' => 'jasa'],
             ['nama' => 'IMUNISASI: VAKSIN ANAK', 'harga' => 75000, 'tipe' => 'jasa'],
             ['nama' => 'IMUNISASI: VAKSIN DEWASA', 'harga' => 125000, 'tipe' => 'jasa'],
+            // ITM001–ITM004: approved identities, prices and one-to-one units.
+            ['nama' => 'Masker Nebulizer Dewasa', 'harga' => 15000, 'tipe' => 'lainnya', 'satuan' => 'pcs'],
+            ['nama' => 'Spuit 3 mL', 'harga' => 3000, 'tipe' => 'lainnya', 'satuan' => 'pcs'],
+            ['nama' => 'Kasa Steril', 'harga' => 3000, 'tipe' => 'lainnya', 'satuan' => 'pcs'],
+            ['nama' => 'Sarung Tangan Medis', 'harga' => 1500, 'tipe' => 'lainnya', 'satuan' => 'pasang'],
         ];
 
         $counters = ['obat' => 0, 'jasa' => 0, 'lainnya' => 0];
@@ -137,7 +145,7 @@ class ItemSeeder extends Seeder
             $payload = [
                 'nama_item' => $item['nama'],
                 'tipe_item' => $tipe,
-                'satuan' => $approvedDefaultUnits[$idItem] ?? $this->inferSatuan($item['nama']),
+                'satuan' => $item['satuan'] ?? $approvedDefaultUnits[$idItem] ?? $this->inferSatuan($item['nama']),
                 'harga_default' => (int) $item['harga'],
                 'kode_akun_pendapatan' => $kodeAkun,
                 'is_active' => true,

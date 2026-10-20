@@ -15,6 +15,7 @@ class UserSeeder extends Seeder
         $this->seedUser('kasir@gmail.com', 'Kasir', 'kasir');
         $this->seedUser('dokter@gmail.com', 'dr. M. Ario Bagus Baskoro', 'dokter');
         $this->seedUser('raka@gmail.com', 'dr. Raka Pratama', 'dokter');
+        $this->seedUser('apoteker@gmail.com', 'apt. Septa Rahmadini, S. Farm', 'apoteker');
     }
 
     private function seedUser(string $email, string $name, string $role): void
