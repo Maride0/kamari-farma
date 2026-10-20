@@ -62,7 +62,20 @@
         @endif
     </td>
     <td class="px-4 py-2 text-sm text-slate-700">
-        @if ($isServiceItem)
+        @php
+            $unitOptions = ! $cartEditingDisabled && app(\App\Services\Kasir\PosCartService::class)->isManualOrdinary($detail) && $detail->item
+                ? app(\App\Services\Kasir\PosCartService::class)->manualUnitOptions($detail->item) : [];
+        @endphp
+        @if ($unitOptions)
+            <form method="POST" action="{{ route('kasir.pos.items.unit', [$selected->id_transaksi, $detail->id_detail]) }}">
+                @csrf
+                <select name="satuan" aria-label="Satuan {{ $detail->nama_item_snapshot }}" data-manual-unit-select class="rounded-lg border border-slate-200 px-2 py-1 text-sm focus:border-blue-700 focus:ring-blue-700" onchange="this.form.requestSubmit()">
+                    @foreach ($unitOptions as $code => $factor)
+                        <option value="{{ $code }}" @selected($unitSelected === $code)>{{ strtoupper($code) }}</option>
+                    @endforeach
+                </select>
+            </form>
+        @elseif ($isServiceItem)
             <span class="text-slate-400">-</span>
         @else
             <span class="text-slate-700" data-cart-control="unit">

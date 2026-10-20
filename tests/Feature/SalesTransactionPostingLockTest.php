@@ -1803,7 +1803,9 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->actingAs($fixture['cashier']->user);
         $this->post(route('kasir.pos.items.add', $id), ['id_item' => $fixture['item']->id_item])->assertRedirect()->assertSessionHasNoErrors();
         $this->post(route('kasir.pos.items.qty', [$id, $fixture['detail']->id_detail]), ['qty' => 4])->assertRedirect()->assertSessionHasNoErrors();
-        $this->post(route('kasir.pos.items.unit', [$id, $fixture['detail']->id_detail]), ['satuan' => 'tablet'])->assertRedirect()->assertSessionHasNoErrors();
+        // Unit changes are restricted to the verified manual-selling whitelist.
+        $this->post(route('kasir.pos.items.unit', [$id, $fixture['detail']->id_detail]), ['satuan' => 'tablet'])->assertRedirect()->assertSessionHasErrors('items');
+        $this->app['session']->forget('errors');
         $this->post(route('kasir.pos.transaksi.discount', $id), ['discount_percent' => 10])->assertRedirect()->assertSessionHasNoErrors();
         $this->post(route('kasir.pos.transaksi.identity', $id), ['id_pasien' => $fixture['patient']->id_pasien, 'id_dokter' => $fixture['doctor']->id_dokter])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame(3600, $fixture['trx']->refresh()->total);

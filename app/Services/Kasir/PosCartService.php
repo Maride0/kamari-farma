@@ -17,6 +17,79 @@ use Illuminate\Support\Str;
 
 class PosCartService
 {
+    private const MANUAL_UNITS = [
+        'OBT004' => ['tablet' => 1, 'strip' => 10],
+        'OBT009' => ['tablet' => 1, 'strip' => 15],
+        'OBT010' => ['tablet' => 1, 'blister' => 10],
+        'OBT011' => ['kapsul' => 1, 'strip' => 10],
+        'OBT015' => ['tablet' => 1, 'strip' => 10],
+        'OBT017' => ['tablet' => 1, 'strip' => 10],
+        'OBT019' => ['tablet' => 1, 'strip' => 10],
+        'OBT020' => ['tablet' => 1, 'strip' => 10],
+        'OBT023' => ['kaplet' => 1, 'strip' => 10],
+        'OBT025' => ['kaplet' => 1, 'strip' => 10],
+        'OBT027' => ['tablet' => 1, 'strip' => 10],
+        'OBT032' => ['tablet' => 1, 'strip' => 10],
+        'OBT037' => ['tablet' => 1, 'strip' => 10],
+    ];
+
+    public function isManualOrdinary(DetailTransaksi $detail): bool
+    {
+        return $detail->source === 'manual' && $detail->eresep_item_id === null
+            && $detail->rme_layanan_id === null && $detail->rme_layanan_material_id === null
+            && $detail->racikan_component_type === null && $detail->e_resep_racikan_id === null
+            && $detail->e_resep_racikan_ingredient_id === null;
+    }
+
+    /** Fail closed when approved mappings or the approved package default change. */
+    public function manualUnitOptions(Item $item): array
+    {
+        $approved = self::MANUAL_UNITS[$item->id_item] ?? null;
+        if (! $approved || $item->tipe_item !== 'obat' || ! $item->is_active) {
+            return [];
+        }
+        $item->loadMissing('itemUnits.satuan');
+        $units = $item->itemUnits;
+        $defaults = $units->where('is_default', true);
+        $package = array_key_last($approved);
+        if ($units->count() !== count($approved) || $defaults->count() !== 1
+            || $defaults->first()->satuan?->kode !== $package) {
+            return [];
+        }
+        foreach ($approved as $code => $factor) {
+            $matches = $units->filter(fn ($unit) => $unit->satuan?->kode === $code && $unit->factor_to_base === $factor);
+            if ($matches->count() !== 1) {
+                return [];
+            }
+        }
+
+        return $approved;
+    }
+
+    public function manualUnitInfo(DetailTransaksi $detail, Item $item, string $unit): array
+    {
+        $unit = $this->normalizeUnit($unit);
+        $options = $this->manualUnitOptions($item);
+        if (! $this->isManualOrdinary($detail) || ! isset($options[$unit])) {
+            throw new RuntimeException('Satuan penjualan item tidak diizinkan.');
+        }
+
+        return $this->resolveUnitInfo($item, $unit);
+    }
+
+    public function assertAggregateStock(TransaksiPenjualan $trx, Item $item, int $qty, int $factor, ?int $exceptId = null): void
+    {
+        if ($this->isServiceItem($item)) {
+            return;
+        }
+        $other = $trx->detailTransaksis()->where('id_item', $item->id_item)
+            ->when($exceptId !== null, fn ($query) => $query->where('id_detail', '!=', $exceptId))
+            ->get()->sum(fn ($row) => $this->stockBaseQty($row, $item));
+        if ($other + $this->toBaseQty($qty, $factor) > (int) $item->stok) {
+            throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
+        }
+    }
+
     private const STRIP_FALLBACK_SIZE = 10;
 
     public function isLocked(TransaksiPenjualan $trx): bool
@@ -468,6 +541,12 @@ class PosCartService
             if ($detail->stock_factor_snapshot === null || $detail->stock_factor_snapshot < 1 || $detail->qty < 1) {
                 throw new RuntimeException($detail->rme_layanan_material_id !== null
                     ? 'Resolusi stok material RME tidak valid.' : 'Resolusi stok bahan racikan tidak valid.');
+            }
+            return $this->toBaseQty($detail->qty, $detail->stock_factor_snapshot);
+        }
+        if ($this->isManualOrdinary($detail) && $detail->stock_factor_snapshot !== null) {
+            if ($detail->stock_factor_snapshot < 1 || $detail->qty < 1) {
+                throw new RuntimeException('Snapshot stok item tidak valid.');
             }
             return $this->toBaseQty($detail->qty, $detail->stock_factor_snapshot);
         }

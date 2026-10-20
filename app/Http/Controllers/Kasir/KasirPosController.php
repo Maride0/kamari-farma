@@ -683,8 +683,13 @@ class KasirPosController extends Controller
                     throw new RuntimeException('Jasa Racik hanya dapat ditambahkan oleh resolusi racikan.');
                 }
 
+                $defaultInfo = $cartService->defaultUnitInfo($item);
                 $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
                     ->where('id_item', $item->id_item)
+                    ->where('source', 'manual')
+                    ->whereNull('eresep_item_id')
+                    ->whereNull('e_resep_racikan_id')
+                    ->where('satuan_snapshot', $defaultInfo['unit'])
                     ->whereNull('rme_layanan_material_id')
                     ->whereNull('rme_layanan_id')
                     ->whereNull('e_resep_racikan_ingredient_id')
@@ -695,6 +700,9 @@ class KasirPosController extends Controller
                 $unitInfo = $detail?->source === 'eresep'
                     ? $cartService->prescriptionUnitInfo($item, $detail->satuan_snapshot)
                     : $cartService->defaultUnitInfo($item);
+                if ($detail && $detail->stock_factor_snapshot !== null && ! $cartService->manualUnitOptions($item)) {
+                    throw new RuntimeException('Konfigurasi satuan item berubah. Periksa master item terlebih dahulu.');
+                }
                 if (! $cartService->isServiceItem($item)) {
                     $available = (int) ($item->stok ?? 0);
                     $otherQty = $trx->detailTransaksis()->where('id_item', $item->id_item)
@@ -712,6 +720,7 @@ class KasirPosController extends Controller
                         'id_item' => $item->id_item,
                         'nama_item_snapshot' => $item->nama_item,
                         'satuan_snapshot' => $unitInfo['unit'],
+                        'stock_factor_snapshot' => $cartService->manualUnitOptions($item) ? $unitInfo['factor_to_base'] : null,
                         'qty' => 1,
                         'harga_satuan' => $unitInfo['unit_price'],
                         'subtotal' => (int) $unitInfo['unit_price'],
@@ -720,6 +729,9 @@ class KasirPosController extends Controller
                     ]);
                     $detail->save();
                 } else {
+                    if ($cartService->manualUnitOptions($item)) {
+                        $detail->stock_factor_snapshot = $unitInfo['factor_to_base'];
+                    }
                     $detail->qty += 1;
                     $detail->harga_satuan = $unitInfo['unit_price'];
                     $detail->subtotal = $detail->qty * (int) $detail->harga_satuan;
@@ -765,17 +777,20 @@ class KasirPosController extends Controller
                     $cartService->assertGenericDetailEditable($detail);
                     $item = Item::whereKey($detail->id_item)->first();
                     if ($item) {
+                        if ($cartService->isManualOrdinary($detail) && $detail->stock_factor_snapshot !== null
+                            && ! $cartService->manualUnitOptions($item)) {
+                            throw new RuntimeException('Konfigurasi satuan item berubah. Periksa master item terlebih dahulu.');
+                        }
                         $unitInfo = $detail->source === 'eresep'
                             ? $cartService->prescriptionUnitInfo($item, $detail->satuan_snapshot)
-                            : $cartService->defaultUnitInfo($item);
+                            : ($cartService->isManualOrdinary($detail) && $cartService->manualUnitOptions($item)
+                                ? $cartService->manualUnitInfo($detail, $item, $detail->satuan_snapshot ?: $cartService->defaultUnitInfo($item)['unit'])
+                                : $cartService->defaultUnitInfo($item));
                         $qty = (int) $payload['qty'];
 
-                        if (! $cartService->isServiceItem($item)) {
-                            $available = (int) ($item->stok ?? 0);
-                            $baseQty = $cartService->toBaseQty($qty, $unitInfo['factor_to_base']);
-                            if ($baseQty > $available) {
-                                throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
-                            }
+                        $cartService->assertAggregateStock($trx, $item, $qty, $unitInfo['factor_to_base'], $detail->id_detail);
+                        if ($cartService->isManualOrdinary($detail) && $cartService->manualUnitOptions($item)) {
+                            $detail->stock_factor_snapshot = $unitInfo['factor_to_base'];
                         }
 
                         $detail->satuan_snapshot = $unitInfo['unit'];
@@ -825,20 +840,10 @@ class KasirPosController extends Controller
                     $cartService->assertGenericDetailEditable($detail);
                     $item = Item::whereKey($detail->id_item)->first();
                     if ($item) {
-                        if (! $cartService->isDefaultUnit($item, $payload['satuan'])) {
-                            throw new RuntimeException('Satuan penjualan item ditetapkan pada satuan default.');
-                        }
-
-                        $unitInfo = $cartService->defaultUnitInfo($item);
+                        $unitInfo = $cartService->manualUnitInfo($detail, $item, $payload['satuan']);
                         $qty = (int) $detail->qty;
-
-                        if (! $cartService->isServiceItem($item)) {
-                            $available = (int) ($item->stok ?? 0);
-                            $baseQty = $cartService->toBaseQty($qty, $unitInfo['factor_to_base']);
-                            if ($baseQty > $available) {
-                                throw new RuntimeException("Stok tidak cukup untuk {$item->nama_item}.");
-                            }
-                        }
+                        $cartService->assertAggregateStock($trx, $item, $qty, $unitInfo['factor_to_base'], $detail->id_detail);
+                        $detail->stock_factor_snapshot = $unitInfo['factor_to_base'];
 
                         $detail->satuan_snapshot = $unitInfo['unit'];
                         $detail->harga_satuan = $unitInfo['unit_price'];
