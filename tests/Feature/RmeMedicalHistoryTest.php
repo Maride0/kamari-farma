@@ -98,7 +98,7 @@ class RmeMedicalHistoryTest extends TestCase
             ->assertOk()
             ->assertSee('Catat Rekam Medis')
             ->assertSee('Riwayat Rekam Medis')
-            ->assertSeeInOrder(['Informasi Pasien &amp; Dokter', 'Alergi pasien saat ini', 'Riwayat Rekam Medis', 'Keluhan utama'], false);
+            ->assertSeeInOrder(['Informasi Pasien &amp; Dokter', 'Alergi Pasien', 'Riwayat Rekam Medis', 'Keluhan utama'], false);
 
         $html = $this->getCurrentRme($doctor, $current);
         $this->assertSame(1, substr_count($html, 'data-rme-history>'));

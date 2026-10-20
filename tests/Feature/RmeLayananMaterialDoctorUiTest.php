@@ -404,6 +404,39 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
             ->assertDontSee('NaCl Updated');
     }
 
+    public function test_unsaved_service_exposes_material_capability_without_creating_material_forms(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-UNSAVED-MATERIAL');
+        $layanan->delete();
+        $html = $this->actingAs($doctor->user)->withSession(['_old_input' => [
+            'layanan_id' => [''], 'layanan_jenis' => ['tindakan'], 'layanan_item_id' => ['JSA001'],
+            'layanan_nama' => ['Konsultasi Dokter'], 'layanan_qty' => [1], 'layanan_tarif' => [1000], 'layanan_catatan' => [''],
+        ]])->get(route('dokter.ui.rme.show', $rme))->assertOk()->getContent();
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($html);
+        $xpath = new \DOMXPath($dom);
+        $this->assertSame(1, $xpath->query('//*[@id="layananRows"]//tr[@data-unsaved-service-materials]')->length);
+        $this->assertSame(0, $xpath->query('//*[@data-material-editor]')->length);
+        $this->assertStringContainsString('Bahan/Alat Habis Pakai', $html);
+        $this->assertStringContainsString('Simpan rekam medis terlebih dahulu untuk mencatat bahan/alat.', $html);
+        $this->assertStringContainsString('id="unsaved-material-row-template"', $html);
+        $this->assertDatabaseCount('rme_layanans', 0);
+        $this->assertDatabaseCount('rme_layanan_materials', 0);
+    }
+
+    public function test_persisted_editor_wires_explicit_save_and_finalization_safety_without_mutating_get(): void
+    {
+        [$doctor, $rme] = $this->fixture('RME-MATERIAL-SAFETY');
+        $before = $rme->refresh()->getAttributes();
+        $this->actingAs($doctor->user)->get(route('dokter.ui.rme.show', $rme))->assertOk()
+            ->assertSee('data-material-editor', false)->assertSee('Simpan Bahan')->assertSee('Simpan Rekam Medis')
+            ->assertSee('Finalisasi RME')->assertSee('Perubahan bagian ini disimpan melalui Simpan Bahan.')
+            ->assertSee('/js/rme-material-safety.js', false)->assertSee('id="material-finalization-feedback"', false)
+            ->assertSee('guardFinalization(event,', false)->assertSee('materialState.beginSave()', false);
+        $this->assertSame($before, $rme->refresh()->getAttributes());
+        $this->assertDatabaseCount('rme_layanan_materials', 0);
+    }
+
     private function fixture(string $id = 'RME-UI'): array
     {
         $doctor = $this->doctor($id);

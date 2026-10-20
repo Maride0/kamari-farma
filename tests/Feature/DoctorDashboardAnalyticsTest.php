@@ -152,7 +152,7 @@ class DoctorDashboardAnalyticsTest extends TestCase
                 $this->assertContains($class, explode(' ', $card->getAttribute('class')));
             }
             $color = ['amber', 'blue', 'emerald', 'teal'][$index];
-            $badge = ['Antrian', 'Proses', 'Selesai', 'Final'][$index];
+            $badge = ['Antrean', 'Proses', 'Selesai', 'Final'][$index];
             $this->assertSame(1, $xpath->query('.//span[contains(@class,"bg-'.$color.'-100") and text()="'.$badge.'"]', $card)->length);
             $this->assertSame(1, $xpath->query('.//span[contains(@class,"h-9 w-9")]/svg[contains(@class,"h-5 w-5")]', $card)->length);
             $this->assertSame(1, $xpath->query('.//p[@data-clinical-metric and text()="1" and contains(@class,"text-3xl")]', $card)->length);

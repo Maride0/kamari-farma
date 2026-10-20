@@ -85,7 +85,7 @@ class RmeWorkflowTest extends TestCase
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.rme.show', $rme))
             ->assertOk()
-            ->assertSee('Alergi pasien saat ini')
+            ->assertSee('Alergi Pasien')
             ->assertSee('Penisilin');
 
         $this->actingAs($doctor->user)
@@ -373,7 +373,7 @@ class RmeWorkflowTest extends TestCase
             ->assertViewHas('todayQueueCount', 1)
             ->assertViewHas('inProgressCount', 1)
             ->assertViewHas('completedCount', 1)
-            ->assertSee('DRAFT');
+            ->assertSee('Sedang Diperiksa');
 
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.antrian.index'))
@@ -490,15 +490,16 @@ class RmeWorkflowTest extends TestCase
         $doctor = $this->doctor('ALLERGY-UI');
         $rme = $this->rme($doctor, Rme::STATUS_CLAIMED);
         $this->actingAs($doctor->user)->get(route('dokter.ui.rme.show', $rme))->assertOk()
-            ->assertSee('Informasi alergi belum tercatat')
+            ->assertSee('Belum ada alergi yang tercatat.')
             ->assertSee('name="alergi"', false)
-            ->assertSeeInOrder(['Alergi pasien saat ini', 'Subjective']);
+            ->assertSee('Catatan Alergi')->assertSee('Perubahan akan disimpan bersama rekam medis.')
+            ->assertSeeInOrder(['Alergi Pasien', 'Subjective']);
         $rme->update(['status_rme' => Rme::STATUS_FINAL]);
         $rme->pasien->update(['alergi' => 'Current legacy allergy']);
         $other = $this->doctor('ALLERGY-READER');
         $this->actingAs($other->user)->get(route('dokter.ui.rme.show', $rme))->assertOk()
-            ->assertSee('Alergi pasien saat ini')->assertSee('Current legacy allergy')
-            ->assertSee('bukan catatan alergi pada kunjungan ini')
+            ->assertSee('Alergi Pasien')->assertSee('Current legacy allergy')
+            ->assertDontSee('bukan catatan alergi pada kunjungan ini')
             ->assertDontSee('Riwayat Alergi')->assertDontSee('name="alergi"', false);
         $this->get(route('dokter.ui.pasien.show', $rme->pasien))->assertOk()
             ->assertSee('Alergi pasien saat ini')->assertDontSee('name="alergi"', false);

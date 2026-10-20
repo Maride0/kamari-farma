@@ -114,16 +114,14 @@
             </div>
 
             <div class="rounded-xl border border-amber-200 bg-amber-50 p-5" data-patient-allergy>
-                <p class="text-sm font-semibold text-amber-800">Alergi pasien saat ini</p>
-                <p class="mt-1 whitespace-pre-line text-sm text-slate-800">{{ $pasien?->alergi ?: 'Informasi alergi belum tercatat' }}</p>
-                <p class="mt-2 text-xs text-slate-600">Informasi pasien terkini, bukan catatan alergi pada kunjungan ini.</p>
+                <p class="text-sm font-semibold text-amber-800">Alergi Pasien</p>
+                <p class="mt-1 whitespace-pre-line text-sm text-slate-800">{{ $pasien?->alergi ?: 'Belum ada alergi yang tercatat.' }}</p>
                 @if ($editable)
                     <div class="mt-4">
-                        <label for="patient-allergy" class="text-sm font-semibold text-slate-700">Perbarui alergi pasien</label>
+                        <label for="patient-allergy" class="text-sm font-semibold text-slate-700">Catatan Alergi</label>
                         <textarea id="patient-allergy" name="alergi" form="rme-draft-form" rows="3" maxlength="2000" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ old('alergi', $pasien?->alergi) }}</textarea>
-                        <p class="mt-1 text-xs text-slate-600">Kosongkan lalu simpan untuk menghapus informasi alergi. Nilai kosong berarti informasi belum tercatat.</p>
                         @error('alergi') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                        <p class="mt-2 text-xs text-slate-600">Disimpan bersama rekam medis.</p>
+                        <p class="mt-2 text-xs text-slate-600">Perubahan akan disimpan bersama rekam medis.</p>
                     </div>
                 @endif
             </div>
@@ -617,7 +615,7 @@
                                                         <div class="flex flex-wrap items-start justify-between gap-2">
                                                             <div>
                                                                 <p class="text-xs font-semibold uppercase tracking-wide text-slate-600">Bahan/Alat Habis Pakai</p>
-                                                                <p class="mt-1 text-xs text-slate-500">Catat bahan atau alat sekali pakai yang digunakan pada layanan ini.</p>
+                                                                <p class="mt-1 text-xs text-slate-500">{{ $editable ? 'Perubahan bagian ini disimpan melalui Simpan Bahan.' : 'Bahan/alat yang tercatat pada layanan ini.' }}</p>
                                                                 @if ($errors->has('materials') || $errors->has('materials.*'))
                                                                     <p class="mt-2 text-xs font-semibold text-rose-600">Periksa kembali bahan/alat habis pakai yang diinput.</p>
                                                                 @endif
@@ -654,9 +652,7 @@
                                             </tr>
                                         @endif
                                     @else
-                                        <tr class="bg-slate-50/70">
-                                            <td colspan="{{ $editable ? 5 : 4 }}" class="px-6 py-3 text-xs text-slate-500">Simpan layanan terlebih dahulu untuk mencatat bahan/alat habis pakai.</td>
-                                        </tr>
+                                        @include('dokter.ui.partials.material-placeholder')
                                     @endif
                                 @empty
                                     @if (! $editable)
@@ -769,6 +765,7 @@
                         <p class="mt-2 text-xs font-semibold text-rose-700">{{ $message }}</p>
                     @enderror
                 </div>
+                <p id="material-finalization-feedback" class="mb-2 hidden text-sm font-semibold text-rose-700" role="alert" tabindex="-1"></p>
                 <form
                     method="POST"
                     action="{{ route('dokter.ui.rme.finalize', $rme) }}"
@@ -790,6 +787,12 @@
         </div>
     @endif
 
+    @if ($editable)
+        <template id="unsaved-material-row-template">
+            @include('dokter.ui.partials.material-placeholder')
+        </template>
+    @endif
+    <script src="{{ asset('js/rme-material-safety.js') }}"></script>
     <script>
         (function () {
             var materialEndpoint = "{{ route('dokter.ui.items.materials') }}";
@@ -842,6 +845,9 @@
                 var form = document.getElementById(formId);
                 var save = editor.querySelector('[data-material-save]');
                 var feedback = editor.querySelector('[data-material-feedback]');
+                var materialState = window.KamariMaterialSafety.createState();
+                editor.addEventListener('input', function () { materialState.markDirty(); });
+                editor.addEventListener('change', function () { materialState.markDirty(); });
                 if (!rows || !formId) {
                     return;
                 }
@@ -859,7 +865,8 @@
                 if (form) {
                     form.addEventListener('submit', function (event) {
                         event.preventDefault();
-                        if (form.dataset.submitting === '1') {
+                        var savedRevision = materialState.beginSave();
+                        if (savedRevision === null) {
                             return;
                         }
                         form.dataset.submitting = '1';
@@ -884,10 +891,12 @@
                                 return payload;
                             });
                         }).then(function (payload) {
+                            materialState.saved(savedRevision);
                             showFeedback(payload.message || 'Bahan berhasil disimpan.', false);
                         }).catch(function (error) {
                             showFeedback(error.message || 'Bahan/alat tidak dapat disimpan.', true);
                         }).finally(function () {
+                            materialState.finishSave();
                             form.dataset.submitting = '0';
                             if (save) {
                                 save.disabled = false;
@@ -909,6 +918,7 @@
                     var remove = row.querySelector('[data-material-remove]');
                     if (remove) {
                         remove.addEventListener('click', function () {
+                            materialState.markDirty();
                             row.remove();
                             var empty = rows.querySelector('[data-material-empty]');
                             if (!rows.querySelector('[data-material-row]') && !empty) {
@@ -922,6 +932,7 @@
 
                 if (add) {
                     add.addEventListener('click', function () {
+                        materialState.markDirty();
                         var empty = rows.querySelector('[data-material-empty]');
                         if (empty) {
                             empty.remove();
@@ -1099,6 +1110,9 @@
                                 return;
                             }
                         }
+                        if (row.nextElementSibling?.hasAttribute('data-unsaved-service-materials')) {
+                            row.nextElementSibling.remove();
+                        }
                         row.remove();
                     });
                 }
@@ -1145,6 +1159,8 @@
                         '  <button type="button" class="rounded-md border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50" data-layanan-remove>Hapus</button>' +
                         '</td>';
                 rowsContainer.appendChild(row);
+                var placeholder = document.getElementById('unsaved-material-row-template');
+                if (placeholder) rowsContainer.appendChild(placeholder.content.cloneNode(true));
                 bindRow(row);
             });
 
@@ -1162,7 +1178,8 @@
                 if (draftForm.dataset.submitting) { event.preventDefault(); return; }
                 draftForm.dataset.submitting = '1';
             });
-            finalizeForm.addEventListener('submit', function () {
+            finalizeForm.addEventListener('submit', function (event) {
+                if (!window.KamariMaterialSafety.guardFinalization(event, document.getElementById('material-finalization-feedback'))) return;
                 finalizeForm.querySelectorAll('input[data-clone]').forEach(function (input) {
                     input.remove();
                 });
@@ -1178,7 +1195,7 @@
                     hidden.setAttribute('data-clone', '1');
                     finalizeForm.appendChild(hidden);
                 });
-            });
+            }, true);
         })();
     </script>
 @endsection

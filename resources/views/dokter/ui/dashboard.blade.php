@@ -4,7 +4,7 @@
     <x-ui.page-header title="Dashboard" subtitle="Ringkasan klinis hari ini — {{ $todayLabel }}">
         <x-slot name="actions">
             <x-ui.button tag="a" variant="secondary" href="{{ route('dokter.ui.antrian.index') }}">
-                Lihat Antrian
+                Lihat Antrean
             </x-ui.button>
         </x-slot>
     </x-ui.page-header>
@@ -20,7 +20,7 @@
                 <span class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-800">
                     <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l4 4v14H4V3h4 M8 11h8 M8 15h5" /></svg>
                 </span>
-                <span class="rounded-full px-2 py-1 text-xs font-semibold bg-amber-100 text-amber-800">Antrian</span>
+                <span class="rounded-full px-2 py-1 text-xs font-semibold bg-amber-100 text-amber-800">Antrean</span>
             </div>
             <h2 class="mt-3 text-sm font-medium text-slate-700">Antrean Hari Ini</h2>
             <p class="mt-1 text-3xl font-semibold text-slate-900" data-clinical-metric="queue">{{ $todayQueueCount }}</p>
@@ -64,97 +64,53 @@
     <div class="mt-8 grid gap-6 lg:grid-cols-3">
         <x-ui.card class="p-0 lg:col-span-2">
             <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-                <div>
-                    <p class="text-sm font-semibold text-slate-900">Daftar Antrean</p>
-                    <p class="text-xs text-slate-500">Terbaru</p>
-                </div>
+                <div><p class="text-sm font-semibold text-slate-900">Daftar Antrean</p><p class="text-xs text-slate-500">Pasien hadir per sesi praktik</p></div>
                 <x-ui.button tag="a" variant="ghost" href="{{ route('dokter.ui.antrian.index') }}">Lihat semua</x-ui.button>
             </div>
-            <div class="divide-y divide-slate-100">
-                @forelse ($queueItems as $rme)
-                    @php
-                        $pasien = $rme->pasien;
-                        $displayName = $pasien?->nama_pasien ?? $pasien?->id_pasien ?? '-';
-                        $status = $rme->status_rme ?? 'draft';
-                    @endphp
-                    <div class="flex flex-col gap-4 px-5 py-4 transition-colors hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between">
-                        <div class="min-w-0">
-                            <p class="font-semibold text-slate-900">{{ $displayName }}</p>
-                            <div class="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                                <span>No RM: {{ $pasien?->no_rm ?? '-' }}</span>
-                                <span>Tel: {{ $pasien?->no_telp ?? '-' }}</span>
-                                <span>Jam: {{ $rme->registered_at?->format('H:i') ?? '-' }}</span>
-                            </div>
+            <div class="divide-y divide-slate-100" data-doctor-operational-queue>
+                @forelse ($queueItems as $registration)
+                    <div class="px-5 py-4" data-queue-registration="{{ $registration->id_registrasi }}">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <p class="font-semibold text-slate-900">{{ $queueCodes->format($registration) }} · {{ $registration->pasien?->nama_pasien ?? '-' }}</p>
+                            <span class="text-xs text-slate-600">{{ \App\Services\DoctorDashboardQueueService::status($registration) }}</span>
                         </div>
-                        <div class="flex flex-wrap items-center gap-3">
-                            @if ($status === 'final')
-                                <x-ui.badge variant="success">FINAL</x-ui.badge>
-                            @elseif ($status === 'claimed')
-                                <x-ui.badge variant="info">Sedang Diperiksa</x-ui.badge>
-                            @else
-                                <x-ui.badge variant="warning">DRAFT</x-ui.badge>
-                            @endif
-                            @if ($status === 'draft')
-                                <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
-                                    @csrf
-                                    <x-ui.button type="submit">Periksa</x-ui.button>
-                                </form>
-                            @else
-                                <x-ui.button tag="a" href="{{ route('dokter.ui.rme.show', $rme) }}">
-                                    🩺 Open RME
-                                </x-ui.button>
-                            @endif
+                        <div class="mt-1 flex flex-wrap gap-3 text-xs text-slate-500">
+                            <span>No. RM: {{ $registration->pasien?->no_rm ?? '-' }}</span>
+                            <span>{{ $registration->service_date->format('d-m-Y') }} · Sesi {{ $registration->session_start_at->format('H:i') }}–{{ $registration->session_end_at->format('H:i') }}</span>
+                            <span>Jam kunjungan: {{ $registration->rme?->registered_at?->format('H:i') ?? '-' }}</span>
                         </div>
                     </div>
                 @empty
-                    <div class="px-5 py-10 text-center text-sm text-slate-500">
-                        Tidak ada pasien dalam antrian hari ini.
-                    </div>
+                    <div class="px-5 py-10 text-center text-sm text-slate-500">Belum ada pasien hadir dalam antrean.</div>
                 @endforelse
             </div>
         </x-ui.card>
-
         <x-ui.card class="p-5">
             <p class="text-sm font-semibold text-slate-900">Pasien Berikutnya</p>
-            <p class="mt-1 text-xs text-slate-500">Pasien teratas di antrian hari ini</p>
-
-            @if ($nextPatient)
-                @php
-                    $pasien = $nextPatient->pasien;
-                    $displayName = $pasien?->nama_pasien ?? $pasien?->id_pasien ?? '-';
-                @endphp
-                <div class="mt-6 divide-y divide-slate-100 rounded-lg border border-slate-200 text-sm text-slate-700">
-                    <div class="flex items-center justify-between px-3 py-2">
-                        <span class="text-xs text-slate-500">Nama</span>
-                        <span class="font-semibold text-slate-900">{{ $displayName }}</span>
-                    </div>
-                    <div class="flex items-center justify-between px-3 py-2">
-                        <span class="text-xs text-slate-500">No RM</span>
-                        <span class="font-medium text-slate-900">{{ $pasien?->no_rm ?? '-' }}</span>
-                    </div>
-                    <div class="flex items-center justify-between px-3 py-2">
-                        <span class="text-xs text-slate-500">Telepon</span>
-                        <span class="font-medium text-slate-900">{{ $pasien?->no_telp ?? '-' }}</span>
-                    </div>
-                    <div class="flex items-center justify-between px-3 py-2">
-                        <span class="text-xs text-slate-500">Jam Kunjungan</span>
-                        <span class="font-medium text-slate-900">{{ $nextPatient->registered_at?->format('H:i') ?? '-' }}</span>
-                    </div>
+            @if ($doctorExamining)
+                <div class="mt-4" data-current-examination>
+                    <p class="text-xs font-semibold text-teal-700">Sedang Diperiksa</p>
+                    <p class="mt-2 font-semibold text-slate-900">{{ $currentExamination?->pasien?->nama_pasien ?? $currentRegistration?->pasien?->nama_pasien ?? '-' }}</p>
+                    @if ($currentRegistration)<p class="mt-1 text-sm text-slate-600">{{ $queueCodes->format($currentRegistration) }}</p>@endif
+                    @if ($currentExamination)
+                        <x-ui.button tag="a" class="mt-4" href="{{ route('dokter.ui.rme.show', $currentExamination) }}">Lanjutkan Pemeriksaan</x-ui.button>
+                    @endif
                 </div>
-                <div class="mt-6 flex flex-col gap-3">
-                    <form method="POST" action="{{ route('dokter.ui.rme.claim', $nextPatient) }}">
+            @elseif ($nextPatient)
+                <div class="mt-4" data-next-registration="{{ $nextPatient->id_registrasi }}">
+                    <p class="text-xs text-slate-500">{{ \App\Services\DoctorDashboardQueueService::status($nextPatient) }}</p>
+                    <p class="mt-2 font-semibold text-slate-900">{{ $queueCodes->format($nextPatient) }} · {{ $nextPatient->pasien?->nama_pasien ?? '-' }}</p>
+                    <p class="mt-1 text-sm text-slate-600">No. RM: {{ $nextPatient->pasien?->no_rm ?? '-' }}</p>
+                    <p class="mt-1 text-xs text-slate-500">{{ $nextPatient->service_date->format('d-m-Y') }} · {{ $nextPatient->session_start_at->format('H:i') }}–{{ $nextPatient->session_end_at->format('H:i') }}</p>
+                    <form method="POST" action="{{ route('dokter.ui.rme.claim', $nextPatient->rme) }}" class="mt-4" data-next-examination>
                         @csrf
                         <x-ui.button type="submit" class="w-full">Periksa</x-ui.button>
                     </form>
-                    <x-ui.button tag="a" variant="secondary" href="{{ route('dokter.ui.antrian.index') }}">
-                        View Full Queue
-                    </x-ui.button>
                 </div>
             @else
-                <div class="mt-6 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-                    No patients in queue today.
-                </div>
+                <p class="mt-6 text-sm text-slate-500">Belum ada pasien yang siap diperiksa.</p>
             @endif
+            <x-ui.button tag="a" variant="secondary" class="mt-4" href="{{ route('dokter.ui.antrian.index') }}">Lihat Semua Antrean</x-ui.button>
         </x-ui.card>
     </div>
 

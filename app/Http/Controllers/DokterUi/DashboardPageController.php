@@ -7,11 +7,12 @@ use App\Models\Dokter;
 use App\Models\EResep;
 use App\Models\Rme;
 use App\Services\DoctorDashboardAnalyticsService;
+use App\Services\DoctorDashboardQueueService;
 use Illuminate\View\View;
 
 class DashboardPageController extends Controller
 {
-    public function index(DoctorDashboardAnalyticsService $analytics): View
+    public function index(DoctorDashboardAnalyticsService $analytics, DoctorDashboardQueueService $queue): View
     {
         $dokter = $this->currentDokter();
         if (! $dokter) {
@@ -20,14 +21,9 @@ class DashboardPageController extends Controller
 
         $today = now()->toDateString();
 
-        $queueQuery = Rme::with('pasien')
-            ->where('status_rme', Rme::STATUS_DRAFT)
-            ->whereDate('tgl_kunjungan', $today)
-            ->where('id_dokter', $dokter->id_dokter)
-            ->orderBy('created_at');
-
-        $todayQueueCount = (clone $queueQuery)->count();
-        $queueItems = (clone $queueQuery)->limit(8)->get();
+        // Existing top KPI definitions are preserved; operational cards use registrations below.
+        $todayQueueCount = Rme::where('status_rme', Rme::STATUS_DRAFT)
+            ->whereDate('tgl_kunjungan', $today)->where('id_dokter', $dokter->id_dokter)->count();
 
         $inProgressCount = Rme::where('status_rme', Rme::STATUS_CLAIMED)
             ->whereDate('tgl_kunjungan', $today)
@@ -46,14 +42,12 @@ class DashboardPageController extends Controller
             })
             ->count();
 
-        return view('dokter.ui.dashboard', [
+        return view('dokter.ui.dashboard', $queue->forDoctor($dokter) + [
             'todayLabel' => now()->format('d M Y'),
             'todayQueueCount' => $todayQueueCount,
             'inProgressCount' => $inProgressCount,
             'completedCount' => $completedCount,
             'finalEResepCount' => $finalEResepCount,
-            'queueItems' => $queueItems,
-            'nextPatient' => $queueItems->first(),
             'analytics' => $analytics->forDoctor($dokter),
         ]);
     }
