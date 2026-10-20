@@ -116,9 +116,12 @@ class RmeService
     public function claim(Rme $rme, Dokter $dokter): Rme
     {
         return DB::transaction(function () use ($rme, $dokter) {
+            // Same doctor-first lock as cashier calls; an empty peer set must also serialize.
+            Dokter::whereKey($dokter->id_dokter)->lockForUpdate()->firstOrFail();
             $rme = Rme::whereKey($rme->getKey())->lockForUpdate()->firstOrFail();
 
             if ($rme->status_rme === Rme::STATUS_CLAIMED && $rme->id_dokter === $dokter->id_dokter) {
+                $this->assertNoOtherExamination($rme, $dokter);
                 $this->markRegistrationInService($rme);
                 return $rme->refresh();
             }
@@ -135,6 +138,7 @@ class RmeService
                 throw new RuntimeException('RME sedang ditangani dokter lain.');
             }
 
+            $this->assertNoOtherExamination($rme, $dokter);
             $rme->status_rme = Rme::STATUS_CLAIMED;
             $rme->save();
             $this->markRegistrationInService($rme);
@@ -216,6 +220,21 @@ class RmeService
 
         if ($rme->id_dokter !== $dokter->id_dokter) {
             throw new RuntimeException('RME bukan milik dokter ini.');
+        }
+    }
+
+    private function assertNoOtherExamination(Rme $rme, Dokter $dokter): void
+    {
+        // Include legacy claimed RMEs without a registration and unresolved registration rows.
+        $otherRme = Rme::where('id_dokter', $dokter->id_dokter)
+            ->whereKeyNot($rme->getKey())->where('status_rme', Rme::STATUS_CLAIMED)
+            ->lockForUpdate()->first();
+        $otherRegistration = VisitRegistration::where('id_dokter', $dokter->id_dokter)
+            ->where('queue_status', VisitRegistration::QUEUE_IN_SERVICE)
+            ->where(fn ($query) => $query->whereNull('id_rme')->orWhere('id_rme', '!=', $rme->getKey()))
+            ->lockForUpdate()->first();
+        if ($otherRme || $otherRegistration) {
+            throw new RuntimeException('Dokter masih memeriksa pasien lain. Selesaikan pemeriksaan tersebut terlebih dahulu.');
         }
     }
 

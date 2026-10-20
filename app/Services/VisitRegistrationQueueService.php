@@ -6,6 +6,7 @@ use App\Models\Dokter;
 use App\Models\Rme;
 use App\Models\VisitRegistration;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -47,6 +48,8 @@ class VisitRegistrationQueueService
     public function call(VisitRegistration $registration): VisitRegistration
     {
         return DB::transaction(function () use ($registration) {
+            // Shared with RME claim: serialize every new call/examination for this doctor.
+            Dokter::whereKey($registration->id_dokter)->lockForUpdate()->firstOrFail();
             $locked = $this->lock($registration);
             $this->ensureOperational($locked);
             if ($locked->attendance_status !== VisitRegistration::ATTENDANCE_ARRIVED) {
@@ -55,6 +58,14 @@ class VisitRegistrationQueueService
             if ($locked->queue_status !== VisitRegistration::QUEUE_WAITING) {
                 throw ValidationException::withMessages(['registration' => 'Pendaftaran ini tidak sedang menunggu untuk dipanggil.']);
             }
+            $busyRegistration = VisitRegistration::where('id_dokter', $locked->id_dokter)
+                ->whereIn('queue_status', [VisitRegistration::QUEUE_CALLED, VisitRegistration::QUEUE_IN_SERVICE])
+                ->lockForUpdate()->first();
+            $busyRme = Rme::where('id_dokter', $locked->id_dokter)
+                ->where('status_rme', Rme::STATUS_CLAIMED)->lockForUpdate()->first();
+            if ($busyRegistration || $busyRme) {
+                throw ValidationException::withMessages(['registration' => 'Dokter masih memanggil atau memeriksa pasien lain. Tunggu sampai selesai atau pasien dilewati.']);
+            }
             $next = $this->nextWaiting($locked);
             if (! $next || $next->getKey() !== $locked->getKey()) {
                 throw ValidationException::withMessages(['registration' => 'Panggilan harus mengikuti urutan antrean.']);
@@ -62,6 +73,7 @@ class VisitRegistrationQueueService
             $locked->queue_status = VisitRegistration::QUEUE_CALLED;
             $locked->called_at ??= CarbonImmutable::now(config('app.timezone'));
             $locked->save();
+
             return $locked->refresh();
         });
     }
@@ -77,6 +89,7 @@ class VisitRegistrationQueueService
             $locked->queue_status = VisitRegistration::QUEUE_SKIPPED;
             $locked->skipped_at ??= CarbonImmutable::now(config('app.timezone'));
             $locked->save();
+
             return $locked->refresh();
         });
     }
@@ -93,6 +106,7 @@ class VisitRegistrationQueueService
             $locked->queue_status = VisitRegistration::QUEUE_WAITING;
             $locked->queue_positioned_at = CarbonImmutable::now(config('app.timezone'));
             $locked->save();
+
             return $locked->refresh();
         });
     }
@@ -114,6 +128,48 @@ class VisitRegistrationQueueService
 
             return $locked->refresh();
         });
+    }
+
+    /** UI hint only; call() rechecks eligibility under the doctor lock. */
+    public function callableRegistrationIds(iterable $registrations): array
+    {
+        $candidates = collect($registrations)->filter(fn ($row) => $row->attendance_status === VisitRegistration::ATTENDANCE_ARRIVED
+            && $row->queue_status === VisitRegistration::QUEUE_WAITING);
+        if ($candidates->isEmpty()) {
+            return [];
+        }
+        $doctors = $candidates->pluck('id_dokter')->unique();
+        $busy = VisitRegistration::whereIn('id_dokter', $doctors)
+            ->whereIn('queue_status', [VisitRegistration::QUEUE_CALLED, VisitRegistration::QUEUE_IN_SERVICE])
+            ->pluck('id_dokter')->merge(Rme::whereIn('id_dokter', $doctors)
+            ->where('status_rme', Rme::STATUS_CLAIMED)->pluck('id_dokter'))->unique();
+        $scopes = $candidates->reject(fn ($row) => $busy->contains($row->id_dokter))
+            ->unique(fn ($row) => $this->sessionKey($row));
+        if ($scopes->isEmpty()) {
+            return [];
+        }
+
+        // Resolve real session heads, not just the first row within the UI's 50-row limit.
+        return $this->arrivedWaiting()->where(function ($query) use ($scopes) {
+            foreach ($scopes as $row) {
+                $query->orWhere(fn ($scope) => $scope->where('id_dokter', $row->id_dokter)
+                    ->where('doctor_practice_schedule_id', $row->doctor_practice_schedule_id)
+                    ->whereDate('service_date', $row->service_date->toDateString()));
+            }
+        })->get()->unique(fn ($row) => $this->sessionKey($row))->pluck('id_registrasi')->all();
+    }
+
+    private function arrivedWaiting(): Builder
+    {
+        return VisitRegistration::where('attendance_status', VisitRegistration::ATTENDANCE_ARRIVED)
+            ->where('queue_status', VisitRegistration::QUEUE_WAITING)
+            ->orderByRaw('COALESCE(queue_positioned_at, reserved_at, checked_in_at, created_at) asc')
+            ->orderBy('queue_number')->orderBy('id_registrasi');
+    }
+
+    private function sessionKey(VisitRegistration $row): string
+    {
+        return implode('|', [$row->id_dokter, $row->doctor_practice_schedule_id ?? 'legacy', $row->service_date->toDateString()]);
     }
 
     private function lock(VisitRegistration $registration): VisitRegistration
@@ -152,10 +208,9 @@ class VisitRegistrationQueueService
 
     private function nextWaiting(VisitRegistration $registration): ?VisitRegistration
     {
-        $query = VisitRegistration::query()
+        $query = $this->arrivedWaiting()
             ->where('id_dokter', $registration->id_dokter)
             ->whereDate('service_date', $registration->service_date->toDateString())
-            ->where('queue_status', VisitRegistration::QUEUE_WAITING)
             ->where(function ($query) use ($registration) {
                 if ($registration->doctor_practice_schedule_id === null) {
                     $query->whereNull('doctor_practice_schedule_id');
@@ -163,9 +218,6 @@ class VisitRegistrationQueueService
                     $query->where('doctor_practice_schedule_id', $registration->doctor_practice_schedule_id);
                 }
             })
-            ->orderByRaw('COALESCE(queue_positioned_at, reserved_at, checked_in_at, created_at) asc')
-            ->orderBy('queue_number')
-            ->orderBy('id_registrasi')
             ->lockForUpdate();
 
         return $query->first();

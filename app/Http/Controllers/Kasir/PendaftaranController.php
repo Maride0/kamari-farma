@@ -94,7 +94,9 @@ class PendaftaranController extends Controller
         });
         $onDuty = $scheduleRows->filter(fn ($row) => $row['current'] !== null);
 
-        return view('kasir.pendaftaran', compact('pasiens', 'dokters', 'reservations', 'reservationGroups', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
+        $callableRegistrationIds = app(VisitRegistrationQueueService::class)->callableRegistrationIds($reservations);
+
+        return view('kasir.pendaftaran', compact('callableRegistrationIds', 'pasiens', 'dokters', 'reservations', 'reservationGroups', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
     }
 
     public function store(Request $request, VisitRegistrationService $registration): RedirectResponse

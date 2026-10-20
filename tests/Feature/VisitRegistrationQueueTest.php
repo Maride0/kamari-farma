@@ -82,6 +82,7 @@ class VisitRegistrationQueueTest extends TestCase
         $first = $records->create($this->patient('HEAD1'), $doctor, $schedule, '2026-09-21');
         $second = $records->create($this->patient('HEAD2'), $doctor, $schedule, '2026-09-21');
         app(VisitRegistrationQueueService::class)->checkIn($first);
+        app(VisitRegistrationQueueService::class)->checkIn($second);
 
         try {
             app(VisitRegistrationQueueService::class)->call($second);
