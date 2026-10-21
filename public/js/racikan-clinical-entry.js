@@ -11,18 +11,34 @@
         const unit = row.querySelector('input[name*="[satuan_snapshot]"]');
         if (!input || !hidden || !results) return;
         const output = row.closest('[data-racikan-form]')?.querySelector('[name="satuan_hasil_snapshot"]')?.value || 'bungkus';
-        row.querySelector('[data-quantity-label]').textContent = `Jumlah per ${output.charAt(0).toUpperCase() + output.slice(1)}`;
-        const guidance = row.querySelector('[data-unit-guidance]');
-        unit.readOnly = true;
+        const dose = row.querySelector('[data-dose-input]');
+        const strength = row.querySelector('[data-strength-preview]');
+        const equivalent = row.querySelector('[data-equivalent-preview]');
+        row.querySelector('[data-quantity-label]').textContent = `${dose ? 'Dosis' : 'Jumlah'} per ${output.charAt(0).toUpperCase() + output.slice(1)}`;
+        // Integer arithmetic is an informational preview only; no physical qty is submitted.
+        const scaled = (value) => /^\d{1,6}(?:\.\d{1,6})?$/.test(value) ? BigInt(value.split('.')[0]) * 1000000n + BigInt((value.split('.')[1] || '').padEnd(6, '0')) : null;
+        const preview = () => {
+            const numerator = scaled(dose?.value || '');
+            const denominator = scaled(strength?.dataset.strength || '');
+            if (!equivalent) return;
+            if (!numerator || !denominator) { equivalent.textContent = '—'; return; }
+            const ratio = (numerator * 1000000000000n + denominator / 2n) / denominator;
+            const digits = ratio.toString().padStart(13, '0');
+            const value = `${digits.slice(0, -12)}.${digits.slice(-12)}`.replace(/\.?0+$/, '');
+            equivalent.textContent = `${value} ${strength.dataset.denominator} per ${output}`;
+        };
+        dose?.addEventListener('input', preview);
+        if (unit) unit.readOnly = true;
         if (row.querySelector('[data-ingredient-id]')?.value) {
             input.readOnly = true;
+            preview();
             return;
         }
         let timer;
         const render = (items) => {
             results.innerHTML = '';
             if (!items.length) {
-                results.innerHTML = '<div class="px-3 py-2 text-xs text-slate-500">Tidak ada obat aktif</div>';
+                results.innerHTML = '<div class="px-3 py-2 text-xs text-slate-500">Belum ada obat terstruktur yang sesuai.</div>';
                 return;
             }
             items.forEach((item) => {
@@ -31,14 +47,17 @@
                 button.className = 'block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50';
                 button.textContent = item.nama_item;
                 button.dataset.id = item.id_item;
-                button.dataset.unit = item.racikan_unit || '';
+                button.dataset.strength = item.strength_value || '';
+                button.dataset.denominator = item.denominator || '';
+                button.dataset.label = item.strength_label || '';
                 results.appendChild(button);
             });
         };
         input.addEventListener('input', () => {
             hidden.value = '';
-            unit.value = '';
-            guidance.textContent = 'Pilih obat untuk menentukan satuan.';
+            if (unit) unit.value = '';
+            if (strength) { strength.dataset.strength = ''; strength.dataset.denominator = ''; strength.textContent = 'Pilih obat'; }
+            preview();
             if (timer) clearTimeout(timer);
             const query = input.value.trim();
             if (!query) { results.classList.add('hidden'); return; }
@@ -50,8 +69,10 @@
             if (!button) return;
             input.value = button.textContent.trim();
             hidden.value = button.dataset.id || '';
-            unit.value = button.dataset.unit || '';
-            guidance.textContent = unit.value ? '' : 'Satuan klinis obat belum tersedia. Periksa master satuan.';
+            strength.dataset.strength = button.dataset.strength;
+            strength.dataset.denominator = button.dataset.denominator;
+            strength.textContent = button.dataset.label;
+            preview();
             results.classList.add('hidden');
         });
     };

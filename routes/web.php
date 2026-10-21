@@ -240,6 +240,7 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
         Route::get('/pasien/{pasien}', [PasienPageController::class, 'show'])->name('pasien.show');
 
         Route::get('/items/search', ItemSearchController::class)->name('items.search');
+        Route::get('/items/racikan-search', \App\Http\Controllers\DokterUi\RacikanItemSearchController::class)->name('items.racikan-search');
         Route::get('/items/jasa', ItemJasaController::class)->name('items.jasa');
         Route::get('/items/materials', ItemMaterialController::class)->name('items.materials');
 

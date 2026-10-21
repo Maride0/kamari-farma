@@ -62,9 +62,10 @@ class PrescriptionPrintPresenter
                 'ingredients' => $compound->ingredients->map(fn ($ingredient) => [
                     'name' => $this->text($ingredient->nama_item_snapshot, 'Nama snapshot bahan racikan belum tercatat.'),
                     // Stored clinical quantity is PER ONE output, never a billed batch quantity.
-                    'quantity' => $this->quantity($ingredient->getRawOriginal('qty'), 'Jumlah klinis bahan racikan tidak valid.'),
+                    'quantity' => $this->quantity($ingredient->qty, 'Jumlah klinis bahan racikan tidak valid.'),
                     'unit' => $this->text($ingredient->satuan_snapshot, 'Satuan klinis bahan racikan belum tercatat.'),
                     'dose' => $ingredient->dosis,
+                    'requested_dose' => $ingredient->isStructuredDose() ? rtrim(rtrim($ingredient->dose_value, '0'), '.') : null,
                     'notes' => $ingredient->catatan_item,
                 ])->all(),
             ];

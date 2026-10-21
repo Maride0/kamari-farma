@@ -165,6 +165,13 @@ class PharmacyPickupQueueService
     public function clinicalBatchUsage($ingredient): ?string
     {
         try {
+            if ($ingredient->isStructuredDose()) {
+                app(RacikanDoseCalculator::class)->validateSnapshot($ingredient);
+
+                return (string) app(RacikanDoseCalculator::class)->batch($ingredient->dose_value, $ingredient->strength_value_snapshot, $ingredient->racikan->qty_hasil)
+                    ->toScale(RacikanDoseCalculator::BATCH_DISPLAY_SCALE, \Brick\Math\RoundingMode::HALF_UP)->stripTrailingZeros();
+            }
+
             return (string) \Brick\Math\BigDecimal::of($ingredient->qty)
                 ->multipliedBy($ingredient->racikan->qty_hasil)->stripTrailingZeros();
         } catch (\Throwable) {

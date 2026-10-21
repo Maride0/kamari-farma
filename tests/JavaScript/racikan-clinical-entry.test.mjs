@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-function fixture({ persisted = false } = {}) {
+function fixture({ persisted = false, legacy = false } = {}) {
     const timers = [];
     const listeners = () => ({ events: {}, addEventListener(name, fn) { this.events[name] = fn; } });
     const classes = () => { const values = new Set(); return { add: v => values.add(v), remove: v => values.delete(v) }; };
@@ -13,11 +13,14 @@ function fixture({ persisted = false } = {}) {
         const hidden = { value: 'OLD' };
         const unit = { value: index ? 'kaplet' : 'tablet', readOnly: false };
         const identity = persisted && index === 0 ? { value: '42' } : null;
+        const dose = legacy && persisted && index === 0 ? null : { ...listeners(), value: '' };
+        const strength = dose ? { dataset: { strength: persisted && index === 0 ? '500.000000' : '', denominator: 'TABLET' }, textContent: '' } : null;
+        const equivalent = {};
         const label = {};
         const guidance = {};
         const results = { ...listeners(), children: [], classList: classes(), appendChild(b) { this.children.push(b); }, set innerHTML(value) { this.children = []; } };
-        const map = { '[data-racikan-item-input]': input, '[data-racikan-item-id]': hidden, '.racikan-item-results': results, 'input[name*="[satuan_snapshot]"]': unit, '[data-quantity-label]': label, '[data-unit-guidance]': guidance, '[data-ingredient-id]': identity };
-        return { input, hidden, unit, label, guidance, results, identity, name: `ingredients[${index}][id_item]`, querySelector: s => map[s], closest: () => form };
+        const map = { '[data-racikan-item-input]': input, '[data-racikan-item-id]': hidden, '.racikan-item-results': results, 'input[name*="[satuan_snapshot]"]': unit, '[data-quantity-label]': label, '[data-unit-guidance]': guidance, '[data-ingredient-id]': identity, '[data-dose-input]': dose, '[data-strength-preview]': strength, '[data-equivalent-preview]': equivalent };
+        return { dose, strength, equivalent, input, hidden, unit, label, guidance, results, identity, name: `ingredients[${index}][id_item]`, querySelector: s => map[s], closest: () => form };
     }
     for (const output of ['bungkus', 'kapsul']) {
         const add = listeners();
@@ -28,67 +31,73 @@ function fixture({ persisted = false } = {}) {
         forms.push(form);
     }
     let items = [];
-    const document = { currentScript: { dataset: { itemSearchUrl: '/items' } }, getElementById: () => ({ innerHTML: '<input name="ingredients[__INDEX__][qty]">' }), querySelector: () => null, querySelectorAll: () => forms, createElement: () => ({ dataset: {} }) };
+    const document = { currentScript: { dataset: { itemSearchUrl: '/items/racikan-search' } }, getElementById: () => ({ innerHTML: '<input name="ingredients[__INDEX__][qty]">' }), querySelector: () => null, querySelectorAll: () => forms, createElement: () => ({ dataset: {} }) };
     vm.runInNewContext(readFileSync(new URL('../../public/js/racikan-clinical-entry.js', import.meta.url), 'utf8'), { document, setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {}, fetch: async () => ({ ok: true, json: async () => items }) });
     return { forms, async search(row, nextItems) { items = nextItems; row.input.value = '500 mg medicine'; row.input.events.input(); timers.shift()(); await new Promise(resolve => setImmediate(resolve)); }, select(row, index = 0) { const b = row.results.children[index]; row.results.events.click({ target: { closest: () => b } }); } };
 }
 
-test('each group derives its quantity label and keeps units read-only', () => {
+test('new rows show dose per output and no authoritative physical quantity', () => {
     const f = fixture();
-    assert.equal(f.forms[0].container.rows[0].label.textContent, 'Jumlah per Bungkus');
-    assert.equal(f.forms[1].container.rows[0].label.textContent, 'Jumlah per Kapsul');
-    for (const form of f.forms) assert.equal(form.container.rows[0].unit.readOnly, true);
+    assert.equal(f.forms[0].container.rows[0].label.textContent, 'Dosis per Bungkus');
+    assert.equal(f.forms[1].container.rows[0].label.textContent, 'Dosis per Kapsul');
 });
 
-test('item selection replaces stale unit with item-specific clinical unit; medicine names are not parsed', async () => {
-    const f = fixture();
-    const row = f.forms[0].container.rows[0];
-    await f.search(row, [{ id_item: 'NEW', nama_item: 'Medicine 500 mg', satuan: 'strip', racikan_unit: 'kaplet' }]);
+test('selection uses structured fields without parsing name and updates equivalent on dose input', async () => {
+    const f = fixture(); const row = f.forms[0].container.rows[0];
+    await f.search(row, [{ id_item: 'NEW', nama_item: 'Unreliable name 999 mg', strength_value: '500.000000', denominator: 'TABLET', strength_label: '500 mg/TABLET' }]);
     assert.equal(row.hidden.value, '');
-    assert.equal(row.unit.value, '');
     f.select(row);
     assert.equal(row.hidden.value, 'NEW');
-    assert.equal(row.unit.value, 'kaplet');
-    assert.equal(row.guidance.textContent, '');
-    assert.equal(f.forms[1].container.rows[0].unit.value, 'tablet');
+    assert.equal(row.strength.textContent, '500 mg/TABLET');
+    row.dose.value = '250'; row.dose.events.input();
+    assert.equal(row.equivalent.textContent, '0.5 TABLET per bungkus');
+    row.dose.value = '50'; row.dose.events.input();
+    assert.equal(row.equivalent.textContent, '0.1 TABLET per bungkus');
+    row.dose.value = '0.000001'; row.dose.events.input();
+    assert.equal(row.equivalent.textContent, '0.000000002 TABLET per bungkus');
+    await f.search(row, []);
+    assert.equal(row.strength.dataset.strength, '');
+    assert.equal(row.equivalent.textContent, '—');
 });
 
-test('missing clinical unit never falls back to a package or name-inferred mg value', async () => {
-    const f = fixture();
-    const row = f.forms[0].container.rows[0];
-    await f.search(row, [{ id_item: 'AMBIGUOUS', nama_item: 'Medicine 500 mg', satuan: 'strip', racikan_unit: null }]);
-    f.select(row);
-    assert.equal(row.unit.value, '');
-    assert.match(row.guidance.textContent, /belum tersedia/);
+test('missing structured strength never falls back to name or selling unit', async () => {
+    const f = fixture(); const row = f.forms[0].container.rows[0];
+    await f.search(row, [{ id_item: 'BAD', nama_item: 'Medicine 500 mg', satuan: 'strip' }]);
+    f.select(row); row.dose.value = '250'; row.dose.events.input();
+    assert.equal(row.equivalent.textContent, '—');
 });
 
-test('additional ingredient rows reuse the shared template and same unit behavior', () => {
-    const f = fixture();
-    const form = f.forms[0];
-    form.add.events.click();
-    assert.equal(form.container.rows.length, 2);
-    assert.match(form.container.lastHtml, /ingredients\[1\]/);
-    assert.equal(form.container.lastElementChild.unit.readOnly, true);
-    assert.equal(form.container.lastElementChild.label.textContent, 'Jumlah per Bungkus');
-});
-
-
-test('persisted ingredient identity keeps medicine and unit fixed without binding search', () => {
-    const f = fixture({ persisted: true });
-    const row = f.forms[0].container.rows[0];
+test('legacy persisted identity keeps manual medicine and unit fixed without search', () => {
+    const f = fixture({ persisted: true, legacy: true }); const row = f.forms[0].container.rows[0];
     assert.equal(row.identity.value, '42');
     assert.equal(row.input.readOnly, true);
     assert.equal(row.unit.readOnly, true);
     assert.equal(row.input.events.input, undefined);
     assert.equal(row.results.events.click, undefined);
-    assert.equal(row.hidden.value, 'OLD');
+    assert.equal(row.label.textContent, 'Jumlah per Bungkus');
 });
 
-test('adding a new row never copies the persisted ingredient ID', () => {
-    const f = fixture({ persisted: true });
-    const form = f.forms[0];
+test('structured persisted row retains saved strength and allows dose preview only', () => {
+    const f = fixture({ persisted: true }); const row = f.forms[0].container.rows[0];
+    assert.equal(row.input.events.input, undefined);
+    assert.equal(row.identity.value, '42');
+    row.dose.value = '125'; row.dose.events.input();
+    assert.equal(row.equivalent.textContent, '0.25 TABLET per bungkus');
+    assert.equal(row.strength.dataset.strength, '500.000000');
+});
+
+test('new row never copies existing identity or strength snapshots', () => {
+    const f = fixture({ persisted: true }); const form = f.forms[0];
     form.add.events.click();
-    assert.equal(form.container.rows[0].identity.value, '42');
+    assert.equal(form.container.rows.length, 2);
+    assert.match(form.container.lastHtml, /ingredients\[1\]/);
     assert.equal(form.container.lastElementChild.identity, null);
+    assert.equal(form.container.lastElementChild.strength.dataset.strength, '');
     assert.equal(typeof form.container.lastElementChild.input.events.input, 'function');
+});
+
+test('recurring preview rounds for display without submitting physical quantity', () => {
+    const f = fixture({ persisted: true }); const row = f.forms[0].container.rows[0];
+    row.strength.dataset.strength = '3'; row.dose.value = '2'; row.dose.events.input();
+    assert.equal(row.equivalent.textContent, '0.666666666667 TABLET per bungkus');
 });

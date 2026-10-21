@@ -35,6 +35,9 @@ class DoctorDraftSafetyTest extends TestCase
             'status_rme' => 'claimed', 'tgl_kunjungan' => now()->toDateString()]);
         Coa::firstOrCreate(['kode_akun' => '411'], ['nama_akun' => 'Obat', 'tipe' => 'revenue']);
         $this->drug = Item::create(['id_item' => 'DRUG-SAFE', 'nama_item' => 'Obat', 'satuan' => 'tablet', 'tipe_item' => 'obat', 'is_active' => true, 'kode_akun_pendapatan' => '411']);
+        $base = \App\Models\Satuan::create(['kode' => 'TABLET', 'nama' => 'Tablet']);
+        $this->drug->itemUnits()->create(['satuan_id' => $base->id, 'factor_to_base' => 1, 'is_default' => true]);
+        $this->drug->update(['strength_value' => '1', 'strength_unit' => 'MG', 'strength_denominator_unit' => 'TABLET', 'dose_calculation_enabled' => true]);
         $this->service = Item::create(['id_item' => 'SERVICE-SAFE', 'nama_item' => 'Layanan', 'satuan' => 'layanan', 'harga_default' => 12345, 'tipe_item' => 'jasa', 'is_active' => true, 'kode_akun_pendapatan' => '411']);
         $this->actingAs($this->doctor->user);
     }
@@ -343,6 +346,6 @@ JS;
     private function racikanPayload(): array
     {
         return ['nama_racikan' => 'Puyer', 'qty_hasil' => 10, 'satuan_hasil_snapshot' => 'bungkus',
-            'ingredients' => [['id_item' => $this->drug->id_item, 'qty' => '0.25', 'satuan_snapshot' => 'tablet']]];
+            'ingredients' => [['id_item' => $this->drug->id_item, 'dose_value' => '0.25', 'dose_unit' => 'MG']]];
     }
 }

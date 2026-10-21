@@ -11,6 +11,8 @@ use App\Models\ItemUnit;
 use App\Models\TransaksiPenjualan;
 use App\Services\TransactionIdentityService;
 use Brick\Math\BigDecimal;
+use Brick\Math\BigRational;
+use App\Services\RacikanDoseCalculator;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -173,7 +175,7 @@ class RacikanIngredientImportService
                     'group_id' => $ingredient->id_racikan,
                     'racikan_name' => $ingredient->racikan->nama_racikan,
                     'ingredient_name' => $ingredient->nama_item_snapshot ?: $item?->nama_item,
-                    'total_usage' => (string) $total->stripTrailingZeros(),
+                    'total_usage' => $total instanceof BigRational ? (string) $total->toScale(RacikanDoseCalculator::BATCH_DISPLAY_SCALE, RoundingMode::HALF_UP)->stripTrailingZeros() : (string) $total->stripTrailingZeros(),
                     'clinical_unit' => $ingredient->satuan_snapshot,
                     'detail' => $detail,
                     'removed' => (bool) $states->get($ingredient->id_racikan)?->is_removed
@@ -187,8 +189,12 @@ class RacikanIngredientImportService
             });
     }
 
-    private function totalUsage(EResepRacikanIngredient $ingredient): BigDecimal
+    private function totalUsage(EResepRacikanIngredient $ingredient): BigDecimal|BigRational
     {
+        app(RacikanDoseCalculator::class)->validateSnapshot($ingredient);
+        if ($ingredient->isStructuredDose()) {
+            return app(RacikanDoseCalculator::class)->batch($ingredient->dose_value, $ingredient->strength_value_snapshot, $ingredient->racikan->qty_hasil);
+        }
         $qty = BigDecimal::of($ingredient->qty);
         $output = BigDecimal::of($ingredient->racikan->qty_hasil);
         if ($qty->isLessThanOrEqualTo(0) || $output->isLessThanOrEqualTo(0)) {
@@ -198,8 +204,20 @@ class RacikanIngredientImportService
         return $qty->multipliedBy($output);
     }
 
-    private function automaticResolution(Item $item, EResepRacikanIngredient $ingredient, BigDecimal $total): ?array
+    private function automaticResolution(Item $item, EResepRacikanIngredient $ingredient, BigDecimal|BigRational $total): ?array
     {
+        if ($ingredient->isStructuredDose()) {
+            if (! $this->validUnits($item)
+                || strtoupper(trim($item->itemUnits->sole(fn ($unit) => $unit->factor_to_base === 1)->satuan->kode)) !== $ingredient->strength_denominator_snapshot) {
+                throw new RuntimeException('Satuan dasar master tidak sesuai snapshot bahan racikan.');
+            }
+            $info = $this->cart->resolveUnitInfo($item, $ingredient->strength_denominator_snapshot);
+            $info['unit'] = $ingredient->strength_denominator_snapshot;
+            return [
+                'qty' => app(RacikanDoseCalculator::class)->billed($ingredient->dose_value, $ingredient->strength_value_snapshot, $ingredient->racikan->qty_hasil),
+                'unit' => $info,
+            ];
+        }
         $clinical = strtolower(trim((string) $ingredient->satuan_snapshot));
         if ($clinical === '') {
             return null;

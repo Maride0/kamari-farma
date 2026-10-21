@@ -223,6 +223,7 @@ class EResepService
             }
 
             foreach ($eresep->racikans()->withCount('ingredients')->get() as $racikan) {
+                foreach ($racikan->ingredients as $ingredient) app(RacikanDoseCalculator::class)->validateSnapshot($ingredient);
                 if ((float) $racikan->qty_hasil <= 0 || trim((string) $racikan->satuan_hasil_snapshot) === '' || $racikan->ingredients_count < 1) {
                     throw new RuntimeException('Setiap racikan harus memiliki hasil dan minimal 1 bahan.');
                 }
@@ -245,7 +246,7 @@ class EResepService
                 'id_racikan' => $this->generateId('RCK'),
                 'id_eresep' => $eresep->id_eresep,
                 'nama_racikan' => $this->requiredText($header['nama_racikan'] ?? null, 'Nama racikan wajib diisi.', 150),
-                'qty_hasil' => $this->positiveDecimal($header['qty_hasil'] ?? null, 'Jumlah hasil racikan harus lebih besar dari 0.'),
+                'qty_hasil' => $this->positiveOutputQuantity($header['qty_hasil'] ?? null, 'Jumlah hasil racikan harus lebih besar dari 0.'),
                 'satuan_hasil_snapshot' => 'bungkus',
                 'aturan_pakai' => $this->optionalText($header['aturan_pakai'] ?? null, 150),
                 'catatan' => $this->optionalText($header['catatan'] ?? null, 5000),
@@ -278,7 +279,7 @@ class EResepService
 
             $racikan->fill([
                 'nama_racikan' => $this->requiredText($header['nama_racikan'] ?? $racikan->nama_racikan, 'Nama racikan wajib diisi.', 150),
-                'qty_hasil' => $this->positiveDecimal($header['qty_hasil'] ?? $racikan->qty_hasil, 'Jumlah hasil racikan harus lebih besar dari 0.'),
+                'qty_hasil' => $this->positiveOutputQuantity($header['qty_hasil'] ?? $racikan->qty_hasil, 'Jumlah hasil racikan harus lebih besar dari 0.'),
                 'satuan_hasil_snapshot' => 'bungkus',
                 'aturan_pakai' => array_key_exists('aturan_pakai', $header) ? $this->optionalText($header['aturan_pakai'], 150) : $racikan->aturan_pakai,
                 'catatan' => array_key_exists('catatan', $header) ? $this->optionalText($header['catatan'], 5000) : $racikan->catatan,
@@ -352,27 +353,57 @@ class EResepService
                 throw new RuntimeException('Bahan racikan harus berupa obat aktif.');
             }
 
+            $calculator = app(RacikanDoseCalculator::class);
+            $structured = [];
             if ($stored) {
+                $calculator->validateSnapshot($stored);
                 $requested = $payload['satuan_snapshot'] ?? $payload['satuan'] ?? $stored->satuan_snapshot;
                 if (mb_strtolower(trim((string) $requested)) !== mb_strtolower(trim((string) $stored->satuan_snapshot))) {
                     throw new RuntimeException('Satuan fisik bahan tersimpan tidak boleh diubah.');
                 }
-                // A master edit must never reinterpret an existing clinical snapshot.
                 $unit = $stored->satuan_snapshot;
                 $name = $stored->nama_item_snapshot;
             } else {
-                $unit = $this->racikanIngredientUnit($item, $payload['satuan_snapshot'] ?? $payload['satuan'] ?? null);
+                // Lock the approved master while taking its immutable clinical snapshots.
+                $item = Item::whereKey($itemId)->lockForUpdate()->firstOrFail();
+                if (! app(MedicineStrengthService::class)->eligible($item)) {
+                    throw new RuntimeException('Obat belum disetujui sebagai bahan racikan terstruktur.');
+                }
+                $unit = $item->strength_denominator_unit;
                 $name = $item->nama_item;
+            }
+            if (! $stored || $stored->isStructuredDose()) {
+                if (strtoupper(trim((string) ($payload['dose_unit'] ?? ''))) !== 'MG') {
+                    throw new RuntimeException('Satuan dosis racikan harus MG.');
+                }
+                foreach (['strength_value_snapshot', 'strength_unit_snapshot', 'strength_denominator_snapshot'] as $field) {
+                    if (array_key_exists($field, $payload)) throw new RuntimeException('Snapshot kekuatan ditentukan oleh server.');
+                }
+                if (array_key_exists('qty', $payload)) throw new RuntimeException('Jumlah fisik racikan terstruktur dihitung oleh server.');
+                $structured = [
+                    'dose_value' => $calculator->positiveDose($payload['dose_value'] ?? null),
+                    'dose_unit' => 'MG',
+                    'strength_value_snapshot' => $stored?->strength_value_snapshot ?? $item->strength_value,
+                    'strength_unit_snapshot' => $stored?->strength_unit_snapshot ?? $item->strength_unit,
+                    'strength_denominator_snapshot' => $unit,
+                ];
+                $qty = $calculator->cache($structured['dose_value'], $structured['strength_value_snapshot']);
+            } else {
+                foreach (\App\Models\EResepRacikanIngredient::STRUCTURED_FIELDS as $field) {
+                    if (isset($payload[$field])) throw new RuntimeException('Bahan lama tetap menggunakan jumlah fisik tersimpan.');
+                }
+                $qty = $this->positiveDecimal($payload['qty'] ?? $stored->qty, 'Jumlah bahan racikan harus lebih besar dari 0.');
             }
             $rows[] = [
                 'ingredient_id' => $ingredientId,
                 'id_item' => $item->id_item,
                 'nama_item_snapshot' => $name,
                 'satuan_snapshot' => $unit,
-                'qty' => $this->positiveDecimal($payload['qty'] ?? $stored?->qty, 'Jumlah bahan racikan harus lebih besar dari 0.'),
+                'qty' => $qty,
                 'dosis' => $this->optionalText(array_key_exists('dosis', $payload) ? $payload['dosis'] : $stored?->dosis, 50),
                 'catatan_item' => $this->optionalText(array_key_exists('catatan_item', $payload) ? $payload['catatan_item'] : $stored?->catatan_item, 5000),
                 'urutan' => $index + 1,
+                ...$structured,
             ];
         }
 
@@ -399,17 +430,16 @@ class EResepService
         }
     }
 
-    private function racikanIngredientUnit(Item $item, mixed $requested): string
+    private function positiveOutputQuantity(mixed $value, string $message): string
     {
-        $unit = app(RacikanClinicalUnitService::class)->code($item);
-        $requested = trim((string) ($requested ?? $unit ?? ''));
-        if ($unit === null || mb_strtolower($requested) !== mb_strtolower($unit)) {
-            throw new RuntimeException('Satuan bahan racikan harus sesuai satuan klinis obat. Pilih ulang obat atau periksa master satuan.');
-        }
+        if (! is_numeric($value)) throw new RuntimeException($message);
+        $decimal = \Brick\Math\BigDecimal::of((string) $value);
+        if ($decimal->isLessThanOrEqualTo(0) || $decimal->isGreaterThan('999999999.999')) throw new RuntimeException($message);
 
-        return $requested;
+        return (string) $decimal->toScale(3, \Brick\Math\RoundingMode::HALF_UP);
     }
 
+    // Preserve the existing legacy/manual three-place input normalization.
     private function positiveDecimal(mixed $value, string $message): string
     {
         if (! is_numeric($value) || (float) $value <= 0 || (float) $value > 999999999.999) {

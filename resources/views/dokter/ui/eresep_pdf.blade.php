@@ -87,7 +87,7 @@
             <ul>
                 @foreach ($compound['ingredients'] as $ingredient)
                     <li>
-                        {{ $ingredient['name'] }} — {{ $ingredient['quantity'] }} {{ $ingredient['unit'] }}
+                        {{ $ingredient['name'] }} — @if ($ingredient['requested_dose'] ?? null){{ $ingredient['requested_dose'] }} mg per {{ $compound['unit'] }} (setara {{ $ingredient['quantity'] }} {{ $ingredient['unit'] }})@else{{ $ingredient['quantity'] }} {{ $ingredient['unit'] }}@endif
                         <p class="text">DOSIS / SATUAN: {{ \App\View\PrescriptionDose::format($ingredient['dose'], $ingredient['unit']) }}</p>
                         @if (filled($ingredient['notes'])) <p class="text">Catatan bahan: {{ $ingredient['notes'] }}</p> @endif
                     </li>

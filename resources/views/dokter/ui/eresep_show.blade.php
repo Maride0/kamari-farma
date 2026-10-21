@@ -424,7 +424,7 @@
                             <p class="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Komposisi per {{ $racikan->satuan_hasil_snapshot }}:</p>
                             <ul class="mt-1 space-y-1 text-sm text-slate-700">
                                 @foreach ($racikan->ingredients as $ingredient)
-                                    <li>• {{ $ingredient->nama_item_snapshot ?: ($ingredient->item?->nama_item ?? '-') }} — {{ $ingredient->qty }} {{ $ingredient->satuan_snapshot ?: '-' }}<p class="text-xs text-slate-500">Catatan Bahan: {{ $ingredient->dosis ?: '-' }}</p></li>
+                                    <li>• {{ $ingredient->nama_item_snapshot ?: ($ingredient->item?->nama_item ?? '-') }} — @if ($ingredient->isStructuredDose()){{ rtrim(rtrim($ingredient->dose_value, '0'), '.') }} mg per {{ $racikan->satuan_hasil_snapshot }} · Setara @endif{{ $ingredient->isStructuredDose() ? rtrim(rtrim($ingredient->qty, '0'), '.') : $ingredient->qty }} {{ $ingredient->satuan_snapshot ?: '-' }}<p class="text-xs text-slate-500">Catatan Bahan: {{ $ingredient->dosis ?: '-' }}</p></li>
                                 @endforeach
                             </ul>
                             <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
@@ -446,7 +446,7 @@
         <template id="racikan-ingredient-template">
             @include('dokter.ui._racikan_ingredient_row', ['ingredient' => null, 'index' => '__INDEX__', 'outputUnit' => 'bungkus'])
         </template>
-        <script src="{{ asset('js/racikan-clinical-entry.js') }}" data-item-search-url="{{ route('dokter.ui.items.search') }}" defer></script>
+        <script src="{{ asset('js/racikan-clinical-entry.js') }}" data-item-search-url="{{ route('dokter.ui.items.racikan-search') }}" defer></script>
         <template id="row-template">
             <tr class="hover:bg-slate-50 transition-colors">
                 <td class="px-6 py-4">

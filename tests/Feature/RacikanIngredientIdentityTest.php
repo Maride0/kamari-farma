@@ -35,11 +35,13 @@ class RacikanIngredientIdentityTest extends TestCase
         $this->doctor = Dokter::orderBy('id_dokter')->firstOrFail();
         $this->rx = $this->prescription($this->doctor);
         $this->actingAs($this->doctor->user);
-        $this->group = app(EResepService::class)->createRacikan($this->rx, $this->doctor,
-            ['nama_racikan' => 'Legacy test', 'qty_hasil' => 10], [
-                ['id_item' => 'OBT039', 'qty' => '0.5', 'satuan_snapshot' => 'tablet', 'dosis' => 'Original note', 'catatan_item' => 'Additional note'],
-                ['id_item' => 'OBT019', 'qty' => '0.25', 'satuan_snapshot' => 'tablet'],
-            ]);
+        // Persist historical manual fixtures directly: new service creation is structured-only in S2B.
+        $this->group = EResepRacikan::create(['id_racikan' => 'S2A-LEGACY', 'id_eresep' => $this->rx->id_eresep,
+            'nama_racikan' => 'Legacy test', 'qty_hasil' => 10, 'satuan_hasil_snapshot' => 'bungkus']);
+        $this->group->ingredients()->createMany([
+            ['id_item' => 'OBT039', 'qty' => '0.5', 'satuan_snapshot' => 'tablet', 'nama_item_snapshot' => 'Legacy Paracetamol', 'dosis' => 'Original note', 'catatan_item' => 'Additional note', 'urutan' => 1],
+            ['id_item' => 'OBT019', 'qty' => '0.25', 'satuan_snapshot' => 'tablet', 'nama_item_snapshot' => 'Legacy Allopurinol', 'urutan' => 2],
+        ]);
     }
 
     private function prescription(Dokter $doctor): EResep
@@ -54,10 +56,10 @@ class RacikanIngredientIdentityTest extends TestCase
 
     private function rows(): array
     {
-        return $this->group->ingredients()->get()->map(fn ($row) => [
-            'ingredient_id' => $row->id, 'id_item' => $row->id_item, 'qty' => $row->qty,
-            'satuan_snapshot' => $row->satuan_snapshot, 'dosis' => $row->dosis, 'catatan_item' => $row->catatan_item,
-        ])->all();
+        return $this->group->ingredients()->get()->map(fn ($row) => array_merge([
+            'ingredient_id' => $row->id, 'id_item' => $row->id_item,
+            'dosis' => $row->dosis, 'catatan_item' => $row->catatan_item,
+        ], $row->isStructuredDose() ? ['dose_value' => $row->dose_value, 'dose_unit' => $row->dose_unit] : ['qty' => $row->qty, 'satuan_snapshot' => $row->satuan_snapshot]))->all();
     }
 
     private function update(array $rows, array $header = [])
@@ -96,7 +98,7 @@ class RacikanIngredientIdentityTest extends TestCase
         $rows = $this->rows();
         $retained = $rows[1]['ingredient_id'];
         $removed = $rows[0]['ingredient_id'];
-        $new = ['id_item' => 'OBT030', 'qty' => '0.1', 'satuan_snapshot' => 'kapsul'];
+        $new = ['id_item' => 'OBT030', 'dose_value' => '50', 'dose_unit' => 'MG'];
         $this->update([$new, $rows[1]])->assertSessionHasNoErrors();
         $after = $this->group->ingredients()->get();
         $this->assertNull(EResepRacikanIngredient::find($removed));
@@ -139,10 +141,10 @@ class RacikanIngredientIdentityTest extends TestCase
     {
         $service = app(EResepService::class);
         $otherGroup = $service->createRacikan($this->rx, $this->doctor, ['nama_racikan' => 'Other group', 'qty_hasil' => 1],
-            [['id_item' => 'OBT039', 'qty' => 1, 'satuan_snapshot' => 'tablet']]);
+            [['id_item' => 'OBT039', 'dose_value' => '500', 'dose_unit' => 'MG']]);
         $otherDoctor = Dokter::where('id_dokter', '!=', $this->doctor->id_dokter)->firstOrFail();
         $foreignGroup = $service->createRacikan($this->prescription($otherDoctor), $otherDoctor, ['nama_racikan' => 'Foreign group', 'qty_hasil' => 1],
-            [['id_item' => 'OBT039', 'qty' => 1, 'satuan_snapshot' => 'tablet']]);
+            [['id_item' => 'OBT039', 'dose_value' => '500', 'dose_unit' => 'MG']]);
         foreach ([$otherGroup->ingredients()->sole()->id, $foreignGroup->ingredients()->sole()->id, 999999] as $id) {
             $rows = $this->rows(); $rows[0]['ingredient_id'] = $id;
             $before = $this->state();
@@ -202,7 +204,7 @@ class RacikanIngredientIdentityTest extends TestCase
         });
         try {
             $rows[0]['qty'] = 4;
-            $this->update([$rows[0], ['id_item' => 'OBT030', 'qty' => '0.1', 'satuan_snapshot' => 'kapsul']], ['nama_racikan' => 'Must roll back'])
+            $this->update([$rows[0], ['id_item' => 'OBT030', 'dose_value' => '50', 'dose_unit' => 'MG']], ['nama_racikan' => 'Must roll back'])
                 ->assertSessionHasErrors('racikan');
             $this->assertSame($before, $this->state());
         } finally {
@@ -246,7 +248,7 @@ class RacikanIngredientIdentityTest extends TestCase
         $this->assertSame(2, $xpath->query('.//input[@data-racikan-item-input and @readonly]', $form)->length);
         $this->assertSame(0, $xpath->query('//template[@id="racikan-ingredient-template"]//input[@data-ingredient-id]')->length);
         $this->assertStringContainsString('Jumlah per Bungkus', $html);
-        $this->assertStringNotContainsString('Dosis per Bungkus', $html);
+        $this->assertStringContainsString('Dosis per Bungkus', $html); // only new rows
         // Native/AJAX save reloads the page, so newly created rows receive their persistent IDs.
         $this->assertStringContainsString('window.location.reload()', $html);
     }
@@ -264,23 +266,19 @@ class RacikanIngredientIdentityTest extends TestCase
         $this->assertSame(2, $this->group->ingredients()->count());
     }
 
-    public function test_new_manual_rows_still_accept_medicine_without_structured_strength(): void
+    public function test_new_manual_rows_no_longer_accept_medicine_without_structured_strength(): void
     {
         $this->assertFalse(Item::findOrFail('OBT040')->dose_calculation_enabled);
-        $this->post(route('dokter.ui.eresep.racikan.store', $this->rx), ['nama_racikan' => 'Still physical', 'qty_hasil' => 10,
-            'ingredients' => [['id_item' => 'OBT040', 'qty' => '0.5', 'satuan_snapshot' => 'tablet']]])->assertSessionHasNoErrors();
-        $row = $this->rx->racikans()->where('nama_racikan', 'Still physical')->sole()->ingredients()->sole();
-        $this->assertGreaterThan(0, $row->id);
-        $this->assertSame('0.500', $row->qty);
-        $this->assertSame('tablet', $row->satuan_snapshot);
-        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('e_resep_racikan_ingredients', 'dose_value'));
+        $this->post(route('dokter.ui.eresep.racikan.store', $this->rx), ['nama_racikan' => 'New manual', 'qty_hasil' => 10,
+            'ingredients' => [['id_item' => 'OBT040', 'qty' => '0.5', 'satuan_snapshot' => 'tablet']]])->assertSessionHasErrors('racikan');
+        $this->assertSame(2, $this->group->ingredients()->count());
     }
 
     public function test_service_rechecks_racikan_parent_after_locking_even_with_forged_relation(): void
     {
         $other = Dokter::where('id_dokter', '!=', $this->doctor->id_dokter)->firstOrFail();
         $foreign = app(EResepService::class)->createRacikan($this->prescription($other), $other,
-            ['nama_racikan' => 'Foreign', 'qty_hasil' => 10], [['id_item' => 'OBT039', 'qty' => 1]]);
+            ['nama_racikan' => 'Foreign', 'qty_hasil' => 10], [['id_item' => 'OBT039', 'dose_value' => '500', 'dose_unit' => 'MG']]);
         $foreign->setRelation('eresep', $this->rx);
         $before = $this->state();
         try {

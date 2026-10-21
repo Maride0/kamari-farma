@@ -39,8 +39,8 @@ class EResepRacikanTest extends TestCase
             'satuan_hasil_snapshot' => 'bungkus',
             'aturan_pakai' => '3x sehari 1 bungkus',
         ], [
-            ['id_item' => $items[0]->id_item, 'qty' => 500, 'satuan' => 'tablet'],
-            ['id_item' => $items[1]->id_item, 'qty' => 2, 'satuan' => 'tablet'],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 500, 'satuan' => 'tablet'],
+            ['id_item' => $items[1]->id_item, 'dose_unit' => 'MG', 'dose_value' => 2, 'satuan' => 'tablet'],
         ]);
 
         $this->assertStringStartsWith('RCK', $racikan->id_racikan);
@@ -59,13 +59,13 @@ class EResepRacikanTest extends TestCase
         [$doctor, $eresep, $items] = $this->prescription();
         $racikan = app(EResepService::class)->createRacikan($eresep, $doctor, [
             'nama_racikan' => 'Racikan', 'qty_hasil' => '6.5', 'satuan_hasil' => 'sachet',
-        ], [['id_item' => $items[0]->id_item, 'qty' => 1, 'satuan' => 'tablet']]);
+        ], [['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1, 'satuan' => 'tablet']]);
         $ingredient = $racikan->ingredients->sole();
 
         $items[0]->update(['nama_item' => 'Nama Baru', 'satuan' => 'kapsul']);
 
         $this->assertSame('Obat ITEM-A', $ingredient->refresh()->nama_item_snapshot);
-        $this->assertSame('tablet', $ingredient->satuan_snapshot);
+        $this->assertSame('TABLET', $ingredient->satuan_snapshot);
         $this->assertSame('6.500', $racikan->refresh()->qty_hasil);
     }
 
@@ -74,11 +74,11 @@ class EResepRacikanTest extends TestCase
         [$doctor, $eresep, $items] = $this->prescription();
         $racikan = app(EResepService::class)->createRacikan($eresep, $doctor, [
             'nama_racikan' => 'Puyer', 'qty_hasil' => '10', 'satuan_hasil' => 'bungkus',
-        ], [['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan' => 'tablet']]);
+        ], [['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => '0.5', 'satuan' => 'tablet']]);
 
         $ingredient = $racikan->ingredients->sole();
-        $this->assertSame('0.500', $ingredient->qty);
-        $this->assertSame('tablet', $ingredient->satuan_snapshot);
+        $this->assertSame('0.500000000000', $ingredient->qty);
+        $this->assertSame('TABLET', $ingredient->satuan_snapshot);
     }
 
     public function test_ordinary_item_update_does_not_remove_or_change_racikan(): void
@@ -89,7 +89,7 @@ class EResepRacikanTest extends TestCase
             'nama_item_snapshot' => 'Obat biasa', 'satuan_snapshot' => 'tablet', 'qty' => 1,
         ]);
         $racikan = app(EResepService::class)->createRacikan($eresep, $doctor, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[1]->id_item, 'qty' => 2],
+            ['id_item' => $items[1]->id_item, 'dose_unit' => 'MG', 'dose_value' => 2],
         ]);
 
         app(EResepService::class)->updateDraft($eresep, $doctor, [], [[
@@ -110,14 +110,14 @@ class EResepRacikanTest extends TestCase
         ]);
         $service = app(EResepService::class);
         $first = $service->createRacikan($eresep, $doctor, ['nama_racikan' => 'Pertama', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
         $second = $service->createRacikan($eresep, $doctor, ['nama_racikan' => 'Kedua', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[1]->id_item, 'qty' => 1],
+            ['id_item' => $items[1]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
 
         $service->updateRacikan($first, $doctor, ['nama_racikan' => 'Pertama diperbarui'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 4],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 4],
         ]);
         $service->deleteRacikan($first, $doctor);
 
@@ -131,7 +131,7 @@ class EResepRacikanTest extends TestCase
         [$doctor, $eresep, $items] = $this->prescription();
         $service = app(EResepService::class);
         $racikan = $service->createRacikan($eresep, $doctor, ['nama_racikan' => 'Puyer', 'qty_hasil' => 10, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
 
         $service->finalize($eresep, $doctor);
@@ -140,7 +140,7 @@ class EResepRacikanTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         $service->updateRacikan($racikan, $doctor, ['nama_racikan' => 'Tidak boleh'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
     }
 
@@ -149,7 +149,7 @@ class EResepRacikanTest extends TestCase
         [$doctor, $eresep, $items] = $this->prescription();
         $service = app(EResepService::class);
         $racikan = $service->createRacikan($eresep, $doctor, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
         $ingredientId = $racikan->ingredients->sole()->id;
 
@@ -165,11 +165,11 @@ class EResepRacikanTest extends TestCase
         [$doctor, $eresep, $items] = $this->prescription();
         $service = app(EResepService::class);
         $first = $service->createRacikan($eresep, $doctor, ['nama_racikan' => 'Pertama', 'qty_hasil' => 1, 'satuan_hasil' => 'botol'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
-            ['id_item' => $items[0]->id_item, 'qty' => 2],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 2],
         ]);
         $second = $service->createRacikan($eresep, $doctor, ['nama_racikan' => 'Kedua', 'qty_hasil' => 2, 'satuan_hasil' => 'kapsul'], [
-            ['id_item' => $items[1]->id_item, 'qty' => 1],
+            ['id_item' => $items[1]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
 
         $ordered = $eresep->refresh()->racikans;
@@ -183,11 +183,11 @@ class EResepRacikanTest extends TestCase
         [$doctor, $eresep, $items] = $this->prescription(Rme::STATUS_CLAIMED);
         $service = app(EResepService::class);
         $racikan = $service->createRacikan($eresep, $doctor, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
 
         $this->assertSame('R2', $service->updateRacikan($racikan, $doctor, ['nama_racikan' => 'R2'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 2],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 2],
         ])->nama_racikan);
 
         $eresep->forceFill(['status_eresep' => 'final'])->save();
@@ -200,7 +200,7 @@ class EResepRacikanTest extends TestCase
         [$draftDoctor, $draftEresep, $items] = $this->prescription(Rme::STATUS_DRAFT);
         $this->expectException(RuntimeException::class);
         app(EResepService::class)->createRacikan($draftEresep, $draftDoctor, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
     }
 
@@ -209,7 +209,7 @@ class EResepRacikanTest extends TestCase
         [$doctor, $finalRmeEresep, $items] = $this->prescription(Rme::STATUS_FINAL);
         $this->expectException(RuntimeException::class);
         app(EResepService::class)->createRacikan($finalRmeEresep, $doctor, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
     }
 
@@ -220,7 +220,7 @@ class EResepRacikanTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         app(EResepService::class)->createRacikan($eresep, $doctor, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
     }
 
@@ -228,13 +228,13 @@ class EResepRacikanTest extends TestCase
     {
         [$owner, $eresep, $items] = $this->prescription();
         $racikan = app(EResepService::class)->createRacikan($eresep, $owner, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
         $other = $this->doctor('OTHER');
 
         $this->expectException(\Illuminate\Auth\Access\AuthorizationException::class);
         app(EResepService::class)->updateRacikan($racikan, $other, ['nama_racikan' => 'X'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
     }
 
@@ -245,7 +245,7 @@ class EResepRacikanTest extends TestCase
 
         $this->expectException(\Illuminate\Auth\Access\AuthorizationException::class);
         app(EResepService::class)->createRacikan($eresep, $doctor, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
     }
 
@@ -254,7 +254,7 @@ class EResepRacikanTest extends TestCase
         [$doctor, $eresep, $items] = $this->prescription();
         try {
             app(EResepService::class)->createRacikan($eresep, $doctor, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-                ['id_item' => $items[0]->id_item, 'qty' => 1],
+                ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
                 ['id_item' => 'SERVICE-NOT-FOUND', 'qty' => 1],
             ]);
             $this->fail('Invalid ingredient should fail atomically.');
@@ -271,7 +271,7 @@ class EResepRacikanTest extends TestCase
         [$doctor, $eresep, $items] = $this->prescription();
         $service = app(EResepService::class);
         $racikan = $service->createRacikan($eresep, $doctor, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
         $ingredientId = $racikan->ingredients->sole()->id;
         $service->deleteRacikan($racikan, $doctor);
@@ -279,7 +279,7 @@ class EResepRacikanTest extends TestCase
         $this->assertDatabaseMissing('e_resep_racikan_ingredients', ['id' => $ingredientId]);
 
         $racikan = $service->createRacikan($eresep, $doctor, ['nama_racikan' => 'R', 'qty_hasil' => 1, 'satuan_hasil' => 'bungkus'], [
-            ['id_item' => $items[0]->id_item, 'qty' => 1],
+            ['id_item' => $items[0]->id_item, 'dose_unit' => 'MG', 'dose_value' => 1],
         ]);
         $eresep->forceFill(['status_eresep' => 'final'])->save();
         $this->expectException(RuntimeException::class);
@@ -308,11 +308,16 @@ class EResepRacikanTest extends TestCase
     private function item(string $suffix): Item
     {
         Coa::firstOrCreate(['kode_akun' => 'RAC-REV'], ['nama_akun' => 'Racikan test', 'tipe' => 'revenue']);
-        return Item::create([
+        $item = Item::create([
             'id_item' => 'ITEM-'.$suffix.'-'.$this->nextId(), 'nama_item' => 'Obat ITEM-'.$suffix,
             'tipe_item' => 'obat', 'satuan' => 'tablet', 'harga_default' => 1000, 'stok' => 100,
             'kode_akun_pendapatan' => 'RAC-REV', 'is_active' => true,
         ]);
+        $unit = \App\Models\Satuan::firstOrCreate(['kode' => 'TABLET'], ['nama' => 'Tablet']);
+        $item->itemUnits()->create(['satuan_id' => $unit->id, 'factor_to_base' => 1, 'is_default' => true]);
+        $item->update(['strength_value' => '1', 'strength_unit' => 'MG', 'strength_denominator_unit' => 'TABLET', 'dose_calculation_enabled' => true]);
+
+        return $item;
     }
 
     private function doctor(string $suffix): Dokter

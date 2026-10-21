@@ -256,8 +256,8 @@ class DemoSeederReadinessTest extends TestCase
         $prescription = $service->createFromFinalRme($rme, $doctor);
         $service->updateDraft($prescription, $doctor, [], [['id_item' => 'OBT039', 'qty' => 5, 'satuan_snapshot' => 'tablet', 'aturan_pakai' => 'Sesuai instruksi dokter']]);
         $compound = $service->createRacikan($prescription, $doctor, ['nama_racikan' => 'Puyer Demo', 'qty_hasil' => 10], [
-            ['id_item' => 'OBT039', 'qty' => '0.5', 'satuan_snapshot' => 'tablet'],
-            ['id_item' => 'OBT040', 'qty' => '0.25', 'satuan_snapshot' => 'tablet'],
+            ['id_item' => 'OBT039', 'dose_value' => '250', 'dose_unit' => 'MG'],
+            ['id_item' => 'OBT019', 'dose_value' => '25', 'dose_unit' => 'MG'],
         ]);
         $service->finalize($prescription, $doctor);
         $document = app(PrescriptionPrintPresenter::class)->present($prescription, $doctor);
