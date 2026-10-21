@@ -21,6 +21,7 @@ class DatabaseSeeder extends Seeder
             ItemSeeder::class,
             SatuanSeeder::class,
             ItemUnitSeeder::class,
+            MedicineStrengthSeeder::class,
             Icd10CodeSeeder::class,
             PasienSeeder::class,
             SettingSeeder::class,

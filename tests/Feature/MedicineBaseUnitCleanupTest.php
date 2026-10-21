@@ -81,6 +81,8 @@ class MedicineBaseUnitCleanupTest extends TestCase
         $legacy = Satuan::where('kode', 'unit')->sole();
         foreach (self::EXPECTED as $id => [$code, $price]) {
             $item = Item::findOrFail($id);
+            // Reconstruct the pre-strength legacy master state for this cleanup fixture.
+            $item->update(['strength_value' => null, 'strength_unit' => null, 'strength_denominator_unit' => null, 'dose_calculation_enabled' => false]);
             $item->itemUnits()->whereHas('satuan', fn ($q) => $q->where('kode', $code))->delete();
             ItemUnit::create(['id_item' => $id, 'satuan_id' => $legacy->id, 'factor_to_base' => 1, 'is_default' => true]);
             $item->update(['satuan' => null, 'stok' => 37, 'harga_default' => $price + 7]);

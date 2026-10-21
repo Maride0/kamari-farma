@@ -7,6 +7,7 @@ use App\Models\Item;
 use App\Models\ItemUnit;
 use App\Models\Satuan;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ItemService
@@ -73,16 +74,23 @@ class ItemService
 
     public function bulkToggle(iterable $items, bool $isActive): int
     {
-        $count = 0;
-        foreach ($items as $item) {
-            if ($item->is_active !== $isActive) {
-                $item->is_active = $isActive;
-                $item->save();
-                $count++;
+        return DB::transaction(function () use ($items, $isActive) {
+            foreach ($items as $item) {
+                $proposed = clone $item;
+                $proposed->is_active = $isActive;
+                app(\App\Services\MedicineStrengthService::class)->validate($proposed);
             }
-        }
+            $count = 0;
+            foreach ($items as $item) {
+                if ($item->is_active !== $isActive) {
+                    $item->is_active = $isActive;
+                    $item->save();
+                    $count++;
+                }
+            }
 
-        return $count;
+            return $count;
+        });
     }
 
     private function generateIdItem(?string $tipeItem): string
@@ -159,104 +167,108 @@ class ItemService
 
     public function syncItemUnitsFromEquivalence(Item $item, string $utama, array $rows): void
     {
-        $utama = strtolower($utama);
-        $rows = collect($rows)
-            ->filter(fn ($row) => ! empty($row['satuan']) && ! empty($row['jumlah']))
-            ->map(function ($row) {
-                return [
-                    'satuan' => strtolower((string) $row['satuan']),
-                    'jumlah' => (int) $row['jumlah'],
-                ];
-            })
-            ->filter(fn ($row) => $row['jumlah'] >= 1)
-            ->values();
+        DB::transaction(function () use ($item, $utama, $rows) {
+            $utama = strtolower($utama);
+            $rows = collect($rows)
+                ->filter(fn ($row) => ! empty($row['satuan']) && ! empty($row['jumlah']))
+                ->map(function ($row) {
+                    return [
+                        'satuan' => strtolower((string) $row['satuan']),
+                        'jumlah' => (int) $row['jumlah'],
+                    ];
+                })
+                ->filter(fn ($row) => $row['jumlah'] >= 1)
+                ->values();
 
-        $preferredBase = ['tablet', 'kaplet', 'kapsul', 'ml', 'unit'];
-        $baseUnit = $utama;
+            $preferredBase = ['tablet', 'kaplet', 'kapsul', 'ml', 'unit'];
+            $baseUnit = $utama;
 
-        if ($rows->isNotEmpty()) {
-            $baseUnit = $rows->first(function ($row) use ($preferredBase) {
-                return in_array($row['satuan'], $preferredBase, true);
-            })['satuan'] ?? $rows->first()['satuan'];
-        }
-
-        $baseSatuan = Satuan::where('kode', $baseUnit)->first();
-        $utamaSatuan = Satuan::where('kode', $utama)->first();
-        if (! $baseSatuan || ! $utamaSatuan) {
-            return;
-        }
-
-        $keepIds = [];
-        $baseRow = ItemUnit::updateOrCreate(
-            [
-                'id_item' => $item->id_item,
-                'satuan_id' => $baseSatuan->id,
-            ],
-            [
-                'factor_to_base' => 1,
-                'is_default' => false,
-            ]
-        );
-        $keepIds[] = $baseRow->id;
-
-        $factorUtama = 1;
-        if ($utama !== $baseUnit) {
-            $baseRowData = $rows->firstWhere('satuan', $baseUnit);
-            $factorUtama = (int) ($baseRowData['jumlah'] ?? 1);
-        }
-
-        $utamaRow = ItemUnit::updateOrCreate(
-            [
-                'id_item' => $item->id_item,
-                'satuan_id' => $utamaSatuan->id,
-            ],
-            [
-                'factor_to_base' => $factorUtama,
-                'is_default' => true,
-            ]
-        );
-        $keepIds[] = $utamaRow->id;
-
-        foreach ($rows as $row) {
-            $satuanCode = $row['satuan'];
-            $jumlah = (int) $row['jumlah'];
-            if ($satuanCode === $utama || $satuanCode === $baseUnit) {
-                continue;
-            }
-            if ($jumlah <= 0 || $factorUtama % $jumlah !== 0) {
-                throw ValidationException::withMessages([
-                    'satuan_lainnya' => 'Konversi satuan tidak konsisten. Periksa kembali jumlah satuan kecil.',
-                ]);
+            if ($rows->isNotEmpty()) {
+                $baseUnit = $rows->first(function ($row) use ($preferredBase) {
+                    return in_array($row['satuan'], $preferredBase, true);
+                })['satuan'] ?? $rows->first()['satuan'];
             }
 
-            $factor = (int) ($factorUtama / $jumlah);
-            $satuan = Satuan::where('kode', $satuanCode)->first();
-            if (! $satuan) {
-                continue;
+            $baseSatuan = Satuan::where('kode', $baseUnit)->first();
+            $utamaSatuan = Satuan::where('kode', $utama)->first();
+            if (! $baseSatuan || ! $utamaSatuan) {
+                return;
             }
 
-            $rowUnit = ItemUnit::updateOrCreate(
+            $keepIds = [];
+            $baseRow = ItemUnit::updateOrCreate(
                 [
                     'id_item' => $item->id_item,
-                    'satuan_id' => $satuan->id,
+                    'satuan_id' => $baseSatuan->id,
                 ],
                 [
-                    'factor_to_base' => $factor,
+                    'factor_to_base' => 1,
                     'is_default' => false,
                 ]
             );
-            $keepIds[] = $rowUnit->id;
-        }
+            $keepIds[] = $baseRow->id;
 
-        ItemUnit::where('id_item', $item->id_item)
-            ->whereNotIn('id', $keepIds)
-            ->delete();
+            $factorUtama = 1;
+            if ($utama !== $baseUnit) {
+                $baseRowData = $rows->firstWhere('satuan', $baseUnit);
+                $factorUtama = (int) ($baseRowData['jumlah'] ?? 1);
+            }
 
-        ItemUnit::where('id_item', $item->id_item)
-            ->where('id', '!=', $utamaRow->id)
-            ->update(['is_default' => false]);
+            $utamaRow = ItemUnit::updateOrCreate(
+                [
+                    'id_item' => $item->id_item,
+                    'satuan_id' => $utamaSatuan->id,
+                ],
+                [
+                    'factor_to_base' => $factorUtama,
+                    'is_default' => true,
+                ]
+            );
+            $keepIds[] = $utamaRow->id;
 
-        $this->syncLegacySatuan($item->refresh());
+            foreach ($rows as $row) {
+                $satuanCode = $row['satuan'];
+                $jumlah = (int) $row['jumlah'];
+                if ($satuanCode === $utama || $satuanCode === $baseUnit) {
+                    continue;
+                }
+                if ($jumlah <= 0 || $factorUtama % $jumlah !== 0) {
+                    throw ValidationException::withMessages([
+                        'satuan_lainnya' => 'Konversi satuan tidak konsisten. Periksa kembali jumlah satuan kecil.',
+                    ]);
+                }
+
+                $factor = (int) ($factorUtama / $jumlah);
+                $satuan = Satuan::where('kode', $satuanCode)->first();
+                if (! $satuan) {
+                    continue;
+                }
+
+                $rowUnit = ItemUnit::updateOrCreate(
+                    [
+                        'id_item' => $item->id_item,
+                        'satuan_id' => $satuan->id,
+                    ],
+                    [
+                        'factor_to_base' => $factor,
+                        'is_default' => false,
+                    ]
+                );
+                $keepIds[] = $rowUnit->id;
+            }
+
+            ItemUnit::where('id_item', $item->id_item)
+                ->whereNotIn('id', $keepIds)
+                ->delete();
+
+            ItemUnit::where('id_item', $item->id_item)
+                ->where('id', '!=', $utamaRow->id)
+                ->update(['is_default' => false]);
+
+            app(\App\Services\MedicineStrengthService::class)->validate($item->fresh());
+            $this->syncLegacySatuan($item->refresh());
+
+        });
     }
 
     private function ensureItemUnits(Item $item): void

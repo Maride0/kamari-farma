@@ -33,6 +33,7 @@
 @endphp
 
 <div class="grid gap-6 lg:grid-cols-2">
+    @include('admin.items._strength')
     <div>
         <label class="text-sm font-semibold text-slate-700">Nama Item</label>
         <input

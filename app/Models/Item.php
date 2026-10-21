@@ -21,13 +21,31 @@ class Item extends Model
         'stok',
         'kode_akun_pendapatan',
         'is_active',
+        'strength_value',
+        'strength_unit',
+        'strength_denominator_unit',
+        'dose_calculation_enabled',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'strength_value' => 'decimal:6',
+        'dose_calculation_enabled' => 'boolean',
         'harga_default' => 'integer',
         'stok' => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (Item $item) {
+            $fields = \App\Services\MedicineStrengthService::FIELDS;
+            if (! $item->exists || $item->isDirty(array_merge($fields, ['tipe_item', 'is_active']))) {
+                $values = app(\App\Services\MedicineStrengthService::class)->validate($item);
+                // Legacy inserts need not explicitly write the nullable/default columns.
+                if (array_intersect($fields, array_keys($item->getAttributes()))) $item->forceFill($values);
+            }
+        });
+    }
 
     public function akunPendapatan(): BelongsTo
     {

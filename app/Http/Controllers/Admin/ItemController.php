@@ -12,6 +12,7 @@ use App\Services\Kasir\ItemService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class ItemController extends Controller
@@ -63,19 +64,25 @@ class ItemController extends Controller
 
     public function store(ItemStoreRequest $request): RedirectResponse
     {
-        $validated = $request->validated();
-        unset($validated['satuan']);
-        $unitPayload = $this->validateUnitPayload($request, $validated['tipe_item'] ?? null);
-        $item = $this->itemService->create(
-            $validated,
-            $request->has('is_active'),
-            $request->boolean('is_active'),
-        );
-        $this->syncUnitsFromPayload($item, $unitPayload, $validated['tipe_item'] ?? null);
+        return DB::transaction(function () use ($request) {
+            $validated = $request->validated();
+            unset($validated['satuan']);
+            $unitPayload = $this->validateUnitPayload($request, $validated['tipe_item'] ?? null);
+            $item = $this->itemService->create(
+                $validated,
+                $request->has('is_active'),
+                $request->boolean('is_active'),
+            );
+            $this->syncUnitsFromPayload($item, $unitPayload, $validated['tipe_item'] ?? null);
+            if ($request->hasAny(['strength_value', 'strength_unit', 'dose_calculation_enabled', 'strength_form'])) {
+                app(\App\Services\MedicineStrengthService::class)->saveAdminInput($item, $request->only(['strength_value', 'strength_unit', 'dose_calculation_enabled']));
+            }
 
-        return redirect()
-            ->route('admin.items.index')
-            ->with('success', 'Item berhasil dibuat.');
+            return redirect()
+                ->route('admin.items.index')
+                ->with('success', 'Item berhasil dibuat.');
+
+        });
     }
 
     public function edit(Item $item): View
@@ -90,126 +97,139 @@ class ItemController extends Controller
 
     public function update(ItemUpdateRequest $request, Item $item): RedirectResponse
     {
-        $validated = $request->validated();
-        if ($item->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID) {
-            $request->validate([
-                'tipe_item' => ['required', Rule::in(['jasa'])],
-                'harga_default' => ['required', 'integer', 'min:1'],
-                'id_item' => ['sometimes', Rule::in([\App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID])],
-                'kode_akun_pendapatan' => ['sometimes', Rule::in(['415'])],
-            ]);
-            $account = \App\Models\Coa::find('415');
-            if (! $account || $account->status !== 'aktif' || ! in_array($account->tipe, ['pendapatan', 'revenue'], true)) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['harga_default' => 'Akun pendapatan Jasa Racik (415) harus aktif dan valid.']);
+        return DB::transaction(function () use ($request, $item) {
+            $validated = $request->validated();
+            if ($request->hasAny(['strength_value', 'strength_unit', 'dose_calculation_enabled', 'strength_form'])) {
+                app(\App\Services\MedicineStrengthService::class)->saveAdminInput($item, $request->only(['strength_value', 'strength_unit', 'dose_calculation_enabled']));
             }
-            unset($validated['stok'], $validated['satuan']);
-            $validated['kode_akun_pendapatan'] = '415';
+            if ($item->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID) {
+                $request->validate([
+                    'tipe_item' => ['required', Rule::in(['jasa'])],
+                    'harga_default' => ['required', 'integer', 'min:1'],
+                    'id_item' => ['sometimes', Rule::in([\App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID])],
+                    'kode_akun_pendapatan' => ['sometimes', Rule::in(['415'])],
+                ]);
+                $account = \App\Models\Coa::find('415');
+                if (! $account || $account->status !== 'aktif' || ! in_array($account->tipe, ['pendapatan', 'revenue'], true)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['harga_default' => 'Akun pendapatan Jasa Racik (415) harus aktif dan valid.']);
+                }
+                unset($validated['stok'], $validated['satuan']);
+                $validated['kode_akun_pendapatan'] = '415';
+                $this->itemService->update($item, $validated, $request->boolean('is_active'));
+
+                return redirect()->route('admin.items.index')->with('success', 'Harga Jasa Racik berhasil diperbarui.');
+            }
+            if ($item->tipe_item === 'jasa' && $validated['tipe_item'] === 'jasa' && $item->itemUnits()->exists()) {
+                // A price edit must not rebuild an existing service's unit configuration.
+                unset($validated['stok'], $validated['satuan']);
+                $this->itemService->update($item, $validated, $request->boolean('is_active'));
+
+                return redirect()->route('admin.items.index')->with('success', 'Item berhasil diperbarui.');
+            }
+            unset($validated['satuan']);
+            $unitPayload = $this->validateUnitPayload($request, $validated['tipe_item'] ?? null);
             $this->itemService->update($item, $validated, $request->boolean('is_active'));
+            $this->syncUnitsFromPayload($item->refresh(), $unitPayload, $validated['tipe_item'] ?? null);
 
-            return redirect()->route('admin.items.index')->with('success', 'Harga Jasa Racik berhasil diperbarui.');
-        }
-        if ($item->tipe_item === 'jasa' && $validated['tipe_item'] === 'jasa' && $item->itemUnits()->exists()) {
-            // A price edit must not rebuild an existing service's unit configuration.
-            unset($validated['stok'], $validated['satuan']);
-            $this->itemService->update($item, $validated, $request->boolean('is_active'));
+            return redirect()
+                ->route('admin.items.index')
+                ->with('success', 'Item berhasil diperbarui.');
 
-            return redirect()->route('admin.items.index')->with('success', 'Item berhasil diperbarui.');
-        }
-        unset($validated['satuan']);
-        $unitPayload = $this->validateUnitPayload($request, $validated['tipe_item'] ?? null);
-        $this->itemService->update($item, $validated, $request->boolean('is_active'));
-        $this->syncUnitsFromPayload($item->refresh(), $unitPayload, $validated['tipe_item'] ?? null);
-
-        return redirect()
-            ->route('admin.items.index')
-            ->with('success', 'Item berhasil diperbarui.');
+        });
     }
 
     public function updateUnits(Request $request, Item $item): RedirectResponse
     {
-        if ($item->tipe_item === 'jasa') {
+        return DB::transaction(function () use ($request, $item) {
+            if ($item->tipe_item === 'jasa') {
+                return redirect()
+                    ->back()
+                    ->with('error', 'Item jasa tidak bisa diubah satuannya.');
+            }
+
+            $validated = $request->validate([
+                'units' => ['required', 'array', 'min:1'],
+                'units.*.satuan_id' => ['required', 'integer', Rule::exists('satuans', 'id')],
+                'units.*.factor_to_base' => ['required', 'integer', 'min:1'],
+                'default_unit' => ['required', 'integer'],
+            ]);
+
+            $unitRows = collect($validated['units']);
+            $defaultId = (int) $validated['default_unit'];
+
+            if (! $unitRows->contains(fn ($row) => (int) $row['satuan_id'] === $defaultId)) {
+                return redirect()
+                    ->back()
+                    ->with('error', 'Satuan default harus dipilih dari daftar unit.')
+                    ->withInput();
+            }
+
+            if ($unitRows->where('factor_to_base', 1)->count() !== 1) {
+                return redirect()
+                    ->back()
+                    ->with('error', 'Harus ada tepat satu satuan dasar dengan faktor 1.')
+                    ->withInput();
+            }
+
+            $handledIds = [];
+            foreach ($unitRows as $row) {
+                $satuanId = (int) $row['satuan_id'];
+                $factor = (int) $row['factor_to_base'];
+
+                $unit = ItemUnit::updateOrCreate(
+                    [
+                        'id_item' => $item->id_item,
+                        'satuan_id' => $satuanId,
+                    ],
+                    [
+                        'factor_to_base' => $factor,
+                        'is_default' => $satuanId === $defaultId,
+                    ]
+                );
+
+                $handledIds[] = $unit->id;
+            }
+
+            ItemUnit::where('id_item', $item->id_item)
+                ->whereNotIn('id', $handledIds)
+                ->delete();
+
+            app(\App\Services\MedicineStrengthService::class)->validate($item->fresh());
+            $this->itemService->syncLegacySatuan($item->refresh());
+
             return redirect()
                 ->back()
-                ->with('error', 'Item jasa tidak bisa diubah satuannya.');
-        }
+                ->with('success', 'Unit penjualan berhasil diperbarui.');
 
-        $validated = $request->validate([
-            'units' => ['required', 'array', 'min:1'],
-            'units.*.satuan_id' => ['required', 'integer', Rule::exists('satuans', 'id')],
-            'units.*.factor_to_base' => ['required', 'integer', 'min:1'],
-            'default_unit' => ['required', 'integer'],
-        ]);
-
-        $unitRows = collect($validated['units']);
-        $defaultId = (int) $validated['default_unit'];
-
-        if (! $unitRows->contains(fn ($row) => (int) $row['satuan_id'] === $defaultId)) {
-            return redirect()
-                ->back()
-                ->with('error', 'Satuan default harus dipilih dari daftar unit.')
-                ->withInput();
-        }
-
-        if ($unitRows->where('factor_to_base', 1)->count() !== 1) {
-            return redirect()
-                ->back()
-                ->with('error', 'Harus ada tepat satu satuan dasar dengan faktor 1.')
-                ->withInput();
-        }
-
-        $handledIds = [];
-        foreach ($unitRows as $row) {
-            $satuanId = (int) $row['satuan_id'];
-            $factor = (int) $row['factor_to_base'];
-
-            $unit = ItemUnit::updateOrCreate(
-                [
-                    'id_item' => $item->id_item,
-                    'satuan_id' => $satuanId,
-                ],
-                [
-                    'factor_to_base' => $factor,
-                    'is_default' => $satuanId === $defaultId,
-                ]
-            );
-
-            $handledIds[] = $unit->id;
-        }
-
-        ItemUnit::where('id_item', $item->id_item)
-            ->whereNotIn('id', $handledIds)
-            ->delete();
-
-        $this->itemService->syncLegacySatuan($item->refresh());
-
-        return redirect()
-            ->back()
-            ->with('success', 'Unit penjualan berhasil diperbarui.');
+        });
     }
 
     public function destroyUnit(Item $item, ItemUnit $unit): RedirectResponse
     {
-        if ($unit->id_item !== $item->id_item) {
+        return DB::transaction(function () use ($item, $unit) {
+            if ($unit->id_item !== $item->id_item) {
+                return redirect()
+                    ->back()
+                    ->with('error', 'Unit tidak ditemukan pada item ini.');
+            }
+
+            $remaining = ItemUnit::where('id_item', $item->id_item)
+                ->where('id', '!=', $unit->id)
+                ->count();
+
+            if ($remaining < 1) {
+                return redirect()
+                    ->back()
+                    ->with('error', 'Item harus memiliki minimal 1 unit.');
+            }
+
+            $unit->delete();
+
             return redirect()
                 ->back()
-                ->with('error', 'Unit tidak ditemukan pada item ini.');
-        }
+                ->with('success', 'Unit berhasil dihapus.');
 
-        $remaining = ItemUnit::where('id_item', $item->id_item)
-            ->where('id', '!=', $unit->id)
-            ->count();
-
-        if ($remaining < 1) {
-            return redirect()
-                ->back()
-                ->with('error', 'Item harus memiliki minimal 1 unit.');
-        }
-
-        $unit->delete();
-
-        return redirect()
-            ->back()
-            ->with('success', 'Unit berhasil dihapus.');
+        });
     }
 
     public function destroy(Item $item): RedirectResponse
@@ -258,7 +278,7 @@ class ItemController extends Controller
         }
 
         $newStatus = $action === 'activate';
-        Item::whereIn('id_item', $ids)->update(['is_active' => $newStatus]);
+        $this->itemService->bulkToggle(Item::whereIn('id_item', $ids)->get(), $newStatus);
 
         return redirect()
             ->back()

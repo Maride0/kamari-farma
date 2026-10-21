@@ -19,6 +19,12 @@ class ItemUnit extends Model
         'is_default' => 'boolean',
     ];
 
+    protected static function booted(): void
+    {
+        static::saving(fn (ItemUnit $unit) => app(\App\Services\MedicineStrengthService::class)->guardUnitMutation($unit));
+        static::deleting(fn (ItemUnit $unit) => app(\App\Services\MedicineStrengthService::class)->guardUnitMutation($unit, true));
+    }
+
     public function item(): BelongsTo
     {
         return $this->belongsTo(Item::class, 'id_item', 'id_item');
