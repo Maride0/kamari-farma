@@ -14,6 +14,7 @@ use App\Models\TransaksiPenjualan;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Support\Collection;
 use RuntimeException;
 
 class EResepService
@@ -252,7 +253,7 @@ class EResepService
             ]);
             $racikan->save();
 
-            $this->replaceRacikanIngredients($racikan, $rows);
+            $this->reconcileRacikanIngredients($racikan, $rows, collect());
 
             return $racikan->load('ingredients');
         });
@@ -263,7 +264,17 @@ class EResepService
         return DB::transaction(function () use ($racikan, $dokter, $header, $ingredients) {
             $eresep = $this->lockMutablePrescription($racikan->eresep, $dokter);
             $racikan = EResepRacikan::whereKey($racikan->getKey())->lockForUpdate()->firstOrFail();
-            $rows = $this->prepareRacikanIngredients($ingredients);
+            if ($racikan->id_eresep !== $eresep->id_eresep) {
+                throw new AuthorizationException('Racikan bukan bagian dari e-Resep ini.');
+            }
+            $existing = $racikan->ingredients()->lockForUpdate()->get()->keyBy('id');
+            // Delete/recreate previously hit restrictive POS foreign keys. Keep
+            // that immutability when updating the same ingredient in place.
+            if (DetailTransaksi::where('e_resep_racikan_id', $racikan->id_racikan)
+                ->orWhereIn('e_resep_racikan_ingredient_id', $existing->keys())->exists()) {
+                throw new RuntimeException('Racikan sudah ditautkan ke transaksi POS dan tidak dapat diubah.');
+            }
+            $rows = $this->prepareRacikanIngredients($ingredients, $existing);
 
             $racikan->fill([
                 'nama_racikan' => $this->requiredText($header['nama_racikan'] ?? $racikan->nama_racikan, 'Nama racikan wajib diisi.', 150),
@@ -273,7 +284,7 @@ class EResepService
                 'catatan' => array_key_exists('catatan', $header) ? $this->optionalText($header['catatan'], 5000) : $racikan->catatan,
             ]);
             $racikan->save();
-            $this->replaceRacikanIngredients($racikan, $rows);
+            $this->reconcileRacikanIngredients($racikan, $rows, $existing);
 
             return $racikan->load('ingredients')->setRelation('eresep', $eresep);
         });
@@ -303,32 +314,64 @@ class EResepService
         return $eresep->refresh();
     }
 
-    private function prepareRacikanIngredients(array $ingredients): array
+    private function prepareRacikanIngredients(array $ingredients, ?Collection $existing = null): array
     {
         if ($ingredients === []) {
             throw new RuntimeException('Racikan harus memiliki minimal 1 bahan.');
         }
 
         $rows = [];
+        $seen = [];
         foreach (array_values($ingredients) as $index => $payload) {
-            $itemId = trim((string) ($payload['id_item'] ?? ''));
-            if ($itemId === '') {
-                throw new RuntimeException('Bahan racikan tidak valid.');
+            if (! is_array($payload)) throw new RuntimeException('Bahan racikan tidak valid.');
+            $ingredientId = $payload['ingredient_id'] ?? null;
+            $stored = null;
+            if ($ingredientId !== null && $ingredientId !== '') {
+                if ((! is_int($ingredientId) && ! is_string($ingredientId))
+                    || filter_var($ingredientId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
+                    throw new RuntimeException('Identitas bahan racikan tidak valid.');
+                }
+                $ingredientId = (int) $ingredientId;
+                if (isset($seen[$ingredientId])) throw new RuntimeException('Identitas bahan racikan tidak boleh duplikat.');
+                $seen[$ingredientId] = true;
+                $stored = $existing?->get($ingredientId);
+                if (! $stored) {
+                    throw new RuntimeException('Bahan racikan tidak ditemukan pada racikan ini. Muat ulang halaman sebelum menyimpan.');
+                }
+            } else {
+                $ingredientId = null;
             }
 
+            $itemId = trim((string) ($payload['id_item'] ?? ''));
+            if ($itemId === '') throw new RuntimeException('Bahan racikan tidak valid.');
+            if ($stored && $itemId !== $stored->id_item) {
+                throw new RuntimeException('Untuk mengganti obat, hapus bahan lama dan tambahkan bahan baru.');
+            }
             $item = Item::whereKey($itemId)->first();
             if (! $item || $item->tipe_item !== 'obat' || ! $item->is_active) {
                 throw new RuntimeException('Bahan racikan harus berupa obat aktif.');
             }
 
-            $unit = $this->racikanIngredientUnit($item, $payload['satuan_snapshot'] ?? $payload['satuan'] ?? null);
+            if ($stored) {
+                $requested = $payload['satuan_snapshot'] ?? $payload['satuan'] ?? $stored->satuan_snapshot;
+                if (mb_strtolower(trim((string) $requested)) !== mb_strtolower(trim((string) $stored->satuan_snapshot))) {
+                    throw new RuntimeException('Satuan fisik bahan tersimpan tidak boleh diubah.');
+                }
+                // A master edit must never reinterpret an existing clinical snapshot.
+                $unit = $stored->satuan_snapshot;
+                $name = $stored->nama_item_snapshot;
+            } else {
+                $unit = $this->racikanIngredientUnit($item, $payload['satuan_snapshot'] ?? $payload['satuan'] ?? null);
+                $name = $item->nama_item;
+            }
             $rows[] = [
+                'ingredient_id' => $ingredientId,
                 'id_item' => $item->id_item,
-                'nama_item_snapshot' => $item->nama_item,
+                'nama_item_snapshot' => $name,
                 'satuan_snapshot' => $unit,
-                'qty' => $this->positiveDecimal($payload['qty'] ?? null, 'Jumlah bahan racikan harus lebih besar dari 0.'),
-                'dosis' => $this->optionalText($payload['dosis'] ?? null, 50),
-                'catatan_item' => $this->optionalText($payload['catatan_item'] ?? null, 5000),
+                'qty' => $this->positiveDecimal($payload['qty'] ?? $stored?->qty, 'Jumlah bahan racikan harus lebih besar dari 0.'),
+                'dosis' => $this->optionalText(array_key_exists('dosis', $payload) ? $payload['dosis'] : $stored?->dosis, 50),
+                'catatan_item' => $this->optionalText(array_key_exists('catatan_item', $payload) ? $payload['catatan_item'] : $stored?->catatan_item, 5000),
                 'urutan' => $index + 1,
             ];
         }
@@ -336,11 +379,23 @@ class EResepService
         return $rows;
     }
 
-    private function replaceRacikanIngredients(EResepRacikan $racikan, array $rows): void
+    private function reconcileRacikanIngredients(EResepRacikan $racikan, array $rows, Collection $existing): void
     {
-        $racikan->ingredients()->delete();
-        foreach ($rows as $row) {
-            $racikan->ingredients()->create($row);
+        $retained = [];
+        foreach ($rows as $data) {
+            $id = $data['ingredient_id'];
+            unset($data['ingredient_id']);
+            if ($id !== null) {
+                $ingredient = $existing->get($id);
+                $ingredient->fill($data);
+                if ($ingredient->isDirty()) $ingredient->save();
+                $retained[] = $id;
+            } else {
+                $racikan->ingredients()->create($data);
+            }
+        }
+        foreach ($existing as $id => $ingredient) {
+            if (! in_array($id, $retained, true)) $ingredient->delete();
         }
     }
 

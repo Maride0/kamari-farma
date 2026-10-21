@@ -306,7 +306,7 @@ class EResepRacikanDoctorUiTest extends TestCase
         $ingredient = $group->ingredients()->create(['id_item' => $items[0]->id_item, 'qty' => '0.5', 'satuan_snapshot' => 'mg', 'dosis' => 'Legacy note']);
         $before = $ingredient->fresh()->getAttributes();
         $this->actingAs($doctor->user)->get(route('dokter.ui.eresep.show', $eresep))->assertOk()
-            ->assertSee('Satuan tersimpan perlu ditinjau.')->assertSee('Legacy note');
+            ->assertSee('Satuan tersimpan dipertahankan.')->assertSee('Legacy note');
         $this->assertSame($before, $ingredient->fresh()->getAttributes());
         $eresep->forceFill(['status_eresep' => 'final'])->save();
         $this->get(route('dokter.ui.eresep.show', $eresep))->assertOk()->assertSee('0.500 mg')->assertDontSee('Simpan Racikan');

@@ -14,6 +14,10 @@
         row.querySelector('[data-quantity-label]').textContent = `Jumlah per ${output.charAt(0).toUpperCase() + output.slice(1)}`;
         const guidance = row.querySelector('[data-unit-guidance]');
         unit.readOnly = true;
+        if (row.querySelector('[data-ingredient-id]')?.value) {
+            input.readOnly = true;
+            return;
+        }
         let timer;
         const render = (items) => {
             results.innerHTML = '';

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-function fixture() {
+function fixture({ persisted = false } = {}) {
     const timers = [];
     const listeners = () => ({ events: {}, addEventListener(name, fn) { this.events[name] = fn; } });
     const classes = () => { const values = new Set(); return { add: v => values.add(v), remove: v => values.delete(v) }; };
@@ -12,11 +12,12 @@ function fixture() {
         const input = { ...listeners(), value: 'Existing medicine' };
         const hidden = { value: 'OLD' };
         const unit = { value: index ? 'kaplet' : 'tablet', readOnly: false };
+        const identity = persisted && index === 0 ? { value: '42' } : null;
         const label = {};
         const guidance = {};
         const results = { ...listeners(), children: [], classList: classes(), appendChild(b) { this.children.push(b); }, set innerHTML(value) { this.children = []; } };
-        const map = { '[data-racikan-item-input]': input, '[data-racikan-item-id]': hidden, '.racikan-item-results': results, 'input[name*="[satuan_snapshot]"]': unit, '[data-quantity-label]': label, '[data-unit-guidance]': guidance };
-        return { input, hidden, unit, label, guidance, results, name: `ingredients[${index}][id_item]`, querySelector: s => map[s], closest: () => form };
+        const map = { '[data-racikan-item-input]': input, '[data-racikan-item-id]': hidden, '.racikan-item-results': results, 'input[name*="[satuan_snapshot]"]': unit, '[data-quantity-label]': label, '[data-unit-guidance]': guidance, '[data-ingredient-id]': identity };
+        return { input, hidden, unit, label, guidance, results, identity, name: `ingredients[${index}][id_item]`, querySelector: s => map[s], closest: () => form };
     }
     for (const output of ['bungkus', 'kapsul']) {
         const add = listeners();
@@ -69,4 +70,25 @@ test('additional ingredient rows reuse the shared template and same unit behavio
     assert.match(form.container.lastHtml, /ingredients\[1\]/);
     assert.equal(form.container.lastElementChild.unit.readOnly, true);
     assert.equal(form.container.lastElementChild.label.textContent, 'Jumlah per Bungkus');
+});
+
+
+test('persisted ingredient identity keeps medicine and unit fixed without binding search', () => {
+    const f = fixture({ persisted: true });
+    const row = f.forms[0].container.rows[0];
+    assert.equal(row.identity.value, '42');
+    assert.equal(row.input.readOnly, true);
+    assert.equal(row.unit.readOnly, true);
+    assert.equal(row.input.events.input, undefined);
+    assert.equal(row.results.events.click, undefined);
+    assert.equal(row.hidden.value, 'OLD');
+});
+
+test('adding a new row never copies the persisted ingredient ID', () => {
+    const f = fixture({ persisted: true });
+    const form = f.forms[0];
+    form.add.events.click();
+    assert.equal(form.container.rows[0].identity.value, '42');
+    assert.equal(form.container.lastElementChild.identity, null);
+    assert.equal(typeof form.container.lastElementChild.input.events.input, 'function');
 });

@@ -222,11 +222,13 @@ class EResepPageController extends Controller
             'aturan_pakai' => ['nullable', 'string', 'max:150'],
             'catatan' => ['nullable', 'string', 'max:5000'],
             'ingredients' => ['required', 'array', 'min:1'],
+            // Start with a required child so validated array order also retains new rows without IDs.
             'ingredients.*.id_item' => ['required', 'string'],
             'ingredients.*.qty' => ['required', 'numeric', 'gt:0', 'max:999999999.999'],
             'ingredients.*.satuan_snapshot' => ['required', 'string', 'max:20'],
             'ingredients.*.dosis' => ['nullable', 'string', 'max:50'],
             'ingredients.*.catatan_item' => ['nullable', 'string', 'max:5000'],
+            'ingredients.*.ingredient_id' => ['nullable', 'integer', 'min:1'],
         ];
     }
 
