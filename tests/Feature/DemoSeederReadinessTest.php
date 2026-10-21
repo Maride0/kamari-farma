@@ -163,10 +163,11 @@ class DemoSeederReadinessTest extends TestCase
             $this->assertGreaterThan(0, $item->stok);
             $this->assertSame(1, $item->itemUnits()->where('is_default', true)->count());
         }
-        foreach (['OBT039' => ['Paracetamol', 1000], 'OBT040' => ['CTM', 500]] as $id => [$name, $price]) {
+        foreach (['OBT039' => ['PARACETAMOL 500 MG TABLET', 1000], 'OBT040' => ['CTM', 500]] as $id => [$name, $price]) {
             $item = Item::findOrFail($id);
             $this->assertSame($name, $item->nama_item);
             $this->assertSame($price, $item->harga_default);
+            $this->assertSame(50, $item->stok);
             $this->assertSame('tablet', $item->satuan);
             $this->assertSame('tablet', $item->prescriptionUnitCode());
         }

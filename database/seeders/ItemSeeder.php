@@ -65,7 +65,7 @@ class ItemSeeder extends Seeder
             ['nama' => 'ALLERON 4 MG STRIP 10 TABLET', 'harga' => 3402, 'tipe' => 'obat'],
             ['nama' => 'FUROSEMIDE YARINDO 40 MG TABLET', 'harga' => 567, 'tipe' => 'obat'],
             // Canonical demo medicines, mirrored from the configured Item master.
-            ['nama' => 'Paracetamol', 'harga' => 1000, 'tipe' => 'obat', 'satuan' => 'tablet'],
+            ['nama' => 'PARACETAMOL 500 MG TABLET', 'harga' => 1000, 'tipe' => 'obat', 'satuan' => 'tablet', 'stok' => 50],
             ['nama' => 'CTM', 'harga' => 500, 'tipe' => 'obat', 'satuan' => 'tablet'],
             ['nama' => 'KONSULTASI DOKTER', 'harga' => 200000, 'tipe' => 'jasa'],
             ['nama' => 'TINDAKAN: NEBULIZER', 'harga' => 35000, 'tipe' => 'jasa'],
@@ -152,7 +152,7 @@ class ItemSeeder extends Seeder
             ];
 
             if ($hasStokColumn) {
-                $payload['stok'] = $this->defaultStok($tipe, $item['nama']);
+                $payload['stok'] = $item['stok'] ?? $this->defaultStok($tipe, $item['nama']);
             }
 
             Item::updateOrCreate(
