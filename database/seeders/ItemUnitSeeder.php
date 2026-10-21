@@ -6,9 +6,22 @@ use App\Models\Item;
 use App\Models\ItemUnit;
 use App\Models\Satuan;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 
 class ItemUnitSeeder extends Seeder
 {
+    // Approved item-specific physical units. Prices/stocks retain their existing
+    // numeric values; 40 mL on OBT003 is package content, not strength.
+    public const APPROVED_MEDICINE_UNITS = [
+        'OBT003' => ['botol' => 1],
+        'OBT006' => ['tablet' => 1],
+        'OBT021' => ['tablet' => 1],
+        'OBT024' => ['tablet' => 1],
+        'OBT026' => ['tablet' => 1, 'strip' => 10],
+        'OBT028' => ['tablet' => 1],
+        'OBT029' => ['kapsul' => 1, 'strip' => 10],
+    ];
+
     public function run(): void
     {
         $satuanMap = Satuan::query()
@@ -17,6 +30,9 @@ class ItemUnitSeeder extends Seeder
 
         Item::query()->chunk(200, function ($items) use ($satuanMap) {
             foreach ($items as $item) {
+                if ($this->syncApprovedMedicineUnits($item)) {
+                    continue;
+                }
                 // Racikan masters use explicitly configured units, not legacy
                 // name inference. Preserve them on subsequent database seeding.
                 $racikanMaster = in_array($item->id_item, [\App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID, \App\Services\Kasir\RacikanPosComponentService::PACKAGING_ITEM_ID], true)
@@ -68,6 +84,36 @@ class ItemUnitSeeder extends Seeder
                 }
             }
         });
+    }
+
+    /** Targeted reconciliation also supports the guarded local data correction. */
+    public function syncApprovedMedicineUnits(Item $item): bool
+    {
+        $mappings = self::APPROVED_MEDICINE_UNITS[$item->id_item] ?? null;
+        if ($mappings === null) {
+            return false;
+        }
+
+        DB::transaction(function () use ($item, $mappings) {
+            $ids = [];
+            foreach ($mappings as $code => $factor) {
+                $satuan = Satuan::where('kode', $code)->firstOrFail();
+                $unit = ItemUnit::updateOrCreate(
+                    ['id_item' => $item->id_item, 'satuan_id' => $satuan->id],
+                    ['factor_to_base' => $factor, 'is_default' => $factor === 1],
+                );
+                $ids[] = $unit->id;
+            }
+            // Remove obsolete UNIT (and any conflicting mapping), not just its
+            // default flag: each approved item must have exactly one base unit.
+            $item->itemUnits()->whereNotIn('id', $ids)->delete();
+            $baseCode = array_key_first($mappings);
+            if ($item->satuan !== $baseCode) {
+                $item->update(['satuan' => $baseCode]);
+            }
+        });
+
+        return true;
     }
 
     private function resolveClinicalBaseUnit(Item $item): string

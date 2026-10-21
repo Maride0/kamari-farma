@@ -202,12 +202,12 @@ class DemoSeederReadinessTest extends TestCase
         $this->assertSame([], app(RacikanReadinessService::class)->itemErrors(Item::find('ITM005'), 'lainnya', true));
     }
 
-    public function test_ambiguous_medicine_units_are_not_invented(): void
+    public function test_approved_medicine_units_are_explicit_and_reproducible(): void
     {
-        foreach (['OBT003', 'OBT006', 'OBT021', 'OBT024', 'OBT026', 'OBT028', 'OBT029'] as $id) {
+        foreach (['OBT003' => 'botol', 'OBT006' => 'tablet', 'OBT021' => 'tablet', 'OBT024' => 'tablet', 'OBT026' => 'tablet', 'OBT028' => 'tablet', 'OBT029' => 'kapsul'] as $id => $unit) {
             $item = Item::findOrFail($id);
-            $this->assertNull($item->satuan);
-            $this->assertSame('unit', $item->sellingUnit()->satuan->kode);
+            $this->assertSame($unit, $item->satuan);
+            $this->assertSame($unit, $item->sellingUnit()->satuan->kode);
             $this->assertSame(1, $item->sellingUnit()->factor_to_base);
         }
     }
