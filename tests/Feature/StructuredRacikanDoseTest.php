@@ -268,9 +268,9 @@ class StructuredRacikanDoseTest extends TestCase
         $this->assertStringContainsString(route('dokter.ui.items.racikan-search'),$html);
         $this->assertSame(1,$x->query('//form[@data-racikan-id="'.$group->id_racikan.'"]//input[@data-ingredient-id]')->length);
         $this->rx->forceFill(['status_eresep'=>'final'])->save();
-        $this->get(route('dokter.ui.eresep.show',$this->rx))->assertSee('250 mg per bungkus')->assertSee('Setara')->assertDontSee('Simpan Racikan');
+        $this->get(route('dokter.ui.eresep.show',$this->rx))->assertSee('Dosis per Bungkus: 250 mg')->assertSee('Setara')->assertDontSee('Simpan Racikan');
         $document=app(\App\Services\PrescriptionPrintPresenter::class)->present($this->rx,$this->doctor);
         $this->assertSame('250',$document['compounds'][0]['ingredients'][0]['requested_dose']);
-        $this->assertStringContainsString('250 mg per bungkus (setara 0.5 TABLET)', view('dokter.ui.eresep_pdf', $document)->render());
+        $this->assertStringContainsString('(setara 0,5 TABLET/bungkus)', view('dokter.ui.eresep_pdf', $document)->render());
     }
 }

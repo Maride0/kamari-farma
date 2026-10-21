@@ -18,18 +18,30 @@
             @endphp
             <section class="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
                 <h3 class="text-lg font-semibold">Racikan: {{ $racikan->nama_racikan }}</h3>
-                <p class="text-sm">Hasil: {{ rtrim(rtrim($racikan->qty_hasil, '0'), '.') }} {{ $racikan->satuan_hasil_snapshot }}</p>
+                <p class="text-sm">Hasil: {{ \App\View\RacikanPresentation::number($racikan->qty_hasil) }} {{ $racikan->satuan_hasil_snapshot }}</p>
                 <p class="text-sm">Aturan pakai: {{ $racikan->aturan_pakai ?: '—' }}</p>
                 @if ($racikan->catatan)<p class="text-sm">Catatan: {{ $racikan->catatan }}</p>@endif
                 @foreach ($ingredients as $detail)
                     @php $ingredient = $detail->racikanIngredient; @endphp
                     <div class="border-t border-slate-100 py-3 mt-2">
                         <p class="font-medium">{{ $ingredient->nama_item_snapshot ?: $detail->nama_item_snapshot }}</p>
-                        <p class="text-sm">Komposisi per {{ $racikan->satuan_hasil_snapshot ?: 'unit hasil' }}: {{ rtrim(rtrim($ingredient->qty, '0'), '.') }} {{ $ingredient->satuan_snapshot }}</p>
-                        @if ($clinicalTotals[$detail->id_detail] !== null)<p class="text-sm">Total kebutuhan klinis: {{ $clinicalTotals[$detail->id_detail] }} {{ $ingredient->satuan_snapshot }}</p>@endif
+                        @php $clinical = \App\View\RacikanPresentation::structured($ingredient); @endphp
+                        @if ($clinical)
+                            <dl class="mt-1 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2 break-words">
+                                <div><dt class="text-slate-500">Dosis Diresepkan</dt><dd>{{ $clinical['dose'] }} × {{ $clinical['output'] }} {{ $clinical['output_unit'] }}</dd></div>
+                                <div><dt class="text-slate-500">Kekuatan Obat</dt><dd>{{ $clinical['strength'] }}</dd></div>
+                                <div><dt class="text-slate-500">Setara</dt><dd>{{ $clinical['equivalent'] }} per {{ $clinical['output_unit'] }}</dd></div>
+                                <div><dt class="text-slate-500">Kebutuhan Fisik</dt><dd>{{ $clinical['batch'] }} untuk {{ $clinical['output'] }} {{ $clinical['output_unit'] }}</dd></div>
+                                <div><dt class="text-slate-500">Disiapkan / Ditagihkan</dt><dd class="font-medium">{{ \App\View\RacikanPresentation::number($detail->qty) }} {{ $detail->satuan_snapshot }}</dd></div>
+                            </dl>
+                        @else
+                        <p class="text-sm">Komposisi per {{ $racikan->satuan_hasil_snapshot ?: 'unit hasil' }}: {{ \App\View\RacikanPresentation::number($ingredient->qty) }} {{ $ingredient->satuan_snapshot }}</p>
+                        @if ($clinicalTotals[$detail->id_detail] !== null)<p class="text-sm">Total kebutuhan klinis: {{ \App\View\RacikanPresentation::number($clinicalTotals[$detail->id_detail]) }} {{ $ingredient->satuan_snapshot }}</p>@endif
                         <p class="text-sm font-medium">Jumlah dibeli/disiapkan: {{ $detail->qty }} {{ $detail->satuan_snapshot }}</p>
                         @if ($detail->billing_resolution === 'manual')<p class="text-xs text-slate-500">Resolusi penjualan: manual</p>@endif
-                        @if ($ingredient->dosis)<p class="text-sm">Dosis: {{ $ingredient->dosis }}</p>@endif
+
+                        @endif
+                        @if (filled($ingredient->dosis))<p class="text-sm">Catatan Bahan: {{ $ingredient->dosis }}</p>@endif
                         @if ($ingredient->catatan_item)<p class="text-sm">Catatan: {{ $ingredient->catatan_item }}</p>@endif
                     </div>
                 @endforeach

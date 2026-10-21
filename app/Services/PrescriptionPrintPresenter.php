@@ -53,6 +53,8 @@ class PrescriptionPrintPresenter
         $compounds = $prescription->racikans->map(function ($compound) {
             $this->require($compound->ingredients->isNotEmpty(), 'Racikan belum memiliki bahan.');
 
+            foreach ($compound->ingredients as $ingredient) $ingredient->setRelation('racikan', $compound);
+
             return [
                 'name' => $this->text($compound->nama_racikan, 'Nama racikan belum tercatat.'),
                 'quantity' => $this->quantity($compound->getRawOriginal('qty_hasil'), 'Jumlah hasil racikan tidak valid.'),
@@ -66,6 +68,7 @@ class PrescriptionPrintPresenter
                     'unit' => $this->text($ingredient->satuan_snapshot, 'Satuan klinis bahan racikan belum tercatat.'),
                     'dose' => $ingredient->dosis,
                     'requested_dose' => $ingredient->isStructuredDose() ? rtrim(rtrim($ingredient->dose_value, '0'), '.') : null,
+                    'clinical' => \App\View\RacikanPresentation::structured($ingredient),
                     'notes' => $ingredient->catatan_item,
                 ])->all(),
             ];

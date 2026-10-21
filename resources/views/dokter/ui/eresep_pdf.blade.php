@@ -82,14 +82,21 @@
     @foreach ($compounds as $compound)
         <div class="medicine print-block racikan-block">
             <h2>RACIKAN: {{ $compound['name'] }}</h2>
-            <p>Jumlah: {{ $compound['quantity'] }} {{ $compound['unit'] }}</p>
+            <p>Jumlah: {{ \App\View\RacikanPresentation::number($compound['quantity']) }} {{ $compound['unit'] }}</p>
             <p class="composition-heading"><strong>Komposisi per {{ $compound['unit'] }}:</strong></p>
             <ul>
                 @foreach ($compound['ingredients'] as $ingredient)
                     <li>
-                        {{ $ingredient['name'] }} — @if ($ingredient['requested_dose'] ?? null){{ $ingredient['requested_dose'] }} mg per {{ $compound['unit'] }} (setara {{ $ingredient['quantity'] }} {{ $ingredient['unit'] }})@else{{ $ingredient['quantity'] }} {{ $ingredient['unit'] }}@endif
-                        <p class="text">DOSIS / SATUAN: {{ \App\View\PrescriptionDose::format($ingredient['dose'], $ingredient['unit']) }}</p>
-                        @if (filled($ingredient['notes'])) <p class="text">Catatan bahan: {{ $ingredient['notes'] }}</p> @endif
+                        @if ($ingredient['clinical'] ?? null)
+                            <p class="text"><strong>{{ $ingredient['name'] }}</strong></p>
+                            <p class="text">{{ $ingredient['clinical']['dose'] }}/{{ $ingredient['clinical']['output_unit'] }}</p>
+                            <p class="text">Kekuatan Obat: {{ $ingredient['clinical']['strength'] }}</p>
+                            <p class="text">(setara {{ $ingredient['clinical']['equivalent'] }}/{{ $ingredient['clinical']['output_unit'] }})</p>
+                        @else
+                            {{ $ingredient['name'] }} — {{ \App\View\RacikanPresentation::number($ingredient['quantity']) }} {{ $ingredient['unit'] }}
+                        @endif
+                        @if (filled($ingredient['dose']))<p class="text">Catatan Bahan: {{ $ingredient['dose'] }}</p>@endif
+                        @if (filled($ingredient['notes'])) <p class="text">Catatan: {{ $ingredient['notes'] }}</p> @endif
                     </li>
                 @endforeach
             </ul>

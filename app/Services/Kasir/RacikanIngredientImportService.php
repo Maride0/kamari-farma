@@ -177,6 +177,7 @@ class RacikanIngredientImportService
                     'ingredient_name' => $ingredient->nama_item_snapshot ?: $item?->nama_item,
                     'total_usage' => $total instanceof BigRational ? (string) $total->toScale(RacikanDoseCalculator::BATCH_DISPLAY_SCALE, RoundingMode::HALF_UP)->stripTrailingZeros() : (string) $total->stripTrailingZeros(),
                     'clinical_unit' => $ingredient->satuan_snapshot,
+                    'clinical' => \App\View\RacikanPresentation::structured($ingredient),
                     'detail' => $detail,
                     'removed' => (bool) $states->get($ingredient->id_racikan)?->is_removed
                         || (! $detail && $trx->racikan_pos_resolved_at !== null),

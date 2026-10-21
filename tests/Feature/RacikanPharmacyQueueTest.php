@@ -136,8 +136,8 @@ class RacikanPharmacyQueueTest extends TestCase
         $this->ingredient->update(['qty' => '1.5', 'catatan_item' => 'Ingredient note']);
         $this->group->update(['qty_hasil' => 3, 'catatan' => 'Group note']);
         $this->purchase();
-        $this->page($this->paid())->assertSee('Komposisi per bungkus: 1.5 tablet')
-            ->assertSee('Hasil: 3 bungkus')->assertSee('Total kebutuhan klinis: 4.5 tablet')
+        $this->page($this->paid())->assertSee('Komposisi per bungkus: 1,5 tablet')
+            ->assertSee('Hasil: 3 bungkus')->assertSee('Total kebutuhan klinis: 4,5 tablet')
             ->assertSee('Jumlah dibeli/disiapkan: 5 tablet')->assertSee('3 kali sehari')
             ->assertSee('Ingredient note')->assertSee('Group note');
         $this->assertSame('1.500', $this->ingredient->refresh()->qty);
@@ -295,7 +295,7 @@ class RacikanPharmacyQueueTest extends TestCase
     public function test_automatic_half_tablet_batch_keeps_per_output_and_total_separate(): void
     {
         $this->purchase();
-        $this->page($this->paid())->assertSee('Komposisi per bungkus: 0.5 tablet')
+        $this->page($this->paid())->assertSee('Komposisi per bungkus: 0,5 tablet')
             ->assertSee('Hasil: 10 bungkus')->assertSee('Total kebutuhan klinis: 5 tablet')
             ->assertSee('Jumlah dibeli/disiapkan: 5 tablet')->assertDontSee('Resolusi penjualan: manual');
     }
@@ -370,8 +370,8 @@ class RacikanPharmacyQueueTest extends TestCase
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3', [
             $this->ingredient->id => ['item_unit_id' => $this->medicine->itemUnits()->sole()->id, 'qty' => 1],
         ]);
-        $this->page($this->paid())->assertSee('Total kebutuhan klinis: 1.25 mL')->assertSee('Jumlah dibeli/disiapkan: 1 tablet')
-            ->assertDontSee('Total kebutuhan klinis: 1.25 tablet');
+        $this->page($this->paid())->assertSee('Total kebutuhan klinis: 1,25 mL')->assertSee('Jumlah dibeli/disiapkan: 1 tablet')
+            ->assertDontSee('Total kebutuhan klinis: 1,25 tablet');
     }
 
     public function test_bank_settled_payment_retains_existing_queue_eligibility(): void

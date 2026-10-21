@@ -65,7 +65,7 @@ class EResepRacikanDoctorUiTest extends TestCase
             ->get(route('dokter.ui.eresep.show', $eresep))
             ->assertOk()
             ->assertSee('Puyer')
-            ->assertSee('0.5 TABLET')
+            ->assertSee('0,5 TABLET')
             ->assertDontSee('Simpan Racikan')
             ->assertDontSee('Hapus Racikan')
             ->assertDontSee('data-add-racikan', false)
@@ -246,14 +246,14 @@ class EResepRacikanDoctorUiTest extends TestCase
         $doctor->update(['nomor_izin_praktik' => 'SIP-CLINICAL']);
         $eresep->forceFill(['status_eresep' => 'final'])->save();
         $this->get(route('dokter.ui.eresep.show', $eresep))->assertOk()
-            ->assertSee('Komposisi per bungkus:')->assertSee('0.500 tablet')->assertSee('Catatan Bahan: Catatan lama')
+            ->assertSee('Komposisi per bungkus:')->assertSee('0,5 tablet')->assertSee('Catatan Bahan: Catatan lama')
             ->assertSee(route('dokter.ui.eresep.print', $eresep), false)->assertDontSee('Simpan Racikan');
         $document = app(\App\Services\PrescriptionPrintPresenter::class)->present($eresep, $doctor);
         $this->assertSame('0.5', $document['compounds'][0]['ingredients'][0]['quantity']);
         $this->assertSame('tablet', $document['compounds'][0]['ingredients'][0]['unit']);
         $pdfHtml = view('dokter.ui.eresep_pdf', $document)->render();
         $this->assertStringContainsString('Komposisi per bungkus:', $pdfHtml);
-        $this->assertStringContainsString('Paracetamol 500 mg — 0.5 tablet', $pdfHtml);
+        $this->assertStringContainsString('Paracetamol 500 mg — 0,5 tablet', $pdfHtml);
         $this->get(route('dokter.ui.eresep.print', $eresep))->assertOk()->assertHeader('content-type', 'application/pdf');
     }
 
@@ -313,7 +313,7 @@ class EResepRacikanDoctorUiTest extends TestCase
             ->assertSee('Satuan tersimpan dipertahankan.')->assertSee('Legacy note');
         $this->assertSame($before, $ingredient->fresh()->getAttributes());
         $eresep->forceFill(['status_eresep' => 'final'])->save();
-        $this->get(route('dokter.ui.eresep.show', $eresep))->assertOk()->assertSee('0.500 mg')->assertDontSee('Simpan Racikan');
+        $this->get(route('dokter.ui.eresep.show', $eresep))->assertOk()->assertSee('0,5 mg')->assertDontSee('Simpan Racikan');
         $this->assertSame($before, $ingredient->fresh()->getAttributes());
     }
 

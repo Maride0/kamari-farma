@@ -50,11 +50,11 @@ test('selection uses structured fields without parsing name and updates equivale
     assert.equal(row.hidden.value, 'NEW');
     assert.equal(row.strength.textContent, '500 mg/TABLET');
     row.dose.value = '250'; row.dose.events.input();
-    assert.equal(row.equivalent.textContent, '0.5 TABLET per bungkus');
+    assert.equal(row.equivalent.textContent, '0,5 TABLET per bungkus');
     row.dose.value = '50'; row.dose.events.input();
-    assert.equal(row.equivalent.textContent, '0.1 TABLET per bungkus');
+    assert.equal(row.equivalent.textContent, '0,1 TABLET per bungkus');
     row.dose.value = '0.000001'; row.dose.events.input();
-    assert.equal(row.equivalent.textContent, '0.000000002 TABLET per bungkus');
+    assert.equal(row.equivalent.textContent, '0,000000002 TABLET per bungkus');
     await f.search(row, []);
     assert.equal(row.strength.dataset.strength, '');
     assert.equal(row.equivalent.textContent, '—');
@@ -82,7 +82,7 @@ test('structured persisted row retains saved strength and allows dose preview on
     assert.equal(row.input.events.input, undefined);
     assert.equal(row.identity.value, '42');
     row.dose.value = '125'; row.dose.events.input();
-    assert.equal(row.equivalent.textContent, '0.25 TABLET per bungkus');
+    assert.equal(row.equivalent.textContent, '0,25 TABLET per bungkus');
     assert.equal(row.strength.dataset.strength, '500.000000');
 });
 
@@ -99,5 +99,17 @@ test('new row never copies existing identity or strength snapshots', () => {
 test('recurring preview rounds for display without submitting physical quantity', () => {
     const f = fixture({ persisted: true }); const row = f.forms[0].container.rows[0];
     row.strength.dataset.strength = '3'; row.dose.value = '2'; row.dose.events.input();
-    assert.equal(row.equivalent.textContent, '0.666666666667 TABLET per bungkus');
+    assert.equal(row.equivalent.textContent, '0,666666666667 TABLET per bungkus');
+});
+
+
+test('localized strength and equivalent do not alter decimal calculation operands', async () => {
+    const f = fixture(); const row = f.forms[0].container.rows[0];
+    await f.search(row, [{ id_item: 'FRACTION', nama_item: 'Medicine', strength_value: '0.750000', denominator: 'KAPLET', strength_label: '0.75 mg/KAPLET' }]);
+    f.select(row);
+    assert.equal(row.strength.textContent, '0,75 mg/KAPLET');
+    assert.equal(row.strength.dataset.strength, '0.750000');
+    row.dose.value = '0.25'; row.dose.events.input();
+    assert.equal(row.equivalent.textContent, '0,333333333333 KAPLET per bungkus');
+    assert.equal(row.dose.value, '0.25');
 });

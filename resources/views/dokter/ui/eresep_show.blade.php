@@ -424,7 +424,19 @@
                             <p class="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Komposisi per {{ $racikan->satuan_hasil_snapshot }}:</p>
                             <ul class="mt-1 space-y-1 text-sm text-slate-700">
                                 @foreach ($racikan->ingredients as $ingredient)
-                                    <li>• {{ $ingredient->nama_item_snapshot ?: ($ingredient->item?->nama_item ?? '-') }} — @if ($ingredient->isStructuredDose()){{ rtrim(rtrim($ingredient->dose_value, '0'), '.') }} mg per {{ $racikan->satuan_hasil_snapshot }} · Setara @endif{{ $ingredient->isStructuredDose() ? rtrim(rtrim($ingredient->qty, '0'), '.') : $ingredient->qty }} {{ $ingredient->satuan_snapshot ?: '-' }}<p class="text-xs text-slate-500">Catatan Bahan: {{ $ingredient->dosis ?: '-' }}</p></li>
+                                    @php $clinical = \App\View\RacikanPresentation::structured($ingredient->setRelation('racikan', $racikan)); @endphp
+                                    <li class="break-words py-1">
+                                        <p class="font-medium">{{ $ingredient->nama_item_snapshot ?: ($ingredient->item?->nama_item ?? '-') }}</p>
+                                        @if ($clinical)
+                                            <p>Dosis per {{ ucfirst($clinical['output_unit']) }}: {{ $clinical['dose'] }}</p>
+                                            <p class="text-xs text-slate-500">Kekuatan Obat: {{ $clinical['strength'] }}</p>
+                                            <p>Setara: {{ $clinical['equivalent'] }} per {{ $clinical['output_unit'] }}</p>
+                                        @else
+                                            <p>{{ \App\View\RacikanPresentation::number($ingredient->qty) }} {{ $ingredient->satuan_snapshot ?: '-' }} per {{ $racikan->satuan_hasil_snapshot }}</p>
+                                        @endif
+                                        @if (filled($ingredient->dosis))<p class="text-xs text-slate-500">Catatan Bahan: {{ $ingredient->dosis }}</p>@endif
+                                        @if (filled($ingredient->catatan_item))<p class="text-xs text-slate-500">Catatan: {{ $ingredient->catatan_item }}</p>@endif
+                                    </li>
                                 @endforeach
                             </ul>
                             <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">

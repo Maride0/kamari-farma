@@ -1,0 +1,37 @@
+<?php
+
+namespace App\View;
+
+use App\Models\EResepRacikanIngredient;
+use App\Services\RacikanDoseCalculator;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
+
+/** Display strings only. Never use these localized values as calculation inputs. */
+class RacikanPresentation
+{
+    public static function number(string|int $value): string
+    {
+        return str_replace('.', ',', (string) BigDecimal::of((string) $value)->stripTrailingZeros());
+    }
+
+    public static function structured(EResepRacikanIngredient $ingredient): ?array
+    {
+        if (! $ingredient->isStructuredDose()) return null;
+        $calculator = app(RacikanDoseCalculator::class);
+        $calculator->validateSnapshot($ingredient);
+        $group = $ingredient->racikan;
+        $unit = $ingredient->strength_denominator_snapshot;
+        $batch = $calculator->batch($ingredient->dose_value, $ingredient->strength_value_snapshot, $group->qty_hasil)
+            ->toScale(RacikanDoseCalculator::BATCH_DISPLAY_SCALE, RoundingMode::HALF_UP);
+
+        return [
+            'dose' => self::number($ingredient->dose_value).' mg',
+            'strength' => self::number($ingredient->strength_value_snapshot).' mg/'.$unit,
+            'equivalent' => self::number($ingredient->qty).' '.$unit,
+            'batch' => self::number((string) $batch).' '.$unit,
+            'output' => self::number($group->qty_hasil),
+            'output_unit' => $group->satuan_hasil_snapshot,
+        ];
+    }
+}

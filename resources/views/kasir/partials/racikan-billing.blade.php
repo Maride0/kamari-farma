@@ -19,6 +19,20 @@
         @continue($ingredient['removed'] && ! $ingredient['detail'])
         @if ($ingredient['detail'])
             @include('kasir.partials.pos-item-row', ['detail' => $ingredient['detail'], 'subordinate' => true])
+            @if ($ingredient['clinical'] ?? null)
+                @php $clinical = $ingredient['clinical']; @endphp
+                <tr data-racikan-clinical><td colspan="6" class="pb-2 pl-8 pr-4 text-xs text-slate-600 break-words">
+                    <details><summary class="cursor-pointer">Dosis &amp; kebutuhan klinis</summary>
+                        <div class="mt-1 space-y-1">
+                            <p>Dosis: {{ $clinical['dose'] }}/{{ $clinical['output_unit'] }} × {{ $clinical['output'] }} {{ $clinical['output_unit'] }}</p>
+                            <p>Kekuatan Obat: {{ $clinical['strength'] }}</p>
+                            <p>Setara: {{ $clinical['equivalent'] }} per {{ $clinical['output_unit'] }}</p>
+                            <p>Kebutuhan: {{ $clinical['batch'] }}</p>
+                            <p>Ditagihkan: {{ \App\View\RacikanPresentation::number($ingredient['detail']->qty) }} {{ $ingredient['detail']->satuan_snapshot }}</p>
+                        </div>
+                    </details>
+                </td></tr>
+            @endif
         @else
             <tr class="hover:bg-slate-50" data-racikan-unresolved>
                 <td class="py-2 pl-8 pr-4 text-sm text-slate-800">{{ $ingredient['ingredient_name'] }}</td>

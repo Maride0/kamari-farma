@@ -22,8 +22,8 @@ class PrescriptionPdfLayoutTest extends TestCase
         $this->assertSame(1, substr_count($html, 'class="medicine print-block racikan-block"'));
         $this->assertMatchesRegularExpression('/ordinary-item">\s*<h2>OBAT<\/h2>/', $html);
         foreach (['RACIKAN: RacikanUtuh', 'Jumlah: 10 bungkus', 'Komposisi per bungkus:',
-            'IngredientFirst — 0.25 tablet', 'IngredientLast — 0.5 tablet', 'DOSIS / SATUAN: Dosis bahan',
-            'Catatan bahan: Catatan bahan', 'Aturan pakai: AturanRacikan', 'Catatan racikan: AkhirRacikan',
+            'IngredientFirst — 0,25 tablet', 'IngredientLast — 0,5 tablet', 'Catatan Bahan: Dosis bahan',
+            'Catatan: Catatan bahan', 'Aturan pakai: AturanRacikan', 'Catatan racikan: AkhirRacikan',
             'Catatan resep: CatatanResep', 'Dokter Penulis Resep', 'SIP-DOKTER'] as $text) {
             $this->assertStringContainsString($text, $html);
         }
@@ -105,6 +105,34 @@ class PrescriptionPdfLayoutTest extends TestCase
             $this->assertStringStartsWith('%PDF-', $pdf->output());
         }
     }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('structuredCounts')]
+    public function test_structured_clinical_blocks_fit_or_continue_without_losing_signature(int $count): void
+    {
+        $document = self::document();
+        $document['items'] = [];
+        $document['compounds'][0]['ingredients'] = [];
+        for ($index = 0; $index < $count; $index++) {
+            $document['compounds'][0]['ingredients'][] = ['name' => 'StructuredIngredient'.$index,
+                'quantity' => '0.25', 'unit' => 'TABLET', 'dose' => null, 'notes' => null,
+                'clinical' => ['dose' => '125 mg', 'strength' => '500 mg/TABLET', 'equivalent' => '0,25 TABLET', 'output_unit' => 'bungkus']];
+        }
+        [$pdf, $pages] = $this->renderPages($document);
+        $this->assertStringStartsWith('%PDF-', $pdf->output());
+        if ($count === 1) {
+            $this->assertSame(1, $pdf->getDomPDF()->getCanvas()->get_page_count());
+            $this->assertSame(1, $this->pageWith($pages, 'Dokter Penulis Resep'));
+        } else {
+            $this->assertGreaterThan(1, $pdf->getDomPDF()->getCanvas()->get_page_count());
+            $this->assertGreaterThan(1, $this->pageWith($pages, 'StructuredIngredient'.($count - 1)));
+        }
+        $this->assertSame($count, $this->occurrences($pages, '125 mg/bungkus'));
+        $this->assertSame($count, $this->occurrences($pages, '0,25 TABLET/bungkus'));
+        $this->assertSame(1, $this->occurrences($pages, 'Dokter Penulis Resep'));
+        $this->assertSame(array_key_last($pages), $this->pageWith($pages, 'Dokter Penulis Resep'));
+    }
+
+    public static function structuredCounts(): array { return [[1], [40]]; }
 
     public function test_continuation_callback_skips_first_page_and_draws_only_compact_identity_later(): void
     {

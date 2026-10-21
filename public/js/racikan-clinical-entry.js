@@ -25,7 +25,7 @@
             const ratio = (numerator * 1000000000000n + denominator / 2n) / denominator;
             const digits = ratio.toString().padStart(13, '0');
             const value = `${digits.slice(0, -12)}.${digits.slice(-12)}`.replace(/\.?0+$/, '');
-            equivalent.textContent = `${value} ${strength.dataset.denominator} per ${output}`;
+            equivalent.textContent = `${value.replace('.', ',')} ${strength.dataset.denominator} per ${output}`;
         };
         dose?.addEventListener('input', preview);
         if (unit) unit.readOnly = true;
@@ -71,7 +71,7 @@
             hidden.value = button.dataset.id || '';
             strength.dataset.strength = button.dataset.strength;
             strength.dataset.denominator = button.dataset.denominator;
-            strength.textContent = button.dataset.label;
+            strength.textContent = button.dataset.label.replace('.', ',');
             preview();
             results.classList.add('hidden');
         });

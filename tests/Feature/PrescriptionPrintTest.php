@@ -99,7 +99,7 @@ class PrescriptionPrintTest extends TestCase
         $this->assertSame(2, substr_count($html, $message)); // One shell summary and one field-specific message.
     }
 
-    public function test_dose_strength_uses_clinical_snapshot_consistently_in_detail_and_pdf(): void
+    public function test_ordinary_dose_and_racikan_notes_remain_distinct_in_detail_and_pdf(): void
     {
         $this->ordinary->update(['dosis' => '500 MG', 'satuan_snapshot' => 'kapsul']);
         $this->compound->ingredients()->update(['dosis' => '0.75 mg', 'satuan_snapshot' => 'kaplet']);
@@ -108,7 +108,8 @@ class PrescriptionPrintTest extends TestCase
             ->assertOk()->assertSee('DOSIS / SATUAN')->assertSee('500 mg/kapsul')->assertSee('Catatan Bahan: 0.75 mg');
         $html = view('dokter.ui.eresep_pdf', $this->document())->render();
         $this->assertStringContainsString('DOSIS / SATUAN: 500 mg/kapsul', $html);
-        $this->assertStringContainsString('DOSIS / SATUAN: 0.75 mg/kaplet', $html);
+        $this->assertStringContainsString('Catatan Bahan: 0.75 mg', $html);
+        $this->assertStringNotContainsString('0.75 mg/kaplet', $html);
         $this->assertSame($before, $this->ordinary->fresh()->getAttributes());
         $this->ordinary->update(['dosis' => null]);
         $this->actingAs($this->doctor->user)->get(route('dokter.ui.eresep.show', $this->prescription))->assertOk();
@@ -154,7 +155,7 @@ class PrescriptionPrintTest extends TestCase
         $document = $this->document();
         $html = view('dokter.ui.eresep_pdf', $document)->render();
         foreach (['Paracetamol klinis', 'Jumlah: 10 tablet', 'Dosis dokter', 'Sesudah makan', 'Catatan obat biasa',
-            'RACIKAN: Puyer Muntaber', 'Jumlah: 10 bungkus', 'Komposisi per bungkus:', 'CTM klinis — 0.25 tablet',
+            'RACIKAN: Puyer Muntaber', 'Jumlah: 10 bungkus', 'Komposisi per bungkus:', 'CTM klinis — 0,25 tablet',
             'Dosis bahan dokter', 'Catatan bahan klinis', '3 kali sehari 1 bungkus', 'Catatan racikan klinis',
             'Catatan resep klinis', 'Dokter Penulis Resep', 'SIP-DOCTOR-123', 'APOTEK KAMARI FARMA TEST',
             'Alamat Apotek Test', 'Telp. Apotek: 021-APOTEK', 'SIA Apotek: SIA-FACILITY'] as $text) {
