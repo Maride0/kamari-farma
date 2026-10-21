@@ -469,6 +469,7 @@ class DoctorScheduleRegistrationTest extends TestCase
         $rme = Rme::firstOrFail();
         $registeredAt = $rme->registered_at;
         $this->actingAs($other->user)->post(route('dokter.ui.rme.claim', $rme))->assertSessionHasErrors();
+        app(\App\Services\VisitRegistrationQueueService::class)->call($rme->visitRegistration);
         $this->actingAs($doctor->user)->post(route('dokter.ui.rme.claim', $rme))->assertSessionHasNoErrors();
         $this->put(route('dokter.ui.rme.update', $rme), ['keluhan' => 'Demam', 'diagnosis' => 'Diagnosis'])
             ->assertSessionHasNoErrors();

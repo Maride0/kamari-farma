@@ -84,6 +84,7 @@
                         $displayName = $pasien?->nama_pasien ?? $pasien?->id_pasien ?? '-';
                         $phone = $pasien?->no_telp ?? '-';
                         $status = $rme->status_rme ?? 'draft';
+                        $examinationAction = app(\App\Services\RmeService::class)->examinationAction($rme, auth()->user()->dokter);
                         $isFinal = $status === 'final';
                         $isClaimed = $status === 'claimed';
                         $visitDate = $rme->tgl_kunjungan
@@ -135,25 +136,20 @@
                             @endif
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-right">
-                            @if ($isFinal)
-                                <span class="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-400 cursor-not-allowed">
-                                    <span aria-hidden="true">✓</span>
-                                    Selesai
-                                </span>
-                            @elseif ($status === 'draft')
+                            @if ($examinationAction === 'start')
                                 <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
                                     @csrf
                                     <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-lg ring-2 ring-blue-600/20 transition-all hover:bg-blue-700">
                                         Periksa
                                     </button>
                                 </form>
-                            @else
+                            @elseif ($examinationAction === 'continue')
                                 <a
                                     class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-lg ring-2 ring-blue-600/20 transition-all hover:bg-blue-700 hover:shadow-xl hover:ring-blue-600/30 active:scale-[0.97]"
                                     href="{{ route('dokter.ui.rme.show', $rme) }}"
-                                    title="Periksa Pasien"
+                                    title="Lanjutkan Pemeriksaan"
                                 >
-                                    Periksa
+                                    Lanjutkan Pemeriksaan
                                 </a>
                             @endif
                         </td>

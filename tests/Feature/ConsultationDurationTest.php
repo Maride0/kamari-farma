@@ -52,6 +52,8 @@ class ConsultationDurationTest extends TestCase
         $this->registration->update(['queue_status' => VisitRegistration::QUEUE_WAITING, 'started_at' => null]);
         $this->actingAs($this->doctor->user)->get(route('dokter.ui.rme.show', $this->rme))->assertOk()->assertViewHas('consultationDuration', null);
         $this->assertNull($this->registration->refresh()->started_at);
+        app(VisitRegistrationQueueService::class)->checkIn($this->registration);
+        app(VisitRegistrationQueueService::class)->call($this->registration);
         $this->post(route('dokter.ui.rme.claim', $this->rme))->assertSessionHasNoErrors();
         $start = $this->registration->refresh()->started_at;
         $this->assertTrue($start->equalTo(now()));
@@ -93,6 +95,7 @@ class ConsultationDurationTest extends TestCase
         $this->assertNull($visit->started_at);
         $this->actingAs($this->doctor->user)->get(route('dokter.ui.rme.show', $rme))->assertOk()->assertViewHas('consultationDuration', null);
         $this->assertNull($visit->refresh()->started_at);
+        app(VisitRegistrationQueueService::class)->call($visit);
         $this->post(route('dokter.ui.rme.claim', $rme))->assertSessionHasNoErrors();
         $this->assertTrue($visit->refresh()->started_at->equalTo(now()));
     }

@@ -86,6 +86,7 @@ class QueueSafetyTest extends TestCase
         if ($status === 'called') {
             app(VisitRegistrationQueueService::class)->call($first);
         } else {
+            app(VisitRegistrationQueueService::class)->call($first);
             app(RmeService::class)->claim($first->rme, $this->doctor);
         }
         $before = VisitRegistration::orderBy('id_registrasi')->get()->toJson();
@@ -112,12 +113,13 @@ class QueueSafetyTest extends TestCase
         $this->assertSame(2, $next->queue_number);
     }
 
-    public function test_direct_claim_blocks_second_examination_and_normal_finalization_releases_next_call(): void
+    public function test_called_claim_blocks_second_examination_and_normal_finalization_releases_next_call(): void
     {
         $first = $this->row();
         $next = $this->row($this->afternoon);
         $service = app(RmeService::class);
-        $service->claim($first->rme, $this->doctor); // Calling is deliberately not a prerequisite.
+        app(VisitRegistrationQueueService::class)->call($first);
+        $service->claim($first->rme, $this->doctor);
         $this->actingAs($this->doctor->user)->post(route('dokter.ui.rme.claim', $next->rme))->assertSessionHasErrors('claim');
         $this->assertSame(Rme::STATUS_DRAFT, $next->rme->refresh()->status_rme);
         $this->assertSame(VisitRegistration::QUEUE_WAITING, $next->refresh()->queue_status);
@@ -145,6 +147,7 @@ class QueueSafetyTest extends TestCase
     public function test_a_busy_doctor_does_not_block_another_doctors_queue_or_examination(): void
     {
         $first = $this->row();
+        app(VisitRegistrationQueueService::class)->call($first);
         app(RmeService::class)->claim($first->rme, $this->doctor);
         $other = Dokter::create(['id_dokter' => 'DKT002', 'user_id' => User::factory()->create(['role' => 'dokter', 'status' => 'active'])->id]);
         $schedule = app(DoctorScheduleService::class)->save($other, ['weekday' => 2, 'start_time' => '09:00', 'end_time' => '12:00']);

@@ -181,6 +181,7 @@ class VisitRegistrationQueueTest extends TestCase
         [$registration, $doctor] = $this->reservation('CLAIMED-CANCEL');
         app(VisitRegistrationQueueService::class)->checkIn($registration);
         $rme = $registration->refresh()->rme;
+        app(VisitRegistrationQueueService::class)->call($registration);
         app(RmeService::class)->claim($rme, $doctor);
         $registration->refresh()->forceFill(['queue_status' => VisitRegistration::QUEUE_WAITING])->save();
 
@@ -287,6 +288,7 @@ class VisitRegistrationQueueTest extends TestCase
         [$registration, $doctor] = $this->reservation();
         app(VisitRegistrationQueueService::class)->checkIn($registration);
         $rme = $registration->refresh()->rme;
+        app(VisitRegistrationQueueService::class)->call($registration);
         app(\App\Services\RmeService::class)->claim($rme, $doctor);
         $this->assertSame(VisitRegistration::QUEUE_IN_SERVICE, $registration->refresh()->queue_status);
         $rme->keluhan = 'Keluhan'; $rme->diagnosis = 'Diagnosis'; $rme->save();

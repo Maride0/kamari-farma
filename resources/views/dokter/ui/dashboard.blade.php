@@ -92,7 +92,7 @@
                     <p class="text-xs font-semibold text-teal-700">Sedang Diperiksa</p>
                     <p class="mt-2 font-semibold text-slate-900">{{ $currentExamination?->pasien?->nama_pasien ?? $currentRegistration?->pasien?->nama_pasien ?? '-' }}</p>
                     @if ($currentRegistration)<p class="mt-1 text-sm text-slate-600">{{ $queueCodes->format($currentRegistration) }}</p>@endif
-                    @if ($currentExamination)
+                    @if ($currentExamination && app(\App\Services\RmeService::class)->examinationAction($currentExamination, auth()->user()->dokter) === 'continue')
                         <x-ui.button tag="a" class="mt-4" href="{{ route('dokter.ui.rme.show', $currentExamination) }}">Lanjutkan Pemeriksaan</x-ui.button>
                     @endif
                 </div>
@@ -102,10 +102,12 @@
                     <p class="mt-2 font-semibold text-slate-900">{{ $queueCodes->format($nextPatient) }} · {{ $nextPatient->pasien?->nama_pasien ?? '-' }}</p>
                     <p class="mt-1 text-sm text-slate-600">No. RM: {{ $nextPatient->pasien?->no_rm ?? '-' }}</p>
                     <p class="mt-1 text-xs text-slate-500">{{ $nextPatient->service_date->format('d-m-Y') }} · {{ $nextPatient->session_start_at->format('H:i') }}–{{ $nextPatient->session_end_at->format('H:i') }}</p>
-                    <form method="POST" action="{{ route('dokter.ui.rme.claim', $nextPatient->rme) }}" class="mt-4" data-next-examination>
-                        @csrf
-                        <x-ui.button type="submit" class="w-full">Periksa</x-ui.button>
-                    </form>
+                    @if (app(\App\Services\RmeService::class)->examinationAction($nextPatient->rme->setRelation('visitRegistration', $nextPatient), auth()->user()->dokter) === 'start')
+                        <form method="POST" action="{{ route('dokter.ui.rme.claim', $nextPatient->rme) }}" class="mt-4" data-next-examination>
+                            @csrf
+                            <x-ui.button type="submit" class="w-full">Periksa</x-ui.button>
+                        </form>
+                    @endif
                 </div>
             @else
                 <p class="mt-6 text-sm text-slate-500">Belum ada pasien yang siap diperiksa.</p>

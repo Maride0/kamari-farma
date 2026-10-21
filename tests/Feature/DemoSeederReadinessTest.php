@@ -250,6 +250,7 @@ class DemoSeederReadinessTest extends TestCase
         $doctor = Dokter::findOrFail('DKT001');
         $rme = app(VisitRegistrationService::class)->register($cashier, Pasien::firstOrFail()->id_pasien, $doctor->id_dokter, 'Demam');
         $this->assertSame(10, $doctor->standard_service_duration_minutes);
+        app(\App\Services\VisitRegistrationQueueService::class)->call($rme->visitRegistration);
         $rme = app(RmeService::class)->claim($rme, $doctor);
         $rme = app(RmeService::class)->updateDraft($rme, $doctor, ['keluhan' => 'Keluhan klinis dokter', 'diagnosis_text' => 'Diagnosis demo']);
         $service = app(EResepService::class);

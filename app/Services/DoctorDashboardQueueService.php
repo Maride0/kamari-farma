@@ -11,8 +11,6 @@ use Illuminate\Database\Eloquent\Builder;
 /** Read-only operational selection for the dashboard; claim rules remain in RmeService. */
 class DoctorDashboardQueueService
 {
-    public function __construct(private VisitRegistrationQueueService $queue) {}
-
     public function forDoctor(Dokter $doctor): array
     {
         $base = VisitRegistration::where('id_dokter', $doctor->id_dokter)
@@ -31,16 +29,6 @@ class DoctorDashboardQueueService
         if (! $doctorExamining) {
             $nextPatient = $this->ordered((clone $base)->where('queue_status', VisitRegistration::QUEUE_CALLED))
                 ->with(['pasien', 'rme'])->first();
-            if (! $nextPatient) {
-                // Resolve heads from the entire session, before applying any dashboard row limit.
-                $candidateIds = (clone $base)->where('queue_status', VisitRegistration::QUEUE_WAITING)
-                    ->selectRaw('MIN(id_registrasi) AS candidate_id')
-                    ->groupBy('id_dokter', 'doctor_practice_schedule_id', 'service_date')->pluck('candidate_id');
-                $candidates = VisitRegistration::whereIn('id_registrasi', $candidateIds)->get();
-                $headIds = $this->queue->callableRegistrationIds($candidates);
-                $nextPatient = $this->ordered((clone $base)->whereIn('id_registrasi', $headIds))
-                    ->with(['pasien', 'rme'])->first();
-            }
         }
         $queueItems = $this->ordered((clone $base)->orderByRaw("CASE WHEN queue_status = 'called' THEN 0 WHEN queue_status = 'in_service' THEN 1 ELSE 2 END"))->with(['pasien', 'rme'])
             ->limit(8)->get();

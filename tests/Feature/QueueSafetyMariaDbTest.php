@@ -18,7 +18,7 @@ use Tests\TestCase;
 /** Opt-in only: use a separately migrated queue_safety_* database, never application data. */
 class QueueSafetyMariaDbTest extends TestCase
 {
-    public function test_competing_calls_and_direct_claims_are_serialized_doctor_wide(): void
+    public function test_competing_calls_and_called_claims_are_serialized_doctor_wide(): void
     {
         $expected = getenv('QUEUE_MYSQL_TEST_DATABASE');
         if (DB::connection()->getDriverName() !== 'mysql' || ! $expected
@@ -41,8 +41,8 @@ class QueueSafetyMariaDbTest extends TestCase
         }
         $this->assertSame(['accepted', 'blocked'], $this->race($doctor, $rows, 'call'));
         $this->assertSame(1, $doctor->visitRegistrations()->where('queue_status', VisitRegistration::QUEUE_CALLED)->count());
-        // Reset only this isolated test fixture before competing direct claims.
-        VisitRegistration::whereIn('id_registrasi', array_map(fn ($row) => $row->id_registrasi, $rows))->update(['queue_status' => VisitRegistration::QUEUE_WAITING]);
+        // Simulate two previously called sessions to exercise the one-examination lock.
+        VisitRegistration::whereIn('id_registrasi', array_map(fn ($row) => $row->id_registrasi, $rows))->update(['queue_status' => VisitRegistration::QUEUE_CALLED]);
         $this->assertSame(['accepted', 'blocked'], $this->race($doctor, $rows, 'claim'));
         $this->assertSame(1, $doctor->visitRegistrations()->where('queue_status', VisitRegistration::QUEUE_IN_SERVICE)->count());
         $this->assertSame(1, Rme::where('id_dokter', $doctor->id_dokter)->where('status_rme', Rme::STATUS_CLAIMED)->count());

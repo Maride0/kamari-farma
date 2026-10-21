@@ -712,7 +712,7 @@
 
     <div class="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-6">
         <div>
-            @if ($status === 'draft')
+            @if (app(\App\Services\RmeService::class)->examinationAction($rme, $dokter) === 'start')
                 <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
                     @csrf
                     <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">

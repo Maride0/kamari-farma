@@ -136,6 +136,7 @@ class WalkInVisitRegistrationIntegrationTest extends TestCase
         $registration = VisitRegistration::firstOrFail();
         $rme = $registration->rme;
         $service = app(RmeService::class);
+        app(\App\Services\VisitRegistrationQueueService::class)->call($registration);
         $service->claim($rme, $doctor);
         $startedAt = $registration->refresh()->started_at;
         $this->assertSame(VisitRegistration::QUEUE_IN_SERVICE, $registration->queue_status);
@@ -171,6 +172,7 @@ class WalkInVisitRegistrationIntegrationTest extends TestCase
         $this->assertSame(VisitRegistration::ATTENDANCE_ARRIVED, $registration->attendance_status);
         $this->assertSame(VisitRegistration::QUEUE_WAITING, $registration->queue_status);
         $this->assertNull($registration->started_at);
+        app(\App\Services\VisitRegistrationQueueService::class)->call($registration);
         $this->actingAs($doctor->user)->post(route('dokter.ui.rme.claim', $rme))->assertSessionHasNoErrors();
         $rme->refresh();
         $this->assertNotNull($registration->refresh()->started_at);

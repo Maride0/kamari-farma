@@ -80,7 +80,7 @@ class DoctorOperationalDashboardTest extends TestCase
         @$dom->loadHTML($response->getContent());
         $xpath = new \DOMXPath($dom);
         $this->assertSame(0, $xpath->query('//*[@data-doctor-operational-queue]//form')->length);
-        $this->assertSame(1, $xpath->query('//form[@data-next-examination]')->length);
+        $this->assertSame(0, $xpath->query('//form[@data-next-examination]')->length);
         $this->assertStringContainsString(route('dokter.ui.antrian.index'), $response->getContent());
         $this->assertSame('draft', $legacy->refresh()->status_rme);
     }
@@ -108,6 +108,8 @@ class DoctorOperationalDashboardTest extends TestCase
         $queue->requeue($first);
         $second->rme->forceFill(['created_at' => '2027-01-01'])->save();
         $laterSession->rme->forceFill(['created_at' => '2000-01-01'])->save();
+        $this->assertNull($this->page()->viewData('nextPatient'));
+        $queue->call($second);
         $before = VisitRegistration::orderBy('id_registrasi')->get()->toJson();
         $response = $this->page();
         $this->assertSame($second->id_registrasi, $response->viewData('nextPatient')->id_registrasi);
@@ -116,10 +118,11 @@ class DoctorOperationalDashboardTest extends TestCase
         $this->get(route('dokter.ui.antrian.index'))->assertOk()->assertSee('D01A002')->assertSee('D01B001');
     }
 
-    public function test_current_examination_replaces_new_patient_action_and_backend_direct_claim_stays_available(): void
+    public function test_current_examination_replaces_new_patient_action_after_called_claim(): void
     {
         $current = $this->row();
         $waiting = $this->row(schedule: $this->afternoon);
+        app(VisitRegistrationQueueService::class)->call($current);
         app(RmeService::class)->claim($current->rme, $this->doctor);
         $response = $this->page()->assertSee('Lanjutkan Pemeriksaan')->assertSee('data-current-examination', false);
         $this->assertTrue($response->viewData('doctorExamining'));

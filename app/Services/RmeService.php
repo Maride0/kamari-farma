@@ -120,16 +120,6 @@ class RmeService
             Dokter::whereKey($dokter->id_dokter)->lockForUpdate()->firstOrFail();
             $rme = Rme::whereKey($rme->getKey())->lockForUpdate()->firstOrFail();
 
-            if ($rme->status_rme === Rme::STATUS_CLAIMED && $rme->id_dokter === $dokter->id_dokter) {
-                $this->assertNoOtherExamination($rme, $dokter);
-                $this->markRegistrationInService($rme);
-                return $rme->refresh();
-            }
-
-            if ($rme->status_rme !== Rme::STATUS_DRAFT) {
-                throw new RuntimeException('Pemeriksaan RME ini tidak dapat dimulai.');
-            }
-
             if (! $rme->id_dokter) {
                 throw new RuntimeException('RME belum memiliki dokter yang ditugaskan.');
             }
@@ -138,13 +128,43 @@ class RmeService
                 throw new RuntimeException('RME sedang ditangani dokter lain.');
             }
 
+            if (! in_array($rme->status_rme, [Rme::STATUS_DRAFT, Rme::STATUS_CLAIMED], true)) {
+                throw new RuntimeException('Pemeriksaan RME ini tidak dapat dimulai.');
+            }
+
+            // Query under the doctor/RME locks, never a caller's cached null legacy relation.
+            $registration = $rme->visitRegistration()->lockForUpdate()->first();
+            $rme->setRelation('visitRegistration', $registration);
+            $action = $this->examinationAction($rme, $dokter);
+            if ($action === null) {
+                throw new RuntimeException('Pemeriksaan baru hanya dapat dimulai untuk pasien hadir yang sudah dipanggil. Pemeriksaan berjalan harus berstatus sedang diperiksa.');
+            }
             $this->assertNoOtherExamination($rme, $dokter);
-            $rme->status_rme = Rme::STATUS_CLAIMED;
-            $rme->save();
+            if ($action === 'start') {
+                $rme->status_rme = Rme::STATUS_CLAIMED;
+                $rme->save();
+            }
             $this->markRegistrationInService($rme);
 
             return $rme->refresh();
         });
+    }
+
+    /** Shared UI/claim policy. Claim supplies a freshly locked registration relation. */
+    public function examinationAction(Rme $rme, Dokter $dokter): ?string
+    {
+        if ($rme->id_dokter !== $dokter->id_dokter) return null;
+        $registration = $rme->visitRegistration;
+        if ($registration && ($registration->id_dokter !== $dokter->id_dokter
+            || $registration->id_pasien !== $rme->id_pasien
+            || $registration->attendance_status !== VisitRegistration::ATTENDANCE_ARRIVED)) return null;
+
+        if ($rme->status_rme === Rme::STATUS_DRAFT
+            && (! $registration || $registration->queue_status === VisitRegistration::QUEUE_CALLED)) return 'start';
+        if ($rme->status_rme === Rme::STATUS_CLAIMED
+            && (! $registration || $registration->queue_status === VisitRegistration::QUEUE_IN_SERVICE)) return 'continue';
+
+        return null;
     }
 
     public function cancel(Rme $rme, User $actor, bool $requireWaitingRegistration = false): void

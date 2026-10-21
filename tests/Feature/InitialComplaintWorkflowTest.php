@@ -137,6 +137,7 @@ class InitialComplaintWorkflowTest extends TestCase
         $this->assertStringContainsString('Intake &lt;script&gt;text&lt;/script&gt;', $html);
         $this->assertStringNotContainsString('name="keluhan_awal"', $html);
         $this->assertLessThan(strpos($html, 'id="rme-draft-form"'), strpos($html, 'data-initial-complaint'));
+        app(\App\Services\VisitRegistrationQueueService::class)->call($rme->visitRegistration);
         $this->post(route('dokter.ui.rme.claim', $rme))->assertSessionHasNoErrors();
         $this->put(route('dokter.ui.rme.update', $rme), ['keluhan' => 'Doctor Subjective', 'keluhan_awal' => 'Tampered'])
             ->assertSessionHasNoErrors();
@@ -156,6 +157,7 @@ class InitialComplaintWorkflowTest extends TestCase
     {
         $this->walkIn(['keluhan_awal' => 'Nonempty intake']);
         $rme = Rme::sole();
+        app(\App\Services\VisitRegistrationQueueService::class)->call($rme->visitRegistration);
         $this->actingAs($this->doctor->user)->post(route('dokter.ui.rme.claim', $rme))->assertSessionHasNoErrors();
         $this->post(route('dokter.ui.rme.finalize', $rme), ['diagnosis' => 'Diagnosis', 'keluhan_awal' => 'Still only intake'])
             ->assertSessionHasErrors('rme');
@@ -183,6 +185,7 @@ class InitialComplaintWorkflowTest extends TestCase
     {
         $this->walkIn(['keluhan_awal' => 'Private intake']);
         $rme = Rme::sole();
+        app(\App\Services\VisitRegistrationQueueService::class)->call($rme->visitRegistration);
         $this->actingAs($this->doctor->user)->post(route('dokter.ui.rme.claim', $rme));
         $other = User::factory()->create(['role' => 'dokter', 'status' => 'active']);
         Dokter::create(['id_dokter' => 'DR-OTHER', 'user_id' => $other->id]);
