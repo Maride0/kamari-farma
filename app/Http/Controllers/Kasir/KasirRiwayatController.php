@@ -144,6 +144,8 @@ class KasirRiwayatController extends Controller
 
         try {
             \DB::transaction(function () use ($ids, $settledStatuses, $deleteAllowedStatuses) {
+                $hints = TransaksiPenjualan::whereIn('id_transaksi', $ids)->get();
+                app(\App\Services\ClinicalSaleClaimService::class)->lockSources($hints->pluck('id_rme')->filter()->all(), $hints->pluck('id_eresep')->filter()->all());
                 $transactions = TransaksiPenjualan::whereIn('id_transaksi', $ids)
                     ->orderBy('id_transaksi')
                     ->lockForUpdate()
@@ -163,6 +165,7 @@ class KasirRiwayatController extends Controller
 
                 foreach ($transactions as $trx) {
                     app(\App\Services\Kasir\PosCartService::class)->assertNotFinalized($trx);
+                    app(\App\Services\ClinicalSaleClaimService::class)->assertCancellable($trx);
                     $latestPayment = $trx->pembayarans->first();
                     $status = $latestPayment?->status_pembayaran ?? 'draft';
                     $forbidden = $postedIds->has($trx->id_transaksi)

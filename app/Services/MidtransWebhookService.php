@@ -40,7 +40,7 @@ class MidtransWebhookService
             $paymentKey = Pembayaran::where('order_id', $orderId)->value('id_pembayaran');
             $unlockedPayment = $paymentKey ? Pembayaran::find($paymentKey) : null;
             $transaction = $unlockedPayment?->transaksiPenjualan
-                ? TransaksiPenjualan::whereKey($unlockedPayment->id_transaksi)->lockForUpdate()->first()
+                ? app(ClinicalSaleClaimService::class)->lockTransaction($unlockedPayment->id_transaksi)
                 : null;
             $pembayaran = $paymentKey ? Pembayaran::whereKey($paymentKey)->lockForUpdate()->first() : null;
             if (! $pembayaran) {

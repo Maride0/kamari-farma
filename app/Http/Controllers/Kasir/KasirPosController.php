@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
 use App\Services\TransactionIdentityService;
+use App\Services\ClinicalSaleClaimService;
 use App\Models\DetailTransaksi;
 use App\Models\EResep;
 use App\Models\EResepItem;
@@ -52,9 +53,7 @@ class KasirPosController extends Controller
                         $subQuery->where('status_eresep', 'final');
                     });
             })
-            ->whereDoesntHave('transaksiPenjualans', function ($query) {
-                $query->where('status_pembayaran', 'paid');
-            })
+            ->tap(fn ($query) => app(ClinicalSaleClaimService::class)->availableVisits($query))
             ->orderByDesc('tgl_kunjungan')
             ->limit(50)
             ->get();
@@ -206,6 +205,7 @@ class KasirPosController extends Controller
             'racikanGroupStates' => $selected ? $selected->racikanPosGroups()->with('racikan')->get()->keyBy('e_resep_racikan_id') : collect(),
             'racikanPrescriptions' => $selected && ! $selected->id_eresep && ! $isLocked
                 ? EResep::with('pasien')->where('status_eresep', 'final')->whereHas('racikans')
+                    ->tap(fn ($q) => app(ClinicalSaleClaimService::class)->availablePrescriptions($q))
                     ->whereDoesntHave('items')->latest()->limit(30)->get()
                 : collect(),
         ]);
@@ -248,133 +248,43 @@ class KasirPosController extends Controller
         }
 
         $selectedTransaksiId = $payload['selected_transaksi_id'] ?? null;
-        $cartService = app(PosCartService::class);
-        $openedReadOnly = false;
-
         try {
-            $trx = DB::transaction(function () use ($kasir, $rme, $selectedTransaksiId, $cartService, &$openedReadOnly) {
-                $immutableRmeTransaction = TransaksiPenjualan::where('id_rme', $rme->id_rme)
-                    ->where(function ($query) {
-                        $query->whereNotNull('finalized_at')->orWhereExists(function ($query) {
-                            $query->selectRaw('1')
-                                ->from('jurnal_entries')
-                                ->whereColumn('jurnal_entries.ref_id', 'transaksi_penjualans.id_transaksi')
-                                ->where('jurnal_entries.ref_type', 'revenue');
-                        });
-                    })
-                    ->orderBy('id_transaksi')
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($immutableRmeTransaction) {
-                    $openedReadOnly = true;
-                    $kasir->active_transaksi_id = $immutableRmeTransaction->id_transaksi;
-                    $kasir->save();
-
-                    return $immutableRmeTransaction;
-                }
-
+            [$trx, $warning] = DB::transaction(function () use ($kasir, $rme, $selectedTransaksiId) {
+                $claims = app(ClinicalSaleClaimService::class);
+                $cart = app(PosCartService::class);
                 if ($selectedTransaksiId) {
-                    $trx = TransaksiPenjualan::whereKey($selectedTransaksiId)->lockForUpdate()->first();
-                    if (! $trx) {
-                        throw new \RuntimeException('Transaksi tidak ditemukan.');
-                    }
-                    if ($trx->status_pembayaran !== 'unpaid' || $cartService->isLocked($trx)) {
-                        throw new \RuntimeException('Transaksi terkunci atau sudah dibayar.');
-                    }
+                    $trx = $claims->lockTransaction($selectedTransaksiId, $rme->id_rme);
+                    $cart->assertEditable($trx);
                 } else {
-                    $trx = TransaksiPenjualan::where('id_rme', $rme->id_rme)
-                        ->orderBy('id_transaksi')
-                        ->lockForUpdate()
-                        ->first();
-                }
-                if (! $trx) {
-                    $trx = new TransaksiPenjualan([
-                        'id_transaksi' => $this->generateId('TRX'),
-                        'no_transaksi' => $this->generateId('TRX'),
-                        'id_kasir' => $kasir->id_kasir,
-                        'id_pasien' => $rme->id_pasien,
-                        'id_dokter' => $rme->id_dokter,
-                        'id_rme' => $rme->id_rme,
-                        'tgl_transaksi' => now()->toDateString(),
-                        'subtotal' => 0,
-                        'diskon' => 0,
-                        'total' => 0,
-                        'status_pembayaran' => 'unpaid',
-                    ]);
-                    app(TransactionIdentityService::class)->inherit($trx, $rme, $rme->eResep()->first());
-                    $trx->save();
-                } else {
-                    if ($trx->finalized_at !== null || $cartService->hasRevenuePosting($trx)) {
-                        $openedReadOnly = true;
+                    $trx = $claims->owner($rme->id_rme);
+                    if ($trx && ($trx->finalized_at !== null || $cart->hasRevenuePosting($trx))) {
+                        // Existing processed transaction may be opened, never reconstructed.
                         $kasir->active_transaksi_id = $trx->id_transaksi;
                         $kasir->save();
-
-                        return $trx;
+                        return [$trx, 'Transaksi kunjungan ini sudah difinalisasi dan dibuka dalam mode hanya-baca.'];
                     }
-
-                    if ($trx->status_pembayaran !== 'unpaid') {
-                        return $trx;
-                    }
-                    $cartService->assertEditable($trx);
-                    app(TransactionIdentityService::class)->inherit($trx, $rme, $rme->eResep()->first());
-                    if (! $trx->id_kasir) {
-                        $trx->id_kasir = $kasir->id_kasir;
-                    }
-                    if ($trx->isDirty()) {
-                        $trx->save();
+                    if (! $trx) {
+                        $trx = TransaksiPenjualan::create([
+                            'id_transaksi' => $this->generateId('TRX'), 'no_transaksi' => $this->generateId('TRX'),
+                            'id_kasir' => $kasir->id_kasir, 'tgl_transaksi' => now()->toDateString(),
+                            'subtotal' => 0, 'diskon' => 0, 'total' => 0, 'status_pembayaran' => 'unpaid',
+                        ]);
                     }
                 }
-
+                // Binding, clinical content, totals and active selection commit together.
+                $missing = $this->syncRmeCart($trx, $rme);
                 $kasir->active_transaksi_id = $trx->id_transaksi;
                 $kasir->save();
-
-                return $trx;
-            });
+                $warning = $missing ? 'Sebagian item resep tidak ditemukan: '.implode(', ', $missing).'.' : null;
+                if ($rme->eResep && $rme->eResep->status_eresep !== 'final') {
+                    $warning = trim(($warning ? $warning.' ' : '').'e-Resep belum final (menunggu dokter).');
+                }
+                return [$trx, $warning];
+            }, 3);
         } catch (\Throwable $exception) {
             return back()->withErrors(['transaksi' => $exception->getMessage()]);
         }
-
-        $warning = null;
-        $missingItems = [];
-        if ($openedReadOnly) {
-            $warning = $trx->finalized_at !== null
-                ? 'Transaksi kunjungan ini sudah difinalisasi dan dibuka dalam mode hanya-baca.'
-                : 'Transaksi kunjungan ini sudah diposting dan dibuka dalam mode hanya-baca.';
-        } elseif ($trx->status_pembayaran === 'unpaid') {
-            try {
-                $missingItems = DB::transaction(function () use ($trx, $rme, $cartService) {
-                    $locked = TransaksiPenjualan::whereKey($trx->id_transaksi)
-                        ->lockForUpdate()
-                        ->firstOrFail();
-                    $cartService->assertEditable($locked);
-
-                    return $this->syncRmeCart($locked, $rme);
-                });
-            } catch (\Throwable $exception) {
-                Log::warning('kasir.pos.sync_rme_failed', [
-                    'id_transaksi' => $trx->id_transaksi,
-                    'id_rme' => $rme->id_rme,
-                    'error' => $exception->getMessage(),
-                ]);
-                $warning = 'Transaksi berhasil dipilih, tapi auto-sync dari RME gagal. '
-                    .'Silakan tambah item manual atau hubungi admin untuk cek master item.';
-                if (app()->environment(['local', 'development'])) {
-                    $warning .= ' (debug: '.$exception->getMessage().')';
-                }
-            }
-        }
-
-        if ($warning === null && $missingItems !== []) {
-            $warning = 'Sebagian item resep tidak ditemukan: '.implode(', ', $missingItems).'.';
-        }
-
-        if ($rme->eResep && $rme->eResep->status_eresep !== 'final') {
-            $warning = trim(($warning ? $warning.' ' : '').'e-Resep belum final (menunggu dokter).');
-        }
-
         $redirect = redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
-
         return $warning ? $redirect->with('pos_warning', $warning) : $redirect;
     }
 
@@ -433,7 +343,7 @@ class KasirPosController extends Controller
 
         try {
             DB::transaction(function () use ($id_transaksi, $payload, $kasir, $cartService) {
-                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
                 $cartService->assertEditable($trx);
 
                 foreach (['id_pasien', 'id_dokter'] as $field) {
@@ -476,11 +386,9 @@ class KasirPosController extends Controller
 
         try {
             DB::transaction(function () use ($trx, $rme, $service) {
-                $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)->lockForUpdate()->firstOrFail();
+                $trx = app(ClinicalSaleClaimService::class)->lockTransaction($trx->id_transaksi, $rme->id_rme);
                 $service->assertEditable($trx);
-                app(TransactionIdentityService::class)->inherit($trx, $rme, $rme->eResep()->first());
-                $trx->id_kasir = $trx->id_kasir ?: $this->requireKasir()->id_kasir;
-                $trx->save();
+                $this->syncRmeCart($trx, $rme);
             });
         } catch (RuntimeException $exception) {
             return response()->json(['message' => $exception->getMessage()], 409);
@@ -523,7 +431,7 @@ class KasirPosController extends Controller
         $missingItems = [];
         try {
             $missingItems = DB::transaction(function () use ($trx, $rme, $cartService) {
-                $locked = TransaksiPenjualan::whereKey($trx->id_transaksi)->lockForUpdate()->firstOrFail();
+                $locked = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($trx->id_transaksi);
                 $cartService->assertEditable($locked);
 
                 return $this->syncRmeCart($locked, $rme);
@@ -538,7 +446,7 @@ class KasirPosController extends Controller
             if (app()->environment(['local', 'development'])) {
                 $warning .= ' (debug: '.$exception->getMessage().')';
             }
-            session()->flash('pos_warning', $warning);
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
         }
 
         if ($warning === null && $missingItems !== []) {
@@ -581,8 +489,9 @@ class KasirPosController extends Controller
 
         try {
             DB::transaction(function () use ($id_transaksi, $cartService) {
-                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
                 $cartService->assertEditable($trx);
+                app(ClinicalSaleClaimService::class)->assertCancellable($trx);
                 DetailTransaksi::where('id_transaksi', $trx->id_transaksi)->delete();
                 $trx->delete();
             });
@@ -611,7 +520,7 @@ class KasirPosController extends Controller
 
         try {
             DB::transaction(function () use ($id_transaksi, $payload, $cartService) {
-                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
                 $cartService->assertEditable($trx);
                 $trx->diskon = max(min((float) $payload['discount_percent'], 100), 0);
                 $trx->save();
@@ -676,7 +585,7 @@ class KasirPosController extends Controller
 
         try {
             DB::transaction(function () use ($id_transaksi, $payload, $cartService) {
-                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
                 $cartService->assertEditable($trx);
                 $item = Item::whereKey($payload['id_item'])->firstOrFail();
                 if ($item->id_item === RacikanPosComponentService::FEE_ITEM_ID) {
@@ -767,7 +676,7 @@ class KasirPosController extends Controller
 
         try {
             DB::transaction(function () use ($id_transaksi, $id_detail, $payload, $cartService) {
-                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
                 $cartService->assertEditable($trx);
                 $detail = DetailTransaksi::whereKey($id_detail)
                     ->where('id_transaksi', $trx->id_transaksi)
@@ -830,7 +739,7 @@ class KasirPosController extends Controller
 
         try {
             DB::transaction(function () use ($id_transaksi, $id_detail, $payload, $cartService) {
-                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
                 $cartService->assertEditable($trx);
                 $detail = DetailTransaksi::whereKey($id_detail)
                     ->where('id_transaksi', $trx->id_transaksi)
@@ -878,7 +787,7 @@ class KasirPosController extends Controller
 
         try {
             DB::transaction(function () use ($id_transaksi, $id_detail, $cartService) {
-                $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+                $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
                 $cartService->assertEditable($trx);
                 $detail = DetailTransaksi::whereKey($id_detail)
                     ->where('id_transaksi', $trx->id_transaksi)
@@ -928,6 +837,7 @@ class KasirPosController extends Controller
     {
         $query = trim((string) $request->query('q', ''));
         $erep = EResep::query()
+            ->tap(fn ($q) => app(ClinicalSaleClaimService::class)->availablePrescriptions($q))
             ->where('status_eresep', 'final')
             ->when($query !== '', function ($builder) use ($query) {
                 $builder->where(function ($builder) use ($query) {
@@ -1138,7 +1048,7 @@ class KasirPosController extends Controller
     private function refreshTotals(TransaksiPenjualan $trx): void
     {
         DB::transaction(function () use ($trx) {
-            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)->lockForUpdate()->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($trx->id_transaksi);
             app(PosCartService::class)->assertEditable($trx);
             $totals = app(PaymentService::class)->calculateTotals($trx);
 
@@ -1385,9 +1295,7 @@ class KasirPosController extends Controller
     private function importPrescriptionOnce(TransaksiPenjualan $trx, EResep $eResep): void
     {
         DB::transaction(function () use ($trx, $eResep) {
-            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)
-                ->lockForUpdate()
-                ->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($trx->id_transaksi);
 
             app(TransactionIdentityService::class)->inherit($trx, prescription: $eResep);
 

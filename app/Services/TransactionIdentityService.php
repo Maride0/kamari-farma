@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\EResep;
 use App\Models\Rme;
-use App\Models\Setting;
 use App\Models\TransaksiPenjualan;
 use RuntimeException;
 
@@ -14,16 +13,26 @@ class TransactionIdentityService
     public function inherit(TransaksiPenjualan $trx, ?Rme $rme = null, ?EResep $prescription = null): void
     {
         if ($trx->exists) {
-            $current = TransaksiPenjualan::whereKey($trx->id_transaksi)->lockForUpdate()->firstOrFail();
+            $current = app(ClinicalSaleClaimService::class)->lockTransaction($trx->id_transaksi, $rme?->id_rme, $prescription?->id_eresep);
+            if ($current->id_rme !== $trx->id_rme || $current->id_eresep !== $trx->id_eresep) {
+                throw new RuntimeException('Identitas transaksi berubah. Muat ulang transaksi.');
+            }
             app(\App\Services\Kasir\PosCartService::class)->assertEditable($current);
         }
-        $trx->fill($this->resolve($trx, $rme, $prescription));
+        $candidateId = $rme?->id_rme ?? $prescription?->id_rme;
+        if ($candidateId && $trx->id_rme && $candidateId !== $trx->id_rme
+            && app(ClinicalSaleClaimService::class)->canRebind($trx)) {
+            $trx->fill(['id_rme' => null, 'id_eresep' => null, 'id_pasien' => null, 'id_dokter' => null]);
+        }
+        $identity = $this->resolve($trx, $rme, $prescription);
+        app(ClinicalSaleClaimService::class)->assertOwner($trx, $identity['id_rme'], $prescription?->id_eresep);
+        $trx->fill($identity);
     }
 
     public function assertConsistent(TransaksiPenjualan $trx, bool $consultation = false): void
     {
         if ($consultation && (! $trx->id_pasien || ! $trx->id_dokter || ! $trx->id_rme)) {
-            throw new RuntimeException('Transaksi konsultasi harus memiliki pasien dan dokter yang merawat serta RME yang sesuai.');
+            throw new RuntimeException('Transaksi layanan klinis harus memiliki pasien dan dokter yang merawat serta RME yang sesuai.');
         }
 
         $identity = $this->resolve($trx);
@@ -37,16 +46,31 @@ class TransactionIdentityService
     public function assertFinalizable(TransaksiPenjualan $trx): void
     {
         $details = $trx->detailTransaksis()->with(['item', 'akunPendapatan', 'eResepItem'])->get();
-        $doctorRevenueCode = (string) Setting::get('coa_pendapatan_jasa_dokter_code', '412');
+        // Clinical provenance/type determines identity requirements, never a revenue-account label.
         $consultation = $details->contains(fn ($detail) =>
-            ! ($detail->racikan_component_type === 'fee' && $detail->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID)
-            && ($detail->item?->tipe_item === 'jasa'
-            || $detail->kode_akun_pendapatan === $doctorRevenueCode
-            || $detail->akunPendapatan?->nama_akun === 'Pendapatan Jasa Konsultasi')
+            (($detail->racikan_component_type ? $detail->item_type_snapshot : $detail->item?->tipe_item) === 'jasa'
+                && ! ($detail->racikan_component_type === 'fee' && $detail->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID))
+            || $detail->rme_layanan_id !== null || $detail->rme_layanan_material_id !== null
         );
         $this->assertConsistent($trx, $consultation);
 
+        app(ClinicalSaleClaimService::class)->assertOwner($trx);
         foreach ($details as $detail) {
+            if (($detail->source === 'eresep' || $detail->racikan_component_type !== null) && ! $trx->id_eresep) {
+                throw new RuntimeException('Detail klinis harus tetap terhubung dengan e-Resep transaksi.');
+            }
+            if ($detail->rme_layanan_id && $detail->rmeLayanan?->id_rme !== $trx->id_rme) {
+                throw new RuntimeException('Layanan tidak sesuai dengan RME transaksi.');
+            }
+            if ($detail->rme_layanan_material_id && $detail->rmeLayananMaterial?->rmeLayanan?->id_rme !== $trx->id_rme) {
+                throw new RuntimeException('Material tidak sesuai dengan RME transaksi.');
+            }
+            if ($detail->e_resep_racikan_ingredient_id && $detail->racikanIngredient?->racikan?->id_eresep !== $trx->id_eresep) {
+                throw new RuntimeException('Bahan racikan tidak sesuai dengan e-Resep transaksi.');
+            }
+            if ($detail->e_resep_racikan_id && $detail->packagingRacikan?->id_eresep !== $trx->id_eresep) {
+                throw new RuntimeException('Racikan tidak sesuai dengan e-Resep transaksi.');
+            }
             if ($detail->eresep_item_id && $detail->eResepItem?->id_eresep !== $trx->id_eresep) {
                 throw new RuntimeException('Detail resep tidak sesuai dengan resep transaksi.');
             }

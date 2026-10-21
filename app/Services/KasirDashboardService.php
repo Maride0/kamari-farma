@@ -52,7 +52,7 @@ class KasirDashboardService
 
         $ready = Rme::where('status_rme', Rme::STATUS_FINAL)
             ->where(fn ($query) => $query->whereDoesntHave('eResep')->orWhereHas('eResep', fn ($rx) => $rx->where('status_eresep', 'final')))
-            ->whereDoesntHave('transaksiPenjualans');
+            ->tap(fn ($q) => app(ClinicalSaleClaimService::class)->availableVisits($q));
         $readyCount = (clone $ready)->count();
         $readyVisits = (clone $ready)->with(['pasien', 'dokter.user', 'eResep'])->orderByDesc('tgl_kunjungan')->orderByDesc('id_rme')->limit(5)->get();
         $pending = $this->unpaidTransactions();

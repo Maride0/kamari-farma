@@ -246,11 +246,9 @@ class PrescriptionToPosImportTest extends TestCase
 
         $this->actingAs($fixture['cashier']->user)
             ->post(route('kasir.pos.transaksi.create'), ['id_rme' => $fixture['rme']->id_rme])
-            ->assertRedirect();
+            ->assertSessionHasErrors('transaksi');
 
-        $transaction = TransaksiPenjualan::where('id_rme', $fixture['rme']->id_rme)->firstOrFail();
-        $this->assertNull($transaction->id_eresep);
-        $this->assertCount(0, $this->prescriptionDetails($transaction));
+        $this->assertFalse(TransaksiPenjualan::where('id_rme', $fixture['rme']->id_rme)->exists());
 
         $fixture['items']->last()->update(['stok' => 100]);
 
@@ -258,7 +256,8 @@ class PrescriptionToPosImportTest extends TestCase
             ->post(route('kasir.pos.transaksi.create'), ['id_rme' => $fixture['rme']->id_rme])
             ->assertRedirect();
 
-        $this->assertSame($fixture['eresep']->id_eresep, $transaction->refresh()->id_eresep);
+        $transaction = TransaksiPenjualan::where('id_rme', $fixture['rme']->id_rme)->firstOrFail();
+        $this->assertSame($fixture['eresep']->id_eresep, $transaction->id_eresep);
         $this->assertCount(2, $this->prescriptionDetails($transaction));
 
         $this->actingAs($fixture['cashier']->user)
@@ -534,7 +533,7 @@ class PrescriptionToPosImportTest extends TestCase
         $this->actingAs($fixture['cashier']->user)
             ->postJson(route('kasir.transaksi.finalize', $transaction->id_transaksi))
             ->assertStatus(422)->assertJsonPath('message',
-                'Transaksi konsultasi harus memiliki pasien dan dokter yang merawat serta RME yang sesuai.');
+                'Transaksi layanan klinis harus memiliki pasien dan dokter yang merawat serta RME yang sesuai.');
         $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'revenue', 'ref_id' => $transaction->id_transaksi]);
     }
 

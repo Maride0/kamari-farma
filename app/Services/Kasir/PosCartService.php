@@ -143,9 +143,7 @@ class PosCartService
     public function attachEresep(TransaksiPenjualan $trx, string $idEresep, array $selectedItemIds): int
     {
         return DB::transaction(function () use ($trx, $idEresep, $selectedItemIds) {
-            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)
-                ->lockForUpdate()
-                ->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($trx->id_transaksi, null, $idEresep);
 
             $eresep = EResep::where('id_eresep', $idEresep)
                 ->lockForUpdate()
@@ -238,9 +236,7 @@ class PosCartService
     public function ensureEresepDraft(TransaksiPenjualan $trx): EResep
     {
         return DB::transaction(function () use ($trx) {
-            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)
-                ->lockForUpdate()
-                ->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($trx->id_transaksi);
 
             $this->assertEditable($trx);
             app(TransactionIdentityService::class)->inherit($trx);
@@ -298,9 +294,7 @@ class PosCartService
     public function addEresepItem(TransaksiPenjualan $trx, string $idItem, int $qty = 1): DetailTransaksi
     {
         return DB::transaction(function () use ($trx, $idItem, $qty) {
-            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)
-                ->lockForUpdate()
-                ->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($trx->id_transaksi);
 
             $eresep = $this->ensureEresepDraft($trx);
             if ($eresep->status_eresep === 'final') {
@@ -379,7 +373,7 @@ class PosCartService
     public function removeEresepDetail(TransaksiPenjualan $trx, int $detailId): void
     {
         DB::transaction(function () use ($trx, $detailId) {
-            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)->lockForUpdate()->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($trx->id_transaksi);
             $this->assertEditable($trx);
 
             $detail = DetailTransaksi::whereKey($detailId)

@@ -224,10 +224,9 @@ class SalesTransactionPostingLockTest extends TestCase
                 'id_rme' => $fixture['rme']->id_rme,
                 'selected_transaksi_id' => $otherDraft['trx']->id_transaksi,
             ])
-            ->assertRedirect(route('kasir.pos.index', ['trx' => $fixture['trx']->id_transaksi]))
-            ->assertSessionHas('pos_warning', 'Transaksi kunjungan ini sudah diposting dan dibuka dalam mode hanya-baca.');
+            ->assertSessionHasErrors('transaksi');
 
-        $this->assertSame($fixture['trx']->id_transaksi, $fixture['cashier']->refresh()->active_transaksi_id);
+        $this->assertNull($fixture['cashier']->refresh()->active_transaksi_id);
         $this->assertSame($before, $this->snapshot($fixture));
         $this->assertSame($otherBefore, $this->snapshot($otherDraft));
         $this->assertSame(1, TransaksiPenjualan::where('id_rme', $fixture['rme']->id_rme)->count());
@@ -236,13 +235,14 @@ class SalesTransactionPostingLockTest extends TestCase
     public function test_rme_can_be_selected_directly_without_an_active_transaction_and_reuses_editable_transaction(): void
     {
         $fixture = $this->fixture(withRme: true);
+        $this->serviceItem('JSA001', 10000);
         $this->assertNull($fixture['cashier']->active_transaksi_id);
 
         $index = $this->actingAs($fixture['cashier']->user)
             ->get(route('kasir.pos.index'));
 
         $index->assertOk();
-        $this->assertControlEnabled($index->getContent(), 'data-cart-control="rme-sync"');
+        $index->assertViewHas('rmeVisits', fn ($rows) => ! $rows->contains('id_rme', $fixture['rme']->id_rme));
 
         $this->actingAs($fixture['cashier']->user)
             ->post(route('kasir.pos.transaksi.create'), ['id_rme' => $fixture['rme']->id_rme])
@@ -1993,12 +1993,13 @@ class SalesTransactionPostingLockTest extends TestCase
         } finally {
             $connection->setQueryGrammar($originalGrammar);
         }
-        $this->assertSame(['transaksi_penjualans', true], array_slice($grammar->reads[0], 0, 2));
-        $this->assertGreaterThan(0, $grammar->reads[0][2]);
+        $lockedCartRead = collect($grammar->reads)->search(fn ($read) => $read[0] === 'transaksi_penjualans' && $read[1] === true);
+        $this->assertNotFalse($lockedCartRead);
+        $this->assertGreaterThan(0, $grammar->reads[$lockedCartRead][2]);
         $firstPaymentRead = array_search('pembayarans', array_column($grammar->reads, 0));
         $firstDetailRead = array_search('detail_transaksis', array_column($grammar->reads, 0));
-        $this->assertGreaterThan(0, $firstDetailRead);
-        $this->assertGreaterThan($firstDetailRead, $firstPaymentRead);
+        $this->assertGreaterThan($lockedCartRead, $firstDetailRead);
+        $this->assertGreaterThan($lockedCartRead, $firstPaymentRead);
         $this->assertTrue($grammar->reads[$firstPaymentRead][1]);
         $this->assertSame($first->toArray(), $second->toArray());
         $this->assertSame($before, $this->r0Snapshot($fixture));

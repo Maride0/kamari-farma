@@ -27,7 +27,7 @@ class RacikanIngredientImportService
     public function import(TransaksiPenjualan $transaction, string $prescriptionId, array $manual = []): array
     {
         return DB::transaction(function () use ($transaction, $prescriptionId, $manual) {
-            $trx = TransaksiPenjualan::whereKey($transaction->id_transaksi)->lockForUpdate()->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($transaction->id_transaksi, null, $prescriptionId);
             $this->cart->assertEditable($trx);
             app(RacikanPosComponentService::class)->lockRelevantItems($trx, $prescriptionId);
             $prescription = EResep::whereKey($prescriptionId)->lockForUpdate()->firstOrFail();
@@ -142,7 +142,7 @@ class RacikanIngredientImportService
     public function reconcile(TransaksiPenjualan $transaction): void
     {
         DB::transaction(function () use ($transaction) {
-            $trx = TransaksiPenjualan::whereKey($transaction->id_transaksi)->lockForUpdate()->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($transaction->id_transaksi);
             if ($this->cart->isLocked($trx) || ! $trx->id_eresep) {
                 return;
             }

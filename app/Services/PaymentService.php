@@ -19,11 +19,9 @@ class PaymentService
     public function payCash(string $id_transaksi, int $cashAmount): Pembayaran
     {
         return DB::transaction(function () use ($id_transaksi, $cashAmount) {
-            $trx = TransaksiPenjualan::with('detailTransaksis')
-                ->whereKey($id_transaksi)
-                ->lockForUpdate()
-                ->firstOrFail();
+            $trx = app(ClinicalSaleClaimService::class)->lockTransaction($id_transaksi)->load('detailTransaksis');
 
+            app(ClinicalSaleClaimService::class)->assertOwner($trx);
             if ($trx->detailTransaksis->isEmpty()) {
                 throw new RuntimeException('Transaksi harus memiliki minimal 1 detail.');
             }
@@ -106,11 +104,10 @@ class PaymentService
         return DB::transaction(function () use ($id_transaksi) {
             // Match cash/recovery/webhook lock order: transaction before payment.
             // Read the cart only after obtaining the authoritative transaction lock.
-            $trx = TransaksiPenjualan::whereKey($id_transaksi)
-                ->lockForUpdate()
-                ->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
             $trx->load(['detailTransaksis', 'pasien']);
 
+            app(ClinicalSaleClaimService::class)->assertOwner($trx);
             if ($trx->status_pembayaran !== 'unpaid') {
                 $paidQris = Pembayaran::where('id_transaksi', $trx->id_transaksi)
                     ->where('metode_pembayaran', 'qris')
@@ -215,7 +212,7 @@ class PaymentService
     public function resetPayment(string $id_transaksi): Pembayaran
     {
         return DB::transaction(function () use ($id_transaksi) {
-            $trx = TransaksiPenjualan::whereKey($id_transaksi)->lockForUpdate()->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
             $payment = Pembayaran::where('id_transaksi', $trx->id_transaksi)
                 ->where('metode_pembayaran', 'qris')->latestAttempt()->lockForUpdate()->first();
             if (! $payment) {
@@ -237,7 +234,7 @@ class PaymentService
     {
         $result = DB::transaction(function () use ($pembayaran, $payload) {
             $transactionId = Pembayaran::whereKey($pembayaran->id_pembayaran)->value('id_transaksi');
-            $trx = TransaksiPenjualan::whereKey($transactionId)->lockForUpdate()->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($transactionId);
             $payment = Pembayaran::whereKey($pembayaran->id_pembayaran)->lockForUpdate()->firstOrFail();
             $payment->setRelation('transaksiPenjualan', $trx);
             $this->assertRacikanPaymentReady($trx);
@@ -331,6 +328,7 @@ class PaymentService
      */
     public function assertRacikanPaymentReady(TransaksiPenjualan $trx): void
     {
+        app(TransactionIdentityService::class)->assertFinalizable($trx);
         if ($trx->finalized_at === null && $trx->detailTransaksis()->whereNotNull('racikan_component_type')->exists()) {
             throw new RuntimeException('Transaksi racikan harus difinalisasi sebelum pembayaran berhasil.');
         }
@@ -347,7 +345,8 @@ class PaymentService
     public function syncQrisStatus(string $idTransaksi): Pembayaran
     {
         return DB::transaction(function () use ($idTransaksi) {
-            $trx = TransaksiPenjualan::whereKey($idTransaksi)->lockForUpdate()->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($idTransaksi);
+            app(ClinicalSaleClaimService::class)->assertOwner($trx);
             $pembayaran = Pembayaran::where('id_transaksi', $trx->id_transaksi)
                 ->latestAttempt()->lockForUpdate()->firstOrFail();
 
@@ -510,6 +509,7 @@ class PaymentService
 
     private function ensureFinalized(TransaksiPenjualan $trx): void
     {
+        app(TransactionIdentityService::class)->assertFinalizable($trx);
         if ($trx->finalized_at !== null) {
             return;
         }

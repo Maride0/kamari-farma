@@ -393,13 +393,18 @@ class RmeMaterialPosImportTest extends TestCase
         $this->assertDatabaseCount('detail_transaksis', 1);
     }
 
-    public function test_same_material_can_be_imported_into_another_transaction(): void
+    public function test_same_material_cannot_be_imported_into_another_transaction(): void
     {
         $this->import();
         $second = $this->transaction('TRX-M2-B');
         $this->parentDetail($second);
-        app(RmeMaterialImportService::class)->import($second, $this->rme->id_rme);
-        $this->assertSame(2, DetailTransaksi::where('rme_layanan_material_id', $this->material->id)->count());
+        try {
+            app(RmeMaterialImportService::class)->import($second, $this->rme->id_rme);
+            $this->fail('Duplicate clinical import accepted.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('transaksi lain', $exception->getMessage());
+        }
+        $this->assertSame(1, DetailTransaksi::where('rme_layanan_material_id', $this->material->id)->count());
     }
 
     public function test_ordinary_stock_rows_retain_master_lookup_behavior(): void

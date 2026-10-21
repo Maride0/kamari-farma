@@ -490,7 +490,7 @@ class RacikanConcurrencyReleaseTest extends TestCase
         }
     }
 
-    public function test_relevant_master_lock_query_is_sorted_before_clinical_locks(): void
+    public function test_relevant_master_lock_query_is_sorted_before_ingredient_locks(): void
     {
         $queries = [];
         \Illuminate\Support\Facades\DB::listen(function ($query) use (&$queries) {
@@ -503,7 +503,8 @@ class RacikanConcurrencyReleaseTest extends TestCase
             if ($item === null && str_contains($sql, 'select * from "items"') && str_contains($sql, 'order by "id_item" asc')) {
                 $item = $index;
             }
-            if ($clinical === null && str_contains($sql, 'select * from "e_reseps"')) {
+            // The RME/RX claim mutex now precedes cart/master locks.
+            if ($clinical === null && str_contains($sql, 'select * from "e_resep_racikan_ingredients"')) {
                 $clinical = $index;
             }
         }

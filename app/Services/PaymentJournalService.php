@@ -218,7 +218,7 @@ class PaymentJournalService
     private function lockCustomerPayment(string $refId): Pembayaran
     {
         $transactionId = Pembayaran::whereKey($refId)->value('id_transaksi');
-        $trx = TransaksiPenjualan::whereKey($transactionId)->lockForUpdate()->firstOrFail();
+        $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($transactionId);
         $payment = Pembayaran::whereKey($refId)->lockForUpdate()->firstOrFail();
         app(PaymentService::class)->assertRacikanPaymentReady($trx);
         $trx->load(['detailTransaksis.item', 'detailTransaksis.akunPendapatan']);

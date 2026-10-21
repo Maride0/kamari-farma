@@ -538,12 +538,17 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->assertSame('PS-R2', $this->trx->id_pasien);
     }
 
-    public function test_same_ingredient_can_be_imported_into_another_transaction(): void
+    public function test_same_ingredient_cannot_be_imported_into_another_transaction(): void
     {
         $this->import();
         $other = $this->transaction('TRX-OTHER');
-        app(RacikanIngredientImportService::class)->import($other, 'ER-R2');
-        $this->assertSame(2, DetailTransaksi::where('e_resep_racikan_ingredient_id', $this->ingredient->id)->count());
+        try {
+            app(RacikanIngredientImportService::class)->import($other, 'ER-R2');
+            $this->fail('Duplicate clinical import accepted.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('transaksi lain', $exception->getMessage());
+        }
+        $this->assertSame(1, DetailTransaksi::where('e_resep_racikan_ingredient_id', $this->ingredient->id)->count());
     }
 
     public function test_insufficient_combined_stock_rolls_back_all_imported_rows_and_marker(): void

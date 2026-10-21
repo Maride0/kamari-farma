@@ -17,9 +17,9 @@ class TransaksiPostingService
     public function finalize(TransaksiPenjualan $trx): TransaksiPenjualan
     {
         return DB::transaction(function () use ($trx) {
-            $trx = TransaksiPenjualan::whereKey($trx->id_transaksi)
-                ->lockForUpdate()
-                ->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($trx->id_transaksi);
+
+            app(ClinicalSaleClaimService::class)->assertOwner($trx);
 
             if ($trx->finalized_at !== null) {
                 return $trx->refresh();

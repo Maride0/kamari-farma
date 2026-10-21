@@ -26,7 +26,7 @@ class RmeMaterialImportService
     public function import(TransaksiPenjualan $transaction, string $rmeId, array $manual = []): array
     {
         return DB::transaction(function () use ($transaction, $rmeId, $manual) {
-            $trx = TransaksiPenjualan::whereKey($transaction->id_transaksi)->lockForUpdate()->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($transaction->id_transaksi, $rmeId);
             $this->cart->assertEditable($trx);
             $rme = Rme::whereKey($rmeId)->lockForUpdate()->firstOrFail();
             if ($rme->status_rme !== Rme::STATUS_FINAL) {
@@ -100,7 +100,7 @@ class RmeMaterialImportService
     public function reconcile(TransaksiPenjualan $transaction): void
     {
         DB::transaction(function () use ($transaction) {
-            $trx = TransaksiPenjualan::whereKey($transaction->id_transaksi)->lockForUpdate()->firstOrFail();
+            $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($transaction->id_transaksi);
             if ($this->cart->isLocked($trx) || ! $trx->id_rme) {
                 return;
             }

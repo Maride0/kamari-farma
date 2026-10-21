@@ -383,9 +383,10 @@ class RacikanPosComponentService
 
     private function lockEditable(TransaksiPenjualan $transaction, array $additionalItems = []): TransaksiPenjualan
     {
-        $trx = TransaksiPenjualan::whereKey($transaction->id_transaksi)->lockForUpdate()->firstOrFail();
+        $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($transaction->id_transaksi);
         $this->cart->assertEditable($trx);
         app(TransactionIdentityService::class)->assertConsistent($trx);
+        app(\App\Services\ClinicalSaleClaimService::class)->assertOwner($trx);
         $this->lockRelevantItems($trx, $trx->id_eresep, $additionalItems);
 
         return $trx;

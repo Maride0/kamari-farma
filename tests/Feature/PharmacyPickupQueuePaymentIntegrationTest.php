@@ -206,9 +206,10 @@ class PharmacyPickupQueuePaymentIntegrationTest extends TestCase
             'tipe_item' => 'obat', 'satuan' => 'tablet', 'harga_default' => 1000,
             'stok' => 20, 'is_active' => true, 'kode_akun_pendapatan' => '411',
         ]);
+        $doctor = \App\Models\Dokter::create(['id_dokter' => 'DR-P2-'.$suffix, 'user_id' => \App\Models\User::factory()->create(['role' => 'dokter'])->id]);
         $rme = 'RME-P2-'.$suffix;
         DB::table('rmes')->insert([
-            'id_rme' => $rme, 'id_pasien' => $patient, 'tgl_kunjungan' => now()->toDateString(),
+            'id_rme' => $rme, 'id_dokter' => $doctor->id_dokter, 'id_pasien' => $patient, 'tgl_kunjungan' => now()->toDateString(),
             'status_rme' => 'final', 'created_at' => now(), 'updated_at' => now(),
         ]);
         $eresep = EResep::create([
@@ -222,7 +223,7 @@ class PharmacyPickupQueuePaymentIntegrationTest extends TestCase
         ]);
         $trx = TransaksiPenjualan::create([
             'id_transaksi' => 'TRX-P2-'.$suffix, 'no_transaksi' => 'NO-P2-'.$suffix,
-            'id_pasien' => $patient, 'id_rme' => $rme, 'id_eresep' => $eresep->id_eresep,
+            'id_dokter' => $doctor->id_dokter, 'id_pasien' => $patient, 'id_rme' => $rme, 'id_eresep' => $eresep->id_eresep,
             'tgl_transaksi' => now()->toDateString(), 'status_pembayaran' => 'unpaid', 'total' => 1000,
         ]);
         $trx->forceFill(['finalized_at' => now()])->save();
