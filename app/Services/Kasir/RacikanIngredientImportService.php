@@ -190,6 +190,12 @@ class RacikanIngredientImportService
             });
     }
 
+    /** Read-only plan shared by whole-visit stock preflight and ingredient import. */
+    public function plannedResolution(Item $item, EResepRacikanIngredient $ingredient): ?array
+    {
+        return $this->automaticResolution($item, $ingredient, $this->totalUsage($ingredient));
+    }
+
     private function totalUsage(EResepRacikanIngredient $ingredient): BigDecimal|BigRational
     {
         app(RacikanDoseCalculator::class)->validateSnapshot($ingredient);

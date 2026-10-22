@@ -157,7 +157,7 @@ class RmeMaterialImportService
         }
     }
 
-    private function automatic(RmeLayananMaterial $source, Item $item): ?array
+    public function automatic(RmeLayananMaterial $source, Item $item): ?array
     {
         $qty = BigDecimal::of($source->qty);
         if ($qty->isLessThanOrEqualTo(0) || ! $this->validUnits($item)) {
@@ -170,7 +170,13 @@ class RmeMaterialImportService
                 return null;
             }
             $selling = $item->sellingUnit();
-            $sold = $qty->multipliedBy($matches->first()->factor_to_base)->dividedBy($selling->factor_to_base, 0, RoundingMode::UNNECESSARY);
+            try {
+                $sold = $qty->multipliedBy($matches->first()->factor_to_base)->dividedBy($selling->factor_to_base, 0, RoundingMode::UNNECESSARY);
+            } catch (\Brick\Math\Exception\RoundingNecessaryException) {
+                // A known whole physical unit is deterministic even when a box is the default.
+                $selling = $matches->first();
+                $sold = $qty;
+            }
             if ($sold->isLessThan(1) || $sold->isGreaterThan(2147483647)) {
                 return null;
             }

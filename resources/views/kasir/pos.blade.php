@@ -146,12 +146,12 @@
 
                     @if ($errors->any())
                         <div class="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">
-                            {{ $errors->first() }}
+                            <span class="whitespace-pre-line">{{ $errors->first() }}</span>
                         </div>
                     @endif
 
                     @if ($materialLoadError)
-                        <div class="mt-4 text-sm text-amber-700">{{ $materialLoadError }}</div>
+                        <div class="mt-4 whitespace-pre-line text-sm text-amber-700">{{ $materialLoadError }}</div>
                     @endif
                     @if ($racikanLoadError)
                         <div class="mt-4 text-sm text-amber-700">{{ $racikanLoadError }}</div>

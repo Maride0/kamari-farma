@@ -152,12 +152,14 @@ class RmeLayananPosIdentityTest extends TestCase
 
         $method = new ReflectionMethod(KasirPosController::class, 'syncRmeCart');
         $method->setAccessible(true);
-        $missing = $method->invoke(app(KasirPosController::class), $trx, $rme);
-
-        $this->assertCount(1, $missing);
-        $this->assertStringContainsString('tidak memiliki identitas jasa', $missing[0]);
+        try {
+            $method->invoke(app(KasirPosController::class), $trx, $rme);
+            $this->fail('Incomplete clinical service was silently omitted.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('Data layanan kunjungan belum lengkap', $exception->getMessage());
+        }
         $this->assertDatabaseMissing('detail_transaksis', ['id_transaksi' => $trx->id_transaksi, 'rme_layanan_id' => $legacy->id]);
-        $this->assertDatabaseHas('detail_transaksis', ['id_transaksi' => $trx->id_transaksi, 'id_item' => $consultation->id_item]);
+        $this->assertDatabaseMissing('detail_transaksis', ['id_transaksi' => $trx->id_transaksi, 'id_item' => $consultation->id_item]);
     }
 
     #[DataProvider('knownTreatmentSnapshotCases')]

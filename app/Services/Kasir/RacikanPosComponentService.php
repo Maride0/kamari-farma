@@ -343,6 +343,12 @@ class RacikanPosComponentService
         $state->update(['packaging_required' => true, 'packaging_resolved_at' => now()]);
     }
 
+    /** Uses the same packaging rule as synchronization without creating billing rows. */
+    public function plannedPackaging(EResepRacikan $group): ?array
+    {
+        return $this->requiresPerkamen($group) ? $this->automaticPackaging($group) : null;
+    }
+
     private function requiresPerkamen(EResepRacikan $group): bool
     {
         return in_array(strtolower(trim($group->satuan_hasil_snapshot)), ['bungkus', 'puyer'], true);

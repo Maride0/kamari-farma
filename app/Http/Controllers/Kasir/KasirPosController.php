@@ -118,20 +118,24 @@ class KasirPosController extends Controller
         $racikanLoadError = null;
         if ($selected) {
             try {
-                app(RmeMaterialImportService::class)->reconcile($selected);
+                DB::transaction(function () use ($selected) {
+                    $locked = app(ClinicalSaleClaimService::class)->lockTransaction($selected->id_transaksi);
+                    if (app(PosCartService::class)->isLocked($locked)) return;
+                    $rme = $locked->id_rme ? Rme::find($locked->id_rme) : null;
+                    if ($rme?->status_rme === Rme::STATUS_FINAL
+                        && ($rme->layanan()->whereHas('materials')->exists()
+                            || $rme->eResep()->whereHas('racikans')->exists())) {
+                        $this->syncRmeCart($locked, $rme);
+                    } else {
+                        app(RmeMaterialImportService::class)->reconcile($locked);
+                        app(RacikanIngredientImportService::class)->reconcile($locked);
+                    }
+                });
             } catch (\Illuminate\Database\QueryException $exception) {
                 report($exception);
                 $materialLoadError = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang dan coba kembali.';
             } catch (RuntimeException $exception) {
                 $materialLoadError = $exception->getMessage();
-            }
-            try {
-                app(RacikanIngredientImportService::class)->reconcile($selected);
-            } catch (\Illuminate\Database\QueryException $exception) {
-                report($exception);
-                $racikanLoadError = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang dan coba kembali.';
-            } catch (RuntimeException $exception) {
-                $racikanLoadError = $exception->getMessage();
             }
             $selected->refresh()->load('detailTransaksis.item.itemUnits.satuan');
             $cartItems = $selected->detailTransaksis;
@@ -282,7 +286,12 @@ class KasirPosController extends Controller
                 return [$trx, $warning];
             }, 3);
         } catch (\Throwable $exception) {
-            return back()->withErrors(['transaksi' => $exception->getMessage()]);
+            if (! $exception instanceof RuntimeException) {
+                report($exception);
+            }
+            return back()->withErrors(['transaksi' => $exception instanceof RuntimeException && ! $exception instanceof \Illuminate\Database\QueryException
+                ? $exception->getMessage()
+                : 'Kunjungan belum dapat diimpor. Muat ulang dan coba kembali atau hubungi admin.']);
         }
         $redirect = redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
         return $warning ? $redirect->with('pos_warning', $warning) : $redirect;
@@ -1188,6 +1197,7 @@ class KasirPosController extends Controller
     {
         app(PosCartService::class)->assertEditable($trx);
         app(TransactionIdentityService::class)->inherit($trx, $rme, $rme->eResep()->first());
+        app(\App\Services\Kasir\ClinicalVisitStockPreflight::class)->check($trx, $rme);
         $trx->save();
         $jasaItem = $this->resolveJasaItem();
         $rme->loadMissing('layanan.item');
@@ -1282,10 +1292,16 @@ class KasirPosController extends Controller
         if ($eResep && $eResep->status_eresep === 'final') {
             $this->importPrescriptionOnce($trx, $eResep);
             app(RacikanIngredientImportService::class)->reconcile($trx->fresh());
+            if ($eResep->racikans()->exists() && $trx->fresh()->racikan_pos_resolved_at === null) {
+                throw new RuntimeException('Tagihan racikan belum lengkap. Periksa bahan dan kemasan sebelum mencoba kembali.');
+            }
         }
 
         if ($rme->layanan()->whereHas('materials')->exists()) {
-            app(RmeMaterialImportService::class)->import($trx, $rme->id_rme);
+            $materialResult = app(RmeMaterialImportService::class)->import($trx, $rme->id_rme);
+            if (! $materialResult['resolved']) {
+                throw new RuntimeException('Satuan material belum dapat ditentukan. Periksa pemetaan satuan sebelum mencoba kembali.');
+            }
         }
 
         $this->refreshTotals($trx->refresh());

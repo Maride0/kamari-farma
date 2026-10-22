@@ -266,7 +266,8 @@ class RmeMaterialPosImportTest extends TestCase
         $this->assertSame($before, $this->detail()->getAttributes());
         $this->assertSame($parent, DetailTransaksi::find($parent['id_detail'])->getAttributes());
         $this->assertDatabaseCount('transaksi_penjualans', 1);
-        $this->assertDatabaseCount('detail_transaksis', 2);
+        $this->assertDatabaseCount('detail_transaksis', 3); // Complete visit includes consultation.
+        $this->assertDatabaseHas('detail_transaksis', ['id_transaksi' => $this->trx->id_transaksi, 'id_item' => 'JSA001']);
         $this->assertSame(1, $this->detail()->stock_factor_snapshot);
         $this->assertSame('automatic', $this->detail()->billing_resolution);
         $this->assertSame(1000, $this->item->refresh()->stok);
