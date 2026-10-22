@@ -5,7 +5,7 @@
         $queueNumbers = \App\View\QueueNumber::forRegistrations($rmes->pluck('visitRegistration')->filter());
     @endphp
     <div class="mb-6">
-        <h1 class="text-2xl font-bold text-slate-900">Antrian</h1>
+        <h1 class="text-2xl font-bold text-slate-900">Antrean</h1>
         <p class="mt-1 text-sm text-slate-600">
             Daftar pasien yang menunggu pemeriksaan. Periksa pasien untuk melanjutkan proses klinis.
         </p>
@@ -25,7 +25,7 @@
         @endphp
         <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             <span class="font-semibold">⚠️ Overdue:</span>
-            {{ $overdueCount }} antrian tertunda
+            {{ $overdueCount }} antrean tertunda
             @if ($oldestDate)
                 sejak {{ $oldestDate }}.
             @endif
@@ -131,7 +131,7 @@
                                 </span>
                             @else
                                 <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
-                                    DRAFT
+                                    {{ $registration?->attendance_status === 'arrived' && $registration?->queue_status === 'waiting' ? 'Menunggu Dipanggil' : 'DRAFT' }}
                                 </span>
                             @endif
                         </td>
@@ -157,7 +157,7 @@
                 @empty
                     <tr>
                         <td class="px-6 py-12 text-center text-slate-500" colspan="7">
-                            <div class="text-sm">Belum ada pasien di antrian.</div>
+                            <div class="text-sm">Belum ada pasien di antrean.</div>
                         </td>
                     </tr>
                 @endforelse

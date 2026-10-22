@@ -54,7 +54,7 @@ test('selection uses structured fields without parsing name and updates equivale
     row.dose.value = '50'; row.dose.events.input();
     assert.equal(row.equivalent.textContent, '0,1 TABLET per bungkus');
     row.dose.value = '0.000001'; row.dose.events.input();
-    assert.equal(row.equivalent.textContent, '0,000000002 TABLET per bungkus');
+    assert.equal(row.equivalent.textContent, '<0,01 TABLET per bungkus');
     await f.search(row, []);
     assert.equal(row.strength.dataset.strength, '');
     assert.equal(row.equivalent.textContent, '—');
@@ -99,7 +99,7 @@ test('new row never copies existing identity or strength snapshots', () => {
 test('recurring preview rounds for display without submitting physical quantity', () => {
     const f = fixture({ persisted: true }); const row = f.forms[0].container.rows[0];
     row.strength.dataset.strength = '3'; row.dose.value = '2'; row.dose.events.input();
-    assert.equal(row.equivalent.textContent, '0,666666666667 TABLET per bungkus');
+    assert.equal(row.equivalent.textContent, '0,67 TABLET per bungkus');
 });
 
 
@@ -110,6 +110,15 @@ test('localized strength and equivalent do not alter decimal calculation operand
     assert.equal(row.strength.textContent, '0,75 mg/KAPLET');
     assert.equal(row.strength.dataset.strength, '0.750000');
     row.dose.value = '0.25'; row.dose.events.input();
-    assert.equal(row.equivalent.textContent, '0,333333333333 KAPLET per bungkus');
+    assert.equal(row.equivalent.textContent, '0,33 KAPLET per bungkus');
     assert.equal(row.dose.value, '0.25');
+});
+
+
+test('strength display rounds only its label and retains all operand decimals', async () => {
+    const f = fixture(); const row = f.forms[0].container.rows[0];
+    await f.search(row, [{ id_item: 'SMALL', nama_item: 'Medicine', strength_value: '0.123456', denominator: 'TABLET', strength_label: '0.123456 mg/TABLET' }]);
+    f.select(row);
+    assert.equal(row.strength.textContent, '0,12 mg/TABLET');
+    assert.equal(row.strength.dataset.strength, '0.123456');
 });

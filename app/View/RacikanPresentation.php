@@ -12,7 +12,10 @@ class RacikanPresentation
 {
     public static function number(string|int $value): string
     {
-        return str_replace('.', ',', (string) BigDecimal::of((string) $value)->stripTrailingZeros());
+        $decimal = BigDecimal::of((string) $value);
+        $rounded = $decimal->toScale(2, RoundingMode::HALF_UP);
+        if ($decimal->isGreaterThan(0) && $rounded->isZero()) return '<0,01';
+        return str_replace('.', ',', (string) $rounded->stripTrailingZeros());
     }
 
     public static function structured(EResepRacikanIngredient $ingredient): ?array

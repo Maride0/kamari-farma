@@ -6,7 +6,7 @@
         'dokter' => [
             'Main' => [
                 ['label' => 'Dashboard', 'route' => 'dokter.ui.dashboard', 'active' => 'dokter.ui.dashboard', 'icon' => 'home'],
-                ['label' => 'Antrian', 'route' => 'dokter.ui.antrian.index', 'active' => 'dokter.ui.antrian.index', 'icon' => 'queue'],
+                ['label' => 'Antrean', 'route' => 'dokter.ui.antrian.index', 'active' => 'dokter.ui.antrian.index', 'icon' => 'queue'],
             ],
             'Clinical' => [
                 ['label' => 'Pasien', 'route' => 'dokter.ui.pasien.index', 'active' => 'dokter.ui.pasien.*', 'icon' => 'user'],

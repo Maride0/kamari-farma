@@ -17,15 +17,18 @@
         row.querySelector('[data-quantity-label]').textContent = `${dose ? 'Dosis' : 'Jumlah'} per ${output.charAt(0).toUpperCase() + output.slice(1)}`;
         // Integer arithmetic is an informational preview only; no physical qty is submitted.
         const scaled = (value) => /^\d{1,6}(?:\.\d{1,6})?$/.test(value) ? BigInt(value.split('.')[0]) * 1000000n + BigInt((value.split('.')[1] || '').padEnd(6, '0')) : null;
+        const formatRatio = (numerator, denominator) => {
+            const ratio = (numerator * 100n + denominator / 2n) / denominator;
+            const digits = ratio.toString().padStart(3, '0');
+            const value = ratio === 0n ? '<0.01' : `${digits.slice(0, -2)}.${digits.slice(-2)}`.replace(/\.?0+$/, '');
+            return value.replace('.', ',');
+        };
         const preview = () => {
             const numerator = scaled(dose?.value || '');
             const denominator = scaled(strength?.dataset.strength || '');
             if (!equivalent) return;
             if (!numerator || !denominator) { equivalent.textContent = '—'; return; }
-            const ratio = (numerator * 1000000000000n + denominator / 2n) / denominator;
-            const digits = ratio.toString().padStart(13, '0');
-            const value = `${digits.slice(0, -12)}.${digits.slice(-12)}`.replace(/\.?0+$/, '');
-            equivalent.textContent = `${value.replace('.', ',')} ${strength.dataset.denominator} per ${output}`;
+            equivalent.textContent = `${formatRatio(numerator, denominator)} ${strength.dataset.denominator} per ${output}`;
         };
         dose?.addEventListener('input', preview);
         if (unit) unit.readOnly = true;
@@ -71,7 +74,8 @@
             hidden.value = button.dataset.id || '';
             strength.dataset.strength = button.dataset.strength;
             strength.dataset.denominator = button.dataset.denominator;
-            strength.textContent = button.dataset.label.replace('.', ',');
+            const selectedStrength = scaled(button.dataset.strength || '');
+            strength.textContent = selectedStrength ? `${formatRatio(selectedStrength, 1000000n)} mg/${button.dataset.denominator}` : 'Pilih obat';
             preview();
             results.classList.add('hidden');
         });

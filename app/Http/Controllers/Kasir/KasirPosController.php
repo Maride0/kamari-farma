@@ -135,7 +135,7 @@ class KasirPosController extends Controller
                 report($exception);
                 $materialLoadError = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang dan coba kembali.';
             } catch (RuntimeException $exception) {
-                $materialLoadError = $exception->getMessage();
+                $materialLoadError = $this->cashierMessage($exception);
             }
             $selected->refresh()->load('detailTransaksis.item.itemUnits.satuan');
             $cartItems = $selected->detailTransaksis;
@@ -290,7 +290,7 @@ class KasirPosController extends Controller
                 report($exception);
             }
             return back()->withErrors(['transaksi' => $exception instanceof RuntimeException && ! $exception instanceof \Illuminate\Database\QueryException
-                ? $exception->getMessage()
+                ? $this->cashierMessage($exception)
                 : 'Kunjungan belum dapat diimpor. Muat ulang dan coba kembali atau hubungi admin.']);
         }
         $redirect = redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
@@ -367,7 +367,7 @@ class KasirPosController extends Controller
                 $trx->save();
             });
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['transaksi' => $exception->getMessage()]);
+            return back()->withErrors(['transaksi' => $this->cashierMessage($exception)]);
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
@@ -400,7 +400,7 @@ class KasirPosController extends Controller
                 $this->syncRmeCart($trx, $rme);
             });
         } catch (RuntimeException $exception) {
-            return response()->json(['message' => $exception->getMessage()], 409);
+            return response()->json(['message' => $this->cashierMessage($exception)], 409);
         }
 
         $eResep = EResep::where('id_rme', $rme->id_rme)
@@ -451,11 +451,7 @@ class KasirPosController extends Controller
                 'id_rme' => $rme->id_rme,
                 'error' => $exception->getMessage(),
             ]);
-            $warning = 'Sebagian item resep tidak bisa ditambahkan otomatis (cek master item).';
-            if (app()->environment(['local', 'development'])) {
-                $warning .= ' (debug: '.$exception->getMessage().')';
-            }
-            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+            return response()->json(['success' => false, 'message' => $this->cashierMessage($exception)], 409);
         }
 
         if ($warning === null && $missingItems !== []) {
@@ -505,7 +501,7 @@ class KasirPosController extends Controller
                 $trx->delete();
             });
         } catch (RuntimeException $exception) {
-            return response()->json(['message' => $exception->getMessage()], 409);
+            return response()->json(['message' => $this->cashierMessage($exception)], 409);
         }
 
         return response()->json(['success' => true]);
@@ -536,7 +532,7 @@ class KasirPosController extends Controller
                 $this->refreshTotals($trx);
             });
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['transaksi' => $exception->getMessage()]);
+            return back()->withErrors(['transaksi' => $this->cashierMessage($exception)]);
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
@@ -549,7 +545,7 @@ class KasirPosController extends Controller
         } catch (ModelNotFoundException $exception) {
             return response()->json(['message' => 'Transaksi tidak ditemukan.'], 404);
         } catch (RuntimeException $exception) {
-            return response()->json(['message' => $exception->getMessage()], 409);
+            return response()->json(['message' => $this->cashierMessage($exception)], 409);
         }
 
         return response()->json(['success' => true]);
@@ -564,7 +560,7 @@ class KasirPosController extends Controller
         } catch (ModelNotFoundException $exception) {
             return response()->json(['message' => 'Pembayaran QRIS tidak ditemukan.'], 404);
         } catch (RuntimeException $exception) {
-            return response()->json(['message' => $exception->getMessage()], 422);
+            return response()->json(['message' => $this->cashierMessage($exception)], 422);
         }
 
         return response()->json([
@@ -659,7 +655,7 @@ class KasirPosController extends Controller
                 $this->refreshTotals($trx->refresh());
             });
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['items' => $exception->getMessage()]);
+            return back()->withErrors(['items' => $this->cashierMessage($exception)]);
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
@@ -722,7 +718,7 @@ class KasirPosController extends Controller
                 $this->refreshTotals($trx->refresh());
             });
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['items' => $exception->getMessage()]);
+            return back()->withErrors(['items' => $this->cashierMessage($exception)]);
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
@@ -774,7 +770,7 @@ class KasirPosController extends Controller
                 $this->refreshTotals($trx->refresh());
             });
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['items' => $exception->getMessage()]);
+            return back()->withErrors(['items' => $this->cashierMessage($exception)]);
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
@@ -809,7 +805,7 @@ class KasirPosController extends Controller
                 $this->refreshTotals($trx->refresh());
             });
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['items' => $exception->getMessage()]);
+            return back()->withErrors(['items' => $this->cashierMessage($exception)]);
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
@@ -946,7 +942,7 @@ class KasirPosController extends Controller
 
             $this->refreshTotals($trx->refresh());
         } catch (\Throwable $exception) {
-            return response()->json(['message' => $exception->getMessage()], 422);
+            return response()->json(['message' => $this->cashierMessage($exception)], 422);
         }
 
         return response()->json([
@@ -974,8 +970,8 @@ class KasirPosController extends Controller
             return $request->expectsJson() ? response()->json(['message' => $message], 409) : back()->withErrors(['materials' => $message]);
         } catch (RuntimeException $exception) {
             return $request->expectsJson()
-                ? response()->json(['message' => $exception->getMessage()], app(PosCartService::class)->isLocked($trx->refresh()) ? 409 : 422)
-                : back()->withErrors(['materials' => $exception->getMessage()]);
+                ? response()->json(['message' => $this->cashierMessage($exception)], app(PosCartService::class)->isLocked($trx->refresh()) ? 409 : 422)
+                : back()->withErrors(['materials' => $this->cashierMessage($exception)]);
         }
         return $request->expectsJson() ? response()->json($result)
             : redirect()->route('kasir.pos.index', ['trx' => $id_transaksi]);
@@ -1006,9 +1002,9 @@ class KasirPosController extends Controller
                 : back()->withErrors(['racikan' => $message]);
         } catch (RuntimeException $exception) {
             if ($request->expectsJson()) {
-                return response()->json(['message' => $exception->getMessage()], $cart->isLocked($trx->refresh()) ? 409 : 422);
+                return response()->json(['message' => $this->cashierMessage($exception)], $cart->isLocked($trx->refresh()) ? 409 : 422);
             }
-            return back()->withErrors(['racikan' => $exception->getMessage()]);
+            return back()->withErrors(['racikan' => $this->cashierMessage($exception)]);
         }
         if ($request->expectsJson()) {
             return response()->json($result);
@@ -1045,9 +1041,9 @@ class KasirPosController extends Controller
                 : back()->withErrors(['racikan' => $message]);
         } catch (RuntimeException $exception) {
             if ($request->expectsJson()) {
-                return response()->json(['message' => $exception->getMessage()], $cart->isLocked($trx->refresh()) ? 409 : 422);
+                return response()->json(['message' => $this->cashierMessage($exception)], $cart->isLocked($trx->refresh()) ? 409 : 422);
             }
-            return back()->withErrors(['racikan' => $exception->getMessage()]);
+            return back()->withErrors(['racikan' => $this->cashierMessage($exception)]);
         }
         return $request->expectsJson()
             ? response()->json(['success' => true, 'resolved' => $trx->refresh()->racikan_pos_resolved_at !== null])
@@ -1161,7 +1157,7 @@ class KasirPosController extends Controller
             $detail = $service->addEresepItem($trx, $payload['id_item'], (int) ($payload['qty'] ?? 1));
             $this->refreshTotals($trx->refresh());
         } catch (\Throwable $exception) {
-            return response()->json(['message' => $exception->getMessage()], 422);
+            return response()->json(['message' => $this->cashierMessage($exception)], 422);
         }
 
         return response()->json([
@@ -1187,7 +1183,7 @@ class KasirPosController extends Controller
                 $this->refreshTotals($trx->refresh());
             });
         } catch (RuntimeException $exception) {
-            abort(409, $exception->getMessage());
+            abort(409, $this->cashierMessage($exception));
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
@@ -1421,4 +1417,14 @@ class KasirPosController extends Controller
 
         abort(403, 'Kasir record tidak ditemukan untuk user_id='.$user->id.'. Buat data kasirs terlebih dahulu.');
     }
+    /** Keep domain validation visible; storage/programming failures belong in the server log. */
+    private function cashierMessage(\Throwable $exception): string
+    {
+        if ($exception instanceof RuntimeException && ! $exception instanceof \PDOException) {
+            return $exception->getMessage();
+        }
+        report($exception);
+        return 'Transaksi belum dapat diproses. Muat ulang dan coba kembali; hubungi admin jika masalah berlanjut.';
+    }
+
 }

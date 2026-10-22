@@ -45,8 +45,12 @@ class ItemController extends Controller
             $query->where('is_active', $isActive === '1');
         }
 
+        $sort = $request->string('sort')->toString();
+        $sorting = ['price_asc' => ['harga_default', 'asc'], 'price_desc' => ['harga_default', 'desc'],
+            'stock_asc' => ['stok', 'asc'], 'stock_desc' => ['stok', 'desc']];
+        if (isset($sorting[$sort])) $query->orderBy(...$sorting[$sort]);
         $items = $query
-            ->orderBy('nama_item')
+            ->orderBy('nama_item')->orderBy('id_item')
             ->paginate(10)
             ->withQueryString();
 

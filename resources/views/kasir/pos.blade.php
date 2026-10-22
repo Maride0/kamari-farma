@@ -311,7 +311,7 @@
                             @endphp
                             <div class="rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs shadow-sm">
                                 <div class="flex items-start justify-between gap-2">
-                                    <div class="text-slate-500">RME {{ $rme->id_rme }}</div>
+                                    <div class="text-slate-500">{{ $rme->id_rme }}</div>
                                     <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $badgeClass }}">
                                         {{ $badgeText }}
                                     </span>
@@ -774,7 +774,7 @@
                     return;
                 }
                 if (rmeDetailTitle) {
-                    rmeDetailTitle.textContent = `Detail Kunjungan - RME ${payload.id_rme || '-'}`;
+                    rmeDetailTitle.textContent = `Detail Kunjungan - ${payload.id_rme || '-'}`;
                 }
                 if (rmeDetailSubtitle) {
                     rmeDetailSubtitle.textContent = payload.status === 'final'

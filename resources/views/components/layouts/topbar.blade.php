@@ -16,7 +16,7 @@
                 <x-application-logo class="h-10 w-20 shrink-0 sm:w-24" />
             @endif
             <div>
-                <p class="text-sm font-semibold text-slate-900">{{ $title ?? 'Kasir' }}</p>
+                {{-- Page titles remain in the main content; keep the profile/navigation bar compact. --}}
                 <p class="text-xs text-slate-500">{{ $roleLabel }}</p>
             </div>
         </div>

@@ -29,12 +29,22 @@ class AdminLedgerPdfTest extends TestCase
         $html = $this->get(route('admin.laporan.buku-besar', $filters))->assertOk()->assertSee('Cetak PDF')->getContent();
         $dom = new \DOMDocument;
         @$dom->loadHTML($html);
-        $links = (new \DOMXPath($dom))->query('//a[normalize-space(.)="Cetak PDF"]');
-        $this->assertSame(1, $links->length);
-        parse_str(parse_url($links->item(0)->getAttribute('href'), PHP_URL_QUERY), $query);
-        unset($filters['page']);
-        $this->assertEquals($filters, $query);
-        $this->get(route('admin.laporan.buku-besar'))->assertOk()->assertDontSee('Cetak PDF');
+        $forms = (new \DOMXPath($dom))->query('//form[@target="_blank"]');
+        $this->assertSame(1, $forms->length);
+        $form = $forms->item(0);
+        $this->assertSame(route('admin.laporan.buku-besar.cetak'), $form->getAttribute('action'));
+        foreach (['from', 'to', 'q'] as $key) {
+            $input = (new \DOMXPath($dom))->query('.//input[@name="'.$key.'"]', $form)->item(0);
+            $this->assertSame($filters[$key], $input->getAttribute('value'));
+        }
+        $this->get(route('admin.laporan.buku-besar'))->assertOk()->assertSee('Cetak PDF');
+    }
+
+    public function test_pdf_requires_explicit_valid_period(): void
+    {
+        foreach ([[], ['from' => '2026-10-31', 'to' => '2026-10-01'], ['from' => 'bad', 'to' => '2026-10-01']] as $dates) {
+            $this->getJson(route('admin.laporan.buku-besar.cetak', ['kode_akun' => '111'] + $dates))->assertUnprocessable();
+        }
     }
 
     #[DataProvider('roles')]
@@ -68,7 +78,7 @@ class AdminLedgerPdfTest extends TestCase
             ->assertRedirect(route('admin.laporan.buku-besar'))->assertSessionHasErrors('kode_akun');
         $this->getJson(route('admin.laporan.buku-besar.cetak', ['kode_akun' => 'MISSING']))->assertUnprocessable()->assertJsonValidationErrors('kode_akun');
         $this->getJson(route('admin.laporan.buku-besar.cetak', ['kode_akun' => ['111']]))->assertUnprocessable();
-        $response = $this->get(route('admin.laporan.buku-besar.cetak', ['kode_akun' => '111']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $response = $this->get(route('admin.laporan.buku-besar.cetak', ['kode_akun' => '111', 'from' => '2026-10-01', 'to' => '2026-10-31']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $response->getContent());
         $this->assertStringContainsString('buku-besar.pdf', $response->headers->get('Content-Disposition'));
     }

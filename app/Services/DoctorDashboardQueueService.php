@@ -51,7 +51,7 @@ class DoctorDashboardQueueService
         return match ($registration->queue_status) {
             VisitRegistration::QUEUE_CALLED => 'Dipanggil',
             VisitRegistration::QUEUE_IN_SERVICE => 'Sedang Diperiksa',
-            default => 'Menunggu',
+            default => 'Menunggu Dipanggil',
         };
     }
 }

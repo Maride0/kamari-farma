@@ -5,9 +5,19 @@
                 <h2 class="text-xl font-semibold text-slate-800">Buku Besar</h2>
                 <p class="text-xs text-slate-500">Mutasi dan saldo akun per periode.</p>
             </div>
-            @if ($selectedCoa)
-                <a href="{{ route('admin.laporan.buku-besar.cetak', array_filter($filters, static fn ($value) => $value !== null && $value !== '')) }}" target="_blank" rel="noopener" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Cetak PDF</a>
-            @endif
+            <details class="relative">
+                <summary class="cursor-pointer rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Cetak PDF</summary>
+                <form method="GET" action="{{ route('admin.laporan.buku-besar.cetak') }}" target="_blank" class="mt-3 grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-3">
+                    <label class="text-sm">Akun<select name="kode_akun" required class="mt-1 w-full rounded-lg border-slate-300">
+                        <option value="">Pilih akun</option>
+                        @foreach ($coas as $coa)<option value="{{ $coa->kode_akun }}" @selected(($filters['kode_akun'] ?? '') === $coa->kode_akun)>{{ $coa->kode_akun }} — {{ $coa->nama_akun }}</option>@endforeach
+                    </select></label>
+                    <label class="text-sm">Dari<input type="date" name="from" required value="{{ $filters['from'] ?? now()->startOfMonth()->toDateString() }}" class="mt-1 w-full rounded-lg border-slate-300"></label>
+                    <label class="text-sm">Sampai<input type="date" name="to" required value="{{ $filters['to'] ?? now()->toDateString() }}" class="mt-1 w-full rounded-lg border-slate-300"></label>
+                    <input type="hidden" name="q" value="{{ $filters['q'] ?? '' }}">
+                    <button class="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">Buka PDF</button>
+                </form>
+            </details>
         </div>
     </x-slot>
 

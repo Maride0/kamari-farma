@@ -5,7 +5,7 @@
     @endphp
     @continue($state?->is_removed)
     <tr class="hover:bg-slate-50" data-racikan-group>
-        <td colspan="5" class="px-4 py-2 text-sm font-semibold text-slate-800">RACIKAN: {{ $ingredients->first()['racikan_name'] }} <span class="ml-2 inline-flex rounded bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">E-RESEP</span></td>
+        <td colspan="5" class="px-4 py-2 text-sm font-semibold text-slate-800">RACIKAN: {{ $ingredients->first()['racikan_name'] }} <span class="ml-2 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">E-RESEP</span></td>
         <td class="px-4 py-2 text-right whitespace-nowrap">
             @if ($state && ! $cartEditingDisabled)
                 <form method="POST" action="{{ route('kasir.pos.racikan.remove', [$selected->id_transaksi, $groupId]) }}">

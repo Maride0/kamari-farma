@@ -15,6 +15,9 @@ class GeneralJournalPdfLayoutTest extends TestCase
         $admin = view('admin.laporan.jurnal-umum-pdf', $document)->render();
         $cashier = view('kasir.laporan.jurnal-umum-pdf', $document)->render();
         $this->assertSame($admin, $cashier);
+        foreach (['Jenis Jurnal:', 'Pasien:', 'Dokter:', 'No. Transaksi:', 'Tanggal Pembayaran:', 'Invoice / Order:'] as $metadata) {
+            $this->assertStringNotContainsString($metadata, $admin);
+        }
         foreach (['display: table-header-group', 'display: table-row-group', 'page-break-after: avoid',
             'break-after: avoid', 'page-break-inside: avoid', 'break-inside: avoid', '@page :first',
             'Tanggal', 'Kode Akun dan Keterangan', 'Referensi', 'Debit', 'Kredit', 'Periode: 01/10/2026 s/d 31/10/2026'] as $text) {

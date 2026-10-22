@@ -21,7 +21,7 @@
         $mutedClass = $editable ? '' : 'bg-slate-50 text-slate-500';
     @endphp
 
-    <x-ui.page-header title="Catat Rekam Medis" subtitle="RME ID {{ $rme->id_rme }}">
+    <x-ui.page-header title="Catat Rekam Medis" subtitle="{{ $rme->id_rme }}">
         <x-slot name="actions">
             @if ($status === 'final')
                 <x-ui.badge variant="success">FINAL</x-ui.badge>
