@@ -160,14 +160,14 @@ class DemoSeederReadinessTest extends TestCase
             $this->assertSame('411', $item->kode_akun_pendapatan);
             $this->assertTrue($item->is_active);
             $this->assertGreaterThan(0, $item->harga_default);
-            $this->assertGreaterThan(0, $item->stok);
+            $this->assertSame(1000, $item->stok);
             $this->assertSame(1, $item->itemUnits()->where('is_default', true)->count());
         }
         foreach (['OBT039' => ['PARACETAMOL 500 MG TABLET', 1000], 'OBT040' => ['CTM', 500]] as $id => [$name, $price]) {
             $item = Item::findOrFail($id);
             $this->assertSame($name, $item->nama_item);
             $this->assertSame($price, $item->harga_default);
-            $this->assertSame(50, $item->stok);
+            $this->assertSame(1000, $item->stok);
             $this->assertSame('tablet', $item->satuan);
             $this->assertSame('tablet', $item->prescriptionUnitCode());
         }
@@ -176,6 +176,7 @@ class DemoSeederReadinessTest extends TestCase
             $item = Item::findOrFail($id);
             $this->assertSame($account, $item->kode_akun_pendapatan);
             $this->assertSame('jasa', $item->tipe_item);
+            $this->assertSame(0, $item->stok);
             $this->assertSame('unit', $item->sellingUnit()->satuan->kode);
         }
         foreach (['ITM001' => ['Masker Nebulizer Dewasa', 'pcs', 15000, '417'],
@@ -188,7 +189,7 @@ class DemoSeederReadinessTest extends TestCase
             $this->assertSame($price, $item->harga_default);
             $this->assertSame($account, $item->kode_akun_pendapatan);
             $this->assertTrue($item->is_active);
-            $this->assertSame(20, $item->stok);
+            $this->assertSame(1000, $item->stok);
             $this->assertSame($unit, $item->materialUnitCode());
             $this->assertSame(1, $item->sellingUnit()->factor_to_base);
             $this->assertSame(1, $item->itemUnits()->count());

@@ -57,8 +57,7 @@ class ItemUnitSeederTest extends TestCase
             $item = Item::findOrFail($id);
             $this->assertSame($unit, $item->satuan);
             $this->assertSame($prices[$id], (int) $item->harga_default);
-            $baseUnit = in_array($id, ['OBT011', 'OBT023', 'OBT025'], true) ? 'non-tablet' : 'tablet';
-            $this->assertSame($baseUnit === 'tablet' ? 500 : 50, (int) $item->stok);
+            $this->assertSame(1000, (int) $item->stok);
         }
 
         $deferred = [
@@ -91,7 +90,7 @@ class ItemUnitSeederTest extends TestCase
         }
     }
 
-    public function test_all_tablet_base_medicines_seed_500_without_changing_prices_units_or_factors(): void
+    public function test_all_tablet_base_medicines_seed_1000_without_changing_prices_units_or_factors(): void
     {
         (new ItemSeeder())->run();
         (new ItemUnitSeeder())->run();
@@ -105,7 +104,7 @@ class ItemUnitSeederTest extends TestCase
 
         foreach ($tabletBase as $id) {
             $item = Item::findOrFail($id);
-            $this->assertSame(500, (int) $item->stok, $id);
+            $this->assertSame(1000, (int) $item->stok, $id);
             $this->assertNotNull($item->itemUnits()->where('factor_to_base', 1)->whereHas('satuan', fn ($q) => $q->where('kode', 'tablet'))->first(), $id);
         }
 
@@ -117,7 +116,7 @@ class ItemUnitSeederTest extends TestCase
         $this->assertSame(15, (int) Item::findOrFail('OBT009')->itemUnits()->whereHas('satuan', fn ($q) => $q->where('kode', 'strip'))->value('factor_to_base'));
 
         foreach (['OBT001', 'OBT003', 'OBT005', 'OBT006', 'OBT007', 'OBT011', 'OBT012', 'OBT014', 'OBT016', 'OBT021', 'OBT023', 'OBT024', 'OBT025', 'OBT026', 'OBT028', 'OBT029', 'OBT030', 'OBT031', 'OBT033', 'OBT036'] as $id) {
-            $this->assertSame(50, (int) Item::findOrFail($id)->stok, $id);
+            $this->assertSame(1000, (int) Item::findOrFail($id)->stok, $id);
         }
     }
 
@@ -140,7 +139,7 @@ class ItemUnitSeederTest extends TestCase
             $this->assertSame($expected['name'], $item->nama_item);
             $this->assertSame('botol', $item->satuan);
             $this->assertSame($expected['price'], (int) $item->harga_default);
-            $this->assertSame(50, (int) $item->stok);
+            $this->assertSame(1000, (int) $item->stok);
 
             $base = $item->itemUnits()->where('factor_to_base', 1)->whereHas('satuan', fn ($q) => $q->where('kode', 'botol'))->first();
             $default = $item->itemUnits()->where('is_default', true)->firstOrFail();

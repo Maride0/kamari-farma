@@ -48,8 +48,8 @@ class RacikanPosMasterSeeder extends Seeder
             $packaging ??= Item::create([
                 'id_item' => RacikanPosComponentService::PACKAGING_ITEM_ID,
                 'nama_item' => 'Kertas Perkamen', 'tipe_item' => 'lainnya', 'satuan' => 'lembar',
-                // Approved price; 20 sheets is the existing small lainnya demo-stock convention.
-                'harga_default' => 500, 'stok' => 20, 'kode_akun_pendapatan' => '416', 'is_active' => true,
+                // Demo starting stock: 1000 base sheets, not selling packages.
+                'harga_default' => 500, 'stok' => 1000, 'kode_akun_pendapatan' => '416', 'is_active' => true,
             ]);
             if ($packaging->tipe_item !== 'lainnya' || strtolower(trim($packaging->nama_item)) !== 'kertas perkamen') {
                 throw new RuntimeException('Identitas ITM005 sudah digunakan untuk Item lain.');

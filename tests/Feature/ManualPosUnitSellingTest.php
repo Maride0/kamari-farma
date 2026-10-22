@@ -155,7 +155,7 @@ class ManualPosUnitSellingTest extends TestCase
         $this->switch($row, 'kaplet')->assertSessionHasNoErrors();
         $this->post(route('kasir.pos.items.qty', [$this->trx->id_transaksi, $row->id_detail]), ['qty' => 2])->assertSessionHasNoErrors();
         app(TransaksiPostingService::class)->finalize($this->trx->refresh());
-        $this->assertSame(48, Item::findOrFail('OBT023')->stok);
+        $this->assertSame(998, Item::findOrFail('OBT023')->stok);
         $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk()->assertDontSee('data-manual-unit-select', false);
     }
 
@@ -190,7 +190,7 @@ class ManualPosUnitSellingTest extends TestCase
         $this->assertNotEmpty($journal);
         $this->assertEquals($journal->where('posisi_dr_cr', 'D')->sum('nominal'), $journal->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertEquals(794, $journal->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
-        $this->assertSame(49, Item::findOrFail('OBT023')->stok);
+        $this->assertSame(999, Item::findOrFail('OBT023')->stok);
     }
 
     public function test_selector_is_only_rendered_for_editable_manual_approved_rows(): void

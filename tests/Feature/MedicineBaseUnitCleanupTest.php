@@ -41,7 +41,7 @@ class MedicineBaseUnitCleanupTest extends TestCase
             $item = Item::with('itemUnits.satuan')->findOrFail($id);
             $this->assertSame($code, $item->satuan, $id);
             $this->assertSame($price, $item->harga_default, $id);
-            $this->assertSame(50, $item->stok, $id);
+            $this->assertSame(1000, $item->stok, $id);
             $this->assertCount(1, $item->itemUnits->where('factor_to_base', 1));
             $this->assertCount(1, $item->itemUnits->where('is_default', true));
             $this->assertSame($code, $item->baseUnit()->satuan->kode);
@@ -137,7 +137,7 @@ class MedicineBaseUnitCleanupTest extends TestCase
         app(TransaksiPostingService::class)->finalize($trx->refresh());
         foreach (self::EXPECTED as $id => [$code, $price]) {
             $item = Item::findOrFail($id);
-            $this->assertSame(49, $item->stok);
+            $this->assertSame(999, $item->stok);
             $this->assertSame($price, $item->harga_default);
         }
     }

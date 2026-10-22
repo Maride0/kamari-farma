@@ -65,7 +65,7 @@ class ItemSeeder extends Seeder
             ['nama' => 'ALLERON 4 MG STRIP 10 TABLET', 'harga' => 3402, 'tipe' => 'obat'],
             ['nama' => 'FUROSEMIDE YARINDO 40 MG TABLET', 'harga' => 567, 'tipe' => 'obat'],
             // Canonical demo medicines, mirrored from the configured Item master.
-            ['nama' => 'PARACETAMOL 500 MG TABLET', 'harga' => 1000, 'tipe' => 'obat', 'satuan' => 'tablet', 'stok' => 50],
+            ['nama' => 'PARACETAMOL 500 MG TABLET', 'harga' => 1000, 'tipe' => 'obat', 'satuan' => 'tablet'],
             ['nama' => 'CTM', 'harga' => 500, 'tipe' => 'obat', 'satuan' => 'tablet'],
             ['nama' => 'KONSULTASI DOKTER', 'harga' => 200000, 'tipe' => 'jasa'],
             ['nama' => 'TINDAKAN: NEBULIZER', 'harga' => 35000, 'tipe' => 'jasa'],
@@ -152,7 +152,7 @@ class ItemSeeder extends Seeder
             ];
 
             if ($hasStokColumn) {
-                $payload['stok'] = $item['stok'] ?? $this->defaultStok($tipe, $item['nama']);
+                $payload['stok'] = $this->defaultStok($tipe);
             }
 
             Item::updateOrCreate(
@@ -171,25 +171,10 @@ class ItemSeeder extends Seeder
         return $tipe === 'lainnya' ? '417' : '411';
     }
 
-    private function defaultStok(string $tipe, string $name): int
+    /** Demo inventory is stored in base physical units, never selling packages. */
+    private function defaultStok(string $tipe): int
     {
-        if ($tipe === 'obat' && $this->isTabletBase($name)) {
-            return 500;
-        }
-
-        return match ($tipe) {
-            'obat' => 50,
-            'jasa' => 0,
-            'lainnya' => 20,
-            default => 0,
-        };
-    }
-
-    private function isTabletBase(string $name): bool
-    {
-        $upper = strtoupper($name);
-
-        return str_contains($upper, 'TABLET') || preg_match('/\bTAB\b/', $upper) === 1;
+        return in_array($tipe, ['obat', 'lainnya'], true) ? 1000 : 0;
     }
 
     private function formatId(string $tipe, int $index): string
