@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\Coa;
 use App\Models\CoaHeader;
+use App\Models\Setting;
 use App\Models\User;
 use Database\Seeders\CoaHeaderSeeder;
 use Database\Seeders\CoaSeeder;
 use Database\Seeders\RacikanPosMasterSeeder;
+use Database\Seeders\SettingSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -168,13 +170,14 @@ class CoaMasterCleanupTest extends TestCase
         $this->seed([CoaSeeder::class, RacikanPosMasterSeeder::class]);
         $names = [
             '111' => 'Kas / Bank', '112' => 'Bank', '113' => 'Dana QRIS dalam Settlement',
-            '212' => 'Utang Jasa Dokter', '213' => 'PPN Keluaran', '411' => 'Penjualan Obat',
+            '212' => 'Utang Jasa Dokter', '411' => 'Penjualan Obat',
             '412' => 'Pendapatan Jasa Konsultasi', '413' => 'Pendapatan Jasa Laboratorium',
             '414' => 'Potongan Penjualan', '415' => 'Pendapatan Jasa Racik', '416' => 'Penjualan Bahan Kemasan',
             '417' => 'Penjualan Bahan/Alat Medis', '418' => 'Pendapatan Tindakan Medis',
             '511' => 'Beban Komisi Dokter', '521' => 'Beban MDR QRIS',
         ];
-        $this->assertSame(15, Coa::count());
+        $this->assertSame(14, Coa::count());
+        $this->assertDatabaseMissing('coas', ['kode_akun' => '213']);
         foreach ($names as $code => $name) {
             $account = Coa::with('header')->findOrFail((string) $code);
             $this->assertSame($name, $account->nama_akun);
@@ -191,6 +194,15 @@ class CoaMasterCleanupTest extends TestCase
             'nama_akun' => $discount->nama_akun, 'tipe' => $discount->tipe, 'status' => 'aktif', 'header_id' => $discount->header_id,
         ])->assertSessionHasNoErrors();
         $this->assertSame('D', $discount->fresh()->normalBalance());
+    }
+
+    public function test_setting_defaults_do_not_reintroduce_obsolete_ppn_configuration(): void
+    {
+        $this->seed(SettingSeeder::class);
+
+        foreach (['vat_percent', 'price_tax_mode', 'coa_ppn_keluaran_code'] as $key) {
+            $this->assertFalse(Setting::where('key', $key)->exists());
+        }
     }
 
     public function test_dropdown_contains_the_exact_subcategories_and_supports_custom_revenue_names(): void

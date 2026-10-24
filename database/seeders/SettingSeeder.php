@@ -18,8 +18,6 @@ class SettingSeeder extends Seeder
             'apoteker_penanggung_jawab_name' => 'apt. Septa Rahmadini, S. Farm',
             'apoteker_sipa' => '446.08/125-DPMPTSP/OL/2024',
             'apoteker_stra' => 'CL00001008980586',
-            'vat_percent' => '11',
-            'price_tax_mode' => 'exclusive',
             'doctor_fee_percent' => '60',
             'qris_mdr_percent' => '0.007',
             'coa_kas_code' => '111',
@@ -28,7 +26,6 @@ class SettingSeeder extends Seeder
             'coa_mdr_qris_code' => '521',
             'coa_kas_bank_code' => '111',
             'coa_penjualan_obat_code' => '411',
-            'coa_ppn_keluaran_code' => '213',
             'coa_pendapatan_jasa_dokter_code' => '412',
             'coa_utang_jasa_dokter_code' => '212',
         ];

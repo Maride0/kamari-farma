@@ -70,11 +70,6 @@ class CoaSeeder extends Seeder
                 'normal_balance_override' => 'D',
             ],
             [
-                'kode_akun' => '213',
-                'nama_akun' => 'PPN Keluaran',
-                'tipe' => 'kewajiban',
-            ],
-            [
                 'kode_akun' => '212',
                 'nama_akun' => 'Utang Jasa Dokter',
                 'tipe' => 'kewajiban',
