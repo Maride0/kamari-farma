@@ -184,7 +184,6 @@
         <h1>LAPORAN JURNAL UMUM</h1>
     </div>
     <p>Periode: {{ $periodLabel }}</p>
-    <p>(Dalam Rupiah)</p>
 
     <table>
         <thead>
