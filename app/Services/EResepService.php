@@ -2,91 +2,24 @@
 
 namespace App\Services;
 
-use App\Models\Dokter;
 use App\Models\DetailTransaksi;
+use App\Models\Dokter;
 use App\Models\EResep;
 use App\Models\EResepItem;
 use App\Models\EResepRacikan;
-use App\Models\EResepRacikanIngredient;
 use App\Models\Item;
 use App\Models\Rme;
-use App\Models\TransaksiPenjualan;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Support\Collection;
 use RuntimeException;
 
 class EResepService
 {
     public function deleteDrafts(array $ids, Dokter $dokter): int
     {
-        $ids = array_values(array_unique(array_filter(
-            array_map(static fn ($id) => trim((string) $id), $ids),
-            static fn (string $id) => $id !== ''
-        )));
-        sort($ids, SORT_STRING);
-
-        if ($ids === []) {
-            throw new RuntimeException('Pilih minimal 1 e-Resep.');
-        }
-
-        return DB::transaction(function () use ($ids, $dokter) {
-            $ereceps = EResep::query()
-                ->whereIn('id_eresep', $ids)
-                ->orderBy('id_eresep')
-                ->lockForUpdate()
-                ->get();
-
-            if ($ereceps->count() !== count($ids)) {
-                throw new RuntimeException('Sebagian e-Resep tidak ditemukan. Tidak ada data yang dihapus.');
-            }
-
-            $rmeIds = $ereceps->pluck('id_rme')
-                ->filter()
-                ->unique()
-                ->sort()
-                ->values();
-            $rmes = Rme::query()
-                ->whereIn('id_rme', $rmeIds)
-                ->orderBy('id_rme')
-                ->lockForUpdate()
-                ->get()
-                ->keyBy('id_rme');
-
-            foreach ($ereceps as $eresep) {
-                $rme = $eresep->id_rme ? $rmes->get($eresep->id_rme) : null;
-
-                if (! $rme) {
-                    throw new RuntimeException('e-Resep tanpa RME tidak dapat dihapus.');
-                }
-
-                $this->ensureDoctorOwnsRme($rme, $dokter);
-
-                if ($eresep->status_eresep !== 'draft') {
-                    throw new RuntimeException('e-Resep final tidak dapat dihapus.');
-                }
-
-                $this->ensureRmeAllowsPrescriptionChanges($rme);
-
-                if (TransaksiPenjualan::where('id_eresep', $eresep->id_eresep)->exists()) {
-                    throw new RuntimeException('e-Resep tidak dapat dihapus karena sudah terhubung ke transaksi penjualan.');
-                }
-
-                if (DetailTransaksi::whereIn(
-                    'eresep_item_id',
-                    $eresep->items()->select('id')
-                )->exists()) {
-                    throw new RuntimeException('e-Resep tidak dapat dihapus karena itemnya sudah terhubung ke transaksi penjualan.');
-                }
-            }
-
-            foreach ($ereceps as $eresep) {
-                $eresep->delete();
-            }
-
-            return $ereceps->count();
-        });
+        throw new RuntimeException('e-Resep merupakan riwayat klinis dan tidak dapat dihapus.');
     }
 
     public function createFromFinalRme(Rme $rme, Dokter $dokter): EResep
@@ -107,6 +40,7 @@ class EResepService
                     $existing->id_pasien = $rme->id_pasien;
                     $existing->save();
                 }
+
                 return $existing->refresh();
             }
 
@@ -223,7 +157,9 @@ class EResepService
             }
 
             foreach ($eresep->racikans()->withCount('ingredients')->get() as $racikan) {
-                foreach ($racikan->ingredients as $ingredient) app(RacikanDoseCalculator::class)->validateSnapshot($ingredient);
+                foreach ($racikan->ingredients as $ingredient) {
+                    app(RacikanDoseCalculator::class)->validateSnapshot($ingredient);
+                }
                 if ((float) $racikan->qty_hasil <= 0 || trim((string) $racikan->satuan_hasil_snapshot) === '' || $racikan->ingredients_count < 1) {
                     throw new RuntimeException('Setiap racikan harus memiliki hasil dan minimal 1 bahan.');
                 }
@@ -324,7 +260,9 @@ class EResepService
         $rows = [];
         $seen = [];
         foreach (array_values($ingredients) as $index => $payload) {
-            if (! is_array($payload)) throw new RuntimeException('Bahan racikan tidak valid.');
+            if (! is_array($payload)) {
+                throw new RuntimeException('Bahan racikan tidak valid.');
+            }
             $ingredientId = $payload['ingredient_id'] ?? null;
             $stored = null;
             if ($ingredientId !== null && $ingredientId !== '') {
@@ -333,7 +271,9 @@ class EResepService
                     throw new RuntimeException('Identitas bahan racikan tidak valid.');
                 }
                 $ingredientId = (int) $ingredientId;
-                if (isset($seen[$ingredientId])) throw new RuntimeException('Identitas bahan racikan tidak boleh duplikat.');
+                if (isset($seen[$ingredientId])) {
+                    throw new RuntimeException('Identitas bahan racikan tidak boleh duplikat.');
+                }
                 $seen[$ingredientId] = true;
                 $stored = $existing?->get($ingredientId);
                 if (! $stored) {
@@ -344,7 +284,9 @@ class EResepService
             }
 
             $itemId = trim((string) ($payload['id_item'] ?? ''));
-            if ($itemId === '') throw new RuntimeException('Bahan racikan tidak valid.');
+            if ($itemId === '') {
+                throw new RuntimeException('Bahan racikan tidak valid.');
+            }
             if ($stored && $itemId !== $stored->id_item) {
                 throw new RuntimeException('Untuk mengganti obat, hapus bahan lama dan tambahkan bahan baru.');
             }
@@ -377,9 +319,13 @@ class EResepService
                     throw new RuntimeException('Satuan dosis racikan harus MG.');
                 }
                 foreach (['strength_value_snapshot', 'strength_unit_snapshot', 'strength_denominator_snapshot'] as $field) {
-                    if (array_key_exists($field, $payload)) throw new RuntimeException('Snapshot kekuatan ditentukan oleh server.');
+                    if (array_key_exists($field, $payload)) {
+                        throw new RuntimeException('Snapshot kekuatan ditentukan oleh server.');
+                    }
                 }
-                if (array_key_exists('qty', $payload)) throw new RuntimeException('Jumlah fisik racikan terstruktur dihitung oleh server.');
+                if (array_key_exists('qty', $payload)) {
+                    throw new RuntimeException('Jumlah fisik racikan terstruktur dihitung oleh server.');
+                }
                 $structured = [
                     'dose_value' => $calculator->positiveDose($payload['dose_value'] ?? null),
                     'dose_unit' => 'MG',
@@ -390,7 +336,9 @@ class EResepService
                 $qty = $calculator->cache($structured['dose_value'], $structured['strength_value_snapshot']);
             } else {
                 foreach (\App\Models\EResepRacikanIngredient::STRUCTURED_FIELDS as $field) {
-                    if (isset($payload[$field])) throw new RuntimeException('Bahan lama tetap menggunakan jumlah fisik tersimpan.');
+                    if (isset($payload[$field])) {
+                        throw new RuntimeException('Bahan lama tetap menggunakan jumlah fisik tersimpan.');
+                    }
                 }
                 $qty = $this->positiveDecimal($payload['qty'] ?? $stored->qty, 'Jumlah bahan racikan harus lebih besar dari 0.');
             }
@@ -419,22 +367,30 @@ class EResepService
             if ($id !== null) {
                 $ingredient = $existing->get($id);
                 $ingredient->fill($data);
-                if ($ingredient->isDirty()) $ingredient->save();
+                if ($ingredient->isDirty()) {
+                    $ingredient->save();
+                }
                 $retained[] = $id;
             } else {
                 $racikan->ingredients()->create($data);
             }
         }
         foreach ($existing as $id => $ingredient) {
-            if (! in_array($id, $retained, true)) $ingredient->delete();
+            if (! in_array($id, $retained, true)) {
+                $ingredient->delete();
+            }
         }
     }
 
     private function positiveOutputQuantity(mixed $value, string $message): string
     {
-        if (! is_numeric($value)) throw new RuntimeException($message);
+        if (! is_numeric($value)) {
+            throw new RuntimeException($message);
+        }
         $decimal = \Brick\Math\BigDecimal::of((string) $value);
-        if ($decimal->isLessThanOrEqualTo(0) || $decimal->isGreaterThan('999999999.999')) throw new RuntimeException($message);
+        if ($decimal->isLessThanOrEqualTo(0) || $decimal->isGreaterThan('999999999.999')) {
+            throw new RuntimeException($message);
+        }
 
         return (string) $decimal->toScale(3, \Brick\Math\RoundingMode::HALF_UP);
     }

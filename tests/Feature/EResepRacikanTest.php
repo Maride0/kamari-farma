@@ -6,7 +6,6 @@ use App\Models\Coa;
 use App\Models\Dokter;
 use App\Models\EResep;
 use App\Models\EResepItem;
-use App\Models\EResepRacikan;
 use App\Models\Item;
 use App\Models\Pasien;
 use App\Models\Rme;
@@ -144,7 +143,7 @@ class EResepRacikanTest extends TestCase
         ]);
     }
 
-    public function test_deleting_draft_eresep_cascades_racikans_without_deleting_items(): void
+    public function test_draft_eresep_and_racikan_history_cannot_be_deleted(): void
     {
         [$doctor, $eresep, $items] = $this->prescription();
         $service = app(EResepService::class);
@@ -153,10 +152,16 @@ class EResepRacikanTest extends TestCase
         ]);
         $ingredientId = $racikan->ingredients->sole()->id;
 
-        $service->deleteDrafts([$eresep->id_eresep], $doctor);
+        try {
+            $service->deleteDrafts([$eresep->id_eresep], $doctor);
+            $this->fail('Draft e-Resep history was deleted.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('e-Resep merupakan riwayat klinis dan tidak dapat dihapus.', $exception->getMessage());
+        }
 
-        $this->assertDatabaseMissing('e_resep_racikans', ['id_racikan' => $racikan->id_racikan]);
-        $this->assertDatabaseMissing('e_resep_racikan_ingredients', ['id' => $ingredientId]);
+        $this->assertDatabaseHas('e_reseps', ['id_eresep' => $eresep->id_eresep]);
+        $this->assertDatabaseHas('e_resep_racikans', ['id_racikan' => $racikan->id_racikan]);
+        $this->assertDatabaseHas('e_resep_racikan_ingredients', ['id' => $ingredientId]);
         $this->assertDatabaseHas('items', ['id_item' => $items[0]->id_item]);
     }
 
@@ -323,6 +328,7 @@ class EResepRacikanTest extends TestCase
     private function doctor(string $suffix): Dokter
     {
         $user = \App\Models\User::factory()->create(['role' => 'dokter', 'status' => 'active', 'email_verified_at' => now()]);
+
         return Dokter::create(['id_dokter' => 'DR-'.$suffix.'-'.$this->nextId(), 'user_id' => $user->id, 'spesialisasi' => 'umum']);
     }
 

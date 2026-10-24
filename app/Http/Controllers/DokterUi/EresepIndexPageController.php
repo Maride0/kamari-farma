@@ -5,11 +5,8 @@ namespace App\Http\Controllers\DokterUi;
 use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\EResep;
-use App\Services\EResepService;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
-use RuntimeException;
 
 class EresepIndexPageController extends Controller
 {
@@ -49,27 +46,6 @@ class EresepIndexPageController extends Controller
             'keyword' => $keyword,
             'dokter' => $dokter,
         ]);
-    }
-
-    public function bulkDelete(Request $request, EResepService $service): RedirectResponse
-    {
-        $dokter = $this->currentDokter();
-        if (! $dokter) {
-            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
-        }
-
-        $payload = $request->validate([
-            'ids' => ['required', 'array'],
-            'ids.*' => ['string'],
-        ]);
-
-        try {
-            $deleted = $service->deleteDrafts($payload['ids'], $dokter);
-        } catch (RuntimeException $exception) {
-            return back()->withErrors(['eresep' => $exception->getMessage()]);
-        }
-
-        return back()->with('success', "{$deleted} e-Resep berhasil dihapus.");
     }
 
     private function currentDokter(): ?Dokter

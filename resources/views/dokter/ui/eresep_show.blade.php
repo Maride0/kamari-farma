@@ -13,7 +13,9 @@
             return $localized ? str_replace('.', ',', $number) : $number;
         };
         $isFinal = $status === 'final';
-        $editable = ! $isFinal && $eresep->rme?->status_rme === 'claimed';
+        $editable = ! $isFinal
+            && $eresep->rme?->status_rme === \App\Models\Rme::STATUS_CLAIMED
+            && $eresep->rme?->id_dokter === $dokter->id_dokter;
         if ($editable && session()->hasOldInput('ordinary_items_submitted')) {
             $items = collect(old('items', []))->map(fn ($row) => new \App\Models\EResepItem(array_merge($row, ['nama_item_snapshot' => $row['nama_item'] ?? null])));
         }
@@ -320,20 +322,7 @@
             </details>
         </x-ui.card>
 
-        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6">
-            <form
-                method="POST"
-                action="{{ route('dokter.ui.eresep.cancel', $eresep->id_eresep) }}"
-                onsubmit="return confirm('Batalkan e-Resep ini? Semua data resep akan dihapus.')"
-            >
-                @csrf
-                <button
-                    type="submit"
-                    class="inline-flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-5 py-2.5 text-sm font-semibold text-rose-700 shadow-sm transition-all hover:bg-rose-100 hover:shadow-md active:scale-[0.98]"
-                >
-                    Batalkan e-Resep
-                </button>
-            </form>
+        <div class="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-6">
             <div class="flex flex-wrap items-center gap-3">
                 <button
                     type="submit"

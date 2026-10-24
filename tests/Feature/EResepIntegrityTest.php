@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Dokter;
 use App\Models\EResep;
+use App\Models\EResepItem;
+use App\Models\Item;
 use App\Models\Pasien;
 use App\Models\Rme;
 use App\Services\EResepService;
@@ -28,6 +30,20 @@ class EResepIntegrityTest extends TestCase
         $service->updateDraft($eresep, $doctor, ['catatan' => 'Catatan'], null);
 
         $this->assertSame('Catatan', $eresep->refresh()->catatan);
+    }
+
+    public function test_authorized_doctor_can_update_claimed_rme_draft_through_http(): void
+    {
+        $doctor = $this->doctor('HTTP-OWNER');
+        $rme = $this->rme($doctor, Rme::STATUS_CLAIMED);
+        $eresep = app(EResepService::class)->createFromFinalRme($rme, $doctor);
+
+        $this->actingAs($doctor->user)
+            ->put(route('dokter.ui.eresep.update', $eresep), ['catatan' => 'Tersimpan dari RME aktif'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('Tersimpan dari RME aktif', $eresep->refresh()->catatan);
     }
 
     public function test_final_rme_rejects_new_draft_creation(): void
@@ -114,6 +130,60 @@ class EResepIntegrityTest extends TestCase
         $this->actingAs($other->user)
             ->get(route('dokter.ui.eresep.show', $eresep))
             ->assertForbidden();
+        $this->actingAs($other->user)
+            ->put(route('dokter.ui.eresep.update', $eresep), ['catatan' => 'Tidak boleh'])
+            ->assertForbidden();
+
+        $this->assertNull($eresep->refresh()->catatan);
+    }
+
+    public function test_final_prescription_cannot_be_updated_or_finalized_again(): void
+    {
+        $doctor = $this->doctor('FINAL-LOCK');
+        $rme = $this->rme($doctor, Rme::STATUS_CLAIMED);
+        $eresep = EResep::create([
+            'id_eresep' => 'ER-'.$this->nextId(),
+            'id_rme' => $rme->id_rme,
+            'id_pasien' => $rme->id_pasien,
+            'tgl_eresep' => now()->toDateString(),
+        ]);
+        $eresep->forceFill(['status_eresep' => 'final'])->save();
+
+        $this->actingAs($doctor->user)
+            ->put(route('dokter.ui.eresep.update', $eresep), ['catatan' => 'Tidak boleh'])
+            ->assertSessionHasErrors('eresep');
+        $this->post(route('dokter.ui.eresep.finalize', $eresep), ['catatan' => 'Tidak boleh'])
+            ->assertSessionHasErrors('eresep');
+
+        $this->assertSame('final', $eresep->refresh()->status_eresep);
+        $this->assertNull($eresep->catatan);
+    }
+
+    public function test_valid_claimed_rme_prescription_can_still_be_finalized(): void
+    {
+        $doctor = $this->doctor('FINALIZE');
+        $rme = $this->rme($doctor, Rme::STATUS_CLAIMED);
+        $eresep = app(EResepService::class)->createFromFinalRme($rme, $doctor);
+        \App\Models\Coa::create([
+            'kode_akun' => 'R4-REV', 'nama_akun' => 'Pendapatan R4', 'tipe' => 'pendapatan', 'status' => 'aktif',
+        ]);
+        $item = Item::create([
+            'id_item' => 'R4-DRUG', 'nama_item' => 'Obat R4', 'tipe_item' => 'obat',
+            'satuan' => 'tablet', 'harga_default' => 1000, 'stok' => 10,
+            'kode_akun_pendapatan' => 'R4-REV', 'is_active' => true,
+        ]);
+        EResepItem::create([
+            'id_eresep' => $eresep->id_eresep, 'id_item' => $item->id_item,
+            'nama_item_snapshot' => $item->nama_item, 'qty' => 1,
+        ]);
+
+        $this->actingAs($doctor->user)
+            ->post(route('dokter.ui.eresep.finalize', $eresep))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('final', $eresep->refresh()->status_eresep);
+        $this->assertDatabaseHas('e_resep_items', ['id_eresep' => $eresep->id_eresep, 'id_item' => $item->id_item]);
     }
 
     public function test_unassigned_internal_rme_prescription_is_forbidden(): void
@@ -133,9 +203,11 @@ class EResepIntegrityTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_broken_standalone_doctor_route_is_no_longer_exposed(): void
+    public function test_standalone_doctor_routes_are_no_longer_exposed(): void
     {
-        $this->assertFalse(Route::has('dokter.ui.eresep.store-standalone'));
+        foreach (['create', 'store-from-rme', 'store-from-pasien', 'cancel', 'bulkDelete'] as $action) {
+            $this->assertFalse(Route::has('dokter.ui.eresep.'.$action));
+        }
     }
 
     private function rme(Dokter $doctor, string $status): Rme

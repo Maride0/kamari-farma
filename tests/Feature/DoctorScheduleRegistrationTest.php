@@ -379,30 +379,17 @@ class DoctorScheduleRegistrationTest extends TestCase
         $this->assertLessThan(strpos($content, 'data-registration-id="'.$secondRegistration->id_registrasi.'"'), strpos($content, 'data-registration-id="'.$firstRegistration->id_registrasi.'"'));
     }
 
-    public function test_doctor_created_visit_requires_own_on_duty_identity_and_uses_actual_time(): void
+    public function test_doctor_cannot_create_visit_through_legacy_standalone_prescription_endpoint(): void
     {
         $doctor = $this->doctor();
-        $other = $this->doctor();
         $patient = $this->patient();
-        $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.store-from-pasien'), [
+        $response = $this->actingAs($doctor->user)->post('/dokter/ui/eresep/from-pasien', [
             'pasien_id' => $patient->id_pasien,
-        ])->assertSessionHasErrors('id_dokter');
+        ]);
+
+        $this->assertContains($response->getStatusCode(), [404, 405]);
         $this->assertDatabaseCount('rmes', 0);
-        $this->schedule($doctor);
-        $this->post(route('dokter.ui.eresep.store-from-pasien'), [
-            'pasien_id' => $patient->id_pasien, 'id_dokter' => $other->id_dokter,
-        ])->assertSessionHasErrors('id_dokter');
-        $this->assertDatabaseCount('rmes', 0);
-        $this->post(route('dokter.ui.eresep.store-from-pasien'), [
-            'pasien_id' => $patient->id_pasien, 'registered_at' => '2000-01-01', 'tgl_kunjungan' => '2000-01-01',
-        ])->assertSessionHasNoErrors();
-        $rme = Rme::firstOrFail();
-        $this->assertSame($doctor->id_dokter, $rme->id_dokter);
-        $this->assertSame(Rme::STATUS_DRAFT, $rme->status_rme);
-        $this->assertNull($rme->visitRegistration->started_at);
-        $this->assertSame('2026-09-14 09:00:00', $rme->registered_at->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-09-14', $rme->tgl_kunjungan->toDateString());
-        $this->assertDatabaseHas('e_reseps', ['id_rme' => $rme->id_rme]);
+        $this->assertDatabaseCount('e_reseps', 0);
     }
 
     public function test_schedule_changes_do_not_rewrite_registration_and_time_updates_are_rejected(): void

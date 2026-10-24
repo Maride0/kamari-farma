@@ -27,7 +27,6 @@ use App\Http\Controllers\ProfileController;
 
 use App\Http\Controllers\DokterUi\AntrianPageController;
 use App\Http\Controllers\DokterUi\DashboardPageController;
-use App\Http\Controllers\DokterUi\EresepCreatePageController;
 use App\Http\Controllers\DokterUi\EresepIndexPageController;
 use App\Http\Controllers\DokterUi\EResepPageController;
 use App\Http\Controllers\DokterUi\ItemJasaController;
@@ -245,15 +244,10 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
         Route::get('/items/materials', ItemMaterialController::class)->name('items.materials');
 
         Route::get('/eresep', [EresepIndexPageController::class, 'index'])->name('eresep.index');
-        Route::get('/eresep/create', [EresepCreatePageController::class, 'create'])->name('eresep.create');
-        Route::post('/eresep/bulk-delete', [EresepIndexPageController::class, 'bulkDelete'])->name('eresep.bulkDelete');
-        Route::post('/eresep/from-rme', [EresepCreatePageController::class, 'storeFromRme'])->name('eresep.store-from-rme');
-        Route::post('/eresep/from-pasien', [EresepCreatePageController::class, 'storeFromPasien'])->name('eresep.store-from-pasien');
         Route::get('/eresep/{eresep}/cetak', \App\Http\Controllers\DokterUi\PrescriptionPrintController::class)->name('eresep.print');
         Route::get('/eresep/{eresep}', [EResepPageController::class, 'show'])->name('eresep.show');
         Route::put('/eresep/{eresep}', [EResepPageController::class, 'update'])->name('eresep.update');
         Route::post('/eresep/{eresep}/finalize', [EResepPageController::class, 'finalize'])->name('eresep.finalize');
-        Route::post('/eresep/{id_eresep}/cancel', [EResepPageController::class, 'cancel'])->name('eresep.cancel');
         Route::post('/eresep/{eresep}/racikan', [EResepPageController::class, 'createRacikan'])->name('eresep.racikan.store');
         Route::put('/eresep/{eresep}/racikan/{racikan}', [EResepPageController::class, 'updateRacikan'])->name('eresep.racikan.update');
         Route::delete('/eresep/{eresep}/racikan/{racikan}', [EResepPageController::class, 'deleteRacikan'])->name('eresep.racikan.destroy');

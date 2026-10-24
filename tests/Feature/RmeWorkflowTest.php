@@ -37,34 +37,18 @@ class RmeWorkflowTest extends TestCase
         ]);
     }
 
-    public function test_doctor_standalone_workflow_creates_an_owned_draft_until_explicit_examination(): void
+    public function test_doctor_standalone_prescription_request_cannot_create_rme_or_draft(): void
     {
         $doctor = $this->doctor('A');
         $patient = $this->patient('A');
-        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-09-14 09:00:00', config('app.timezone')));
-        app(\App\Services\DoctorScheduleService::class)->save($doctor, [
-            'weekday' => 1, 'start_time' => '08:00', 'end_time' => '12:00',
-        ]);
 
-        $this->actingAs($doctor->user)->post(route('dokter.ui.eresep.store-from-pasien'), [
+        $response = $this->actingAs($doctor->user)->post('/dokter/ui/eresep/from-pasien', [
             'pasien_id' => $patient->id_pasien,
-        ])->assertRedirect();
-
-        $this->assertDatabaseHas('rmes', [
-            'id_pasien' => $patient->id_pasien,
-            'id_dokter' => $doctor->id_dokter,
-            'status_rme' => Rme::STATUS_DRAFT,
         ]);
-        $this->assertDatabaseHas('e_reseps', [
-            'id_pasien' => $patient->id_pasien,
-            'status_eresep' => 'draft',
-        ]);
-        $prescription = \App\Models\EResep::sole();
-        $this->assertNotNull($prescription->id_rme);
-        $this->assertSame($patient->id_pasien, $prescription->rme->id_pasien);
-        $this->assertSame($doctor->id_dokter, $prescription->rme->id_dokter);
-        $this->assertSame('internal', $prescription->source);
 
+        $this->assertContains($response->getStatusCode(), [404, 405]);
+        $this->assertDatabaseCount('rmes', 0);
+        $this->assertDatabaseCount('e_reseps', 0);
     }
 
     public function test_get_show_never_claims_a_draft(): void

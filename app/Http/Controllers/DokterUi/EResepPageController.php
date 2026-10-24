@@ -8,11 +8,11 @@ use App\Models\Dokter;
 use App\Models\EResep;
 use App\Models\EResepRacikan;
 use App\Services\EResepService;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Http\Request;
 use Illuminate\View\View;
 use RuntimeException;
 
@@ -88,28 +88,6 @@ class EResepPageController extends Controller
         return back()->with('success', 'e-Resep difinalkan.');
     }
 
-    public function cancel(string $id_eresep, EResepService $service): RedirectResponse
-    {
-        $dokter = $this->currentDokter();
-        if (! $dokter) {
-            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
-        }
-
-        $rmeId = EResep::whereKey($id_eresep)->value('id_rme');
-
-        try {
-            $service->deleteDrafts([$id_eresep], $dokter);
-        } catch (RuntimeException $exception) {
-            return back()->withErrors(['eresep' => $exception->getMessage()]);
-        }
-
-        $redirect = $rmeId
-            ? redirect()->route('dokter.ui.rme.show', $rmeId)
-            : redirect()->route('dokter.ui.eresep.index');
-
-        return $redirect->with('success', 'e-Resep berhasil dibatalkan.');
-    }
-
     public function createRacikan(Request $request, EResep $eresep, EResepService $service): RedirectResponse|JsonResponse
     {
         $dokter = $this->currentDokter();
@@ -128,12 +106,14 @@ class EResepPageController extends Controller
             if ($request->expectsJson()) {
                 return response()->json(['message' => $e->getMessage()], 422);
             }
+
             return back()->withInput()->withErrors(['racikan' => $e->getMessage()]);
         }
 
         if ($request->expectsJson()) {
             return response()->json(['message' => 'Racikan berhasil ditambahkan.']);
         }
+
         return back()->with('success', 'Racikan berhasil ditambahkan.');
     }
 
@@ -156,12 +136,14 @@ class EResepPageController extends Controller
             if ($request->expectsJson()) {
                 return response()->json(['message' => $e->getMessage()], 422);
             }
+
             return back()->withInput()->withErrors(['racikan' => $e->getMessage()]);
         }
 
         if ($request->expectsJson()) {
             return response()->json(['message' => 'Racikan berhasil diperbarui.']);
         }
+
         return back()->with('success', 'Racikan berhasil diperbarui.');
     }
 
@@ -182,12 +164,14 @@ class EResepPageController extends Controller
             if ($request->expectsJson()) {
                 return response()->json(['message' => $e->getMessage()], 422);
             }
+
             return back()->withErrors(['racikan' => $e->getMessage()]);
         }
 
         if ($request->expectsJson()) {
             return response()->json(['message' => 'Racikan berhasil dihapus.']);
         }
+
         return back()->with('success', 'Racikan berhasil dihapus.');
     }
 

@@ -6,25 +6,22 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\RmeDraftRequest;
 use App\Http\Requests\RmeFinalizeRequest;
 use App\Models\Dokter;
-use App\Models\EResep;
 use App\Models\Icd10Code;
 use App\Models\Item;
 use App\Models\Rme;
 use App\Models\RmeLayanan;
-use App\Services\RmeLayananMaterialService;
-use App\Services\RmeService;
-use App\Services\RmeMedicalHistoryService;
 use App\Services\ConsultationDurationService;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Http\Request;
-use Illuminate\Http\RedirectResponse;
+use App\Services\RmeLayananMaterialService;
+use App\Services\RmeMedicalHistoryService;
+use App\Services\RmeService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 use RuntimeException;
 
 class RmePageController extends Controller
@@ -213,44 +210,6 @@ class RmePageController extends Controller
         return back()->with('success', 'Bahan/alat habis pakai layanan diperbarui.');
     }
 
-    public function createEResep(Rme $rme): RedirectResponse
-    {
-        $dokter = $this->currentDokter();
-        if (! $dokter) {
-            abort(403, 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.');
-        }
-
-        if ($rme->id_dokter && $rme->id_dokter !== $dokter->id_dokter) {
-            return back()->withErrors(['eresep' => 'RME bukan milik dokter ini.']);
-        }
-
-        if (! Schema::hasColumn('e_reseps', 'source')) {
-            return back()->withErrors(['eresep' => 'Kolom source belum tersedia. Jalankan migrasi e-Resep terbaru.']);
-        }
-
-        $eresep = DB::transaction(function () use ($rme) {
-            $existing = EResep::where('id_rme', $rme->id_rme)->first();
-            if ($existing) {
-                return $existing->refresh();
-            }
-
-            $eresep = new EResep([
-                'id_eresep' => $this->generateId('ERSP'),
-                'id_rme' => $rme->id_rme,
-                'tgl_eresep' => now()->toDateString(),
-                'status_eresep' => 'draft',
-                'source' => 'internal',
-            ]);
-            $eresep->save();
-
-            return $eresep->refresh();
-        });
-
-        return redirect()
-            ->route('dokter.ui.eresep.show', $eresep)
-            ->with('success', 'e-Resep dibuat.');
-    }
-
     public function cancel(Rme $rme, RmeService $service): RedirectResponse
     {
         $dokter = $this->currentDokter();
@@ -267,11 +226,6 @@ class RmePageController extends Controller
         return redirect()
             ->route('dokter.ui.rme.index')
             ->with('success', 'Pemeriksaan berhasil dibatalkan.');
-    }
-
-    private function generateId(string $prefix): string
-    {
-        return $prefix.now()->format('YmdHis').Str::upper(Str::random(6));
     }
 
     private function hasLayananInput(\Illuminate\Http\Request $request): bool
