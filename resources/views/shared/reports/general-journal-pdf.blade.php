@@ -11,6 +11,13 @@
         }
     };
 
+    $periodLabel = match (true) {
+        ! $periodFrom && ! $periodTo => 'Semua tanggal',
+        ! $periodFrom => 'Sampai '.$formatPeriod($periodTo),
+        ! $periodTo => 'Sejak '.$formatPeriod($periodFrom),
+        default => $formatPeriod($periodFrom).' s/d '.$formatPeriod($periodTo),
+    };
+
     $formatAmount = function ($value) {
         if ($value === null || $value === '' || (float) $value == 0.0) return '-';
         $number = (float) $value;
@@ -193,7 +200,7 @@
 
         <div class="report-title">APOTEK KAMARI FARMA</div>
         <div class="report-title">LAPORAN JURNAL UMUM</div>
-        <div class="report-subtitle">Periode: {{ $formatPeriod($periodFrom) }} s/d {{ $formatPeriod($periodTo) }}</div>
+        <div class="report-subtitle">Periode: {{ $periodLabel }}</div>
         <div class="report-subtitle">(Dalam Rupiah)</div>
         <div class="header-separator"></div>
     </div>

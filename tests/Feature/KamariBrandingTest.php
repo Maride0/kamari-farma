@@ -94,10 +94,15 @@ class KamariBrandingTest extends TestCase
         ]);
         $pdf->render();
         $this->assertGreaterThanOrEqual(2, $pdf->getDomPDF()->getCanvas()->get_page_count());
-        $this->assertSame([[1, public_path('images/logo-kamari.png')]], $images);
         $bytes = $pdf->output();
         $this->assertStringStartsWith('%PDF-', $bytes);
-        $this->assertStringContainsString('/Subtype /Image', $bytes);
+        if ($kind === 'journal') {
+            $this->assertSame([], $images);
+            $this->assertStringNotContainsString('/Subtype /Image', $bytes);
+        } else {
+            $this->assertSame([[1, public_path('images/logo-kamari.png')]], $images);
+            $this->assertStringContainsString('/Subtype /Image', $bytes);
+        }
     }
 
     public static function reports(): array

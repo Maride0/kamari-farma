@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Services\GeneralJournalPdfLayout;
 use Dompdf\Canvas;
-use Dompdf\FontMetrics;
 use Tests\TestCase;
 
 class GeneralJournalPdfLayoutTest extends TestCase
@@ -108,6 +107,16 @@ class GeneralJournalPdfLayoutTest extends TestCase
         $this->assertFalse(\Illuminate\Support\Facades\Route::has('kasir.laporan.jurnal-umum.cetak'));
     }
 
+    public function test_open_ended_pdf_periods_never_render_dash_to_dash(): void
+    {
+        $document = self::document(1);
+        $document['filters']['from'] = null;
+        $document['filters']['to'] = null;
+        $html = view('admin.laporan.jurnal-umum-pdf', $document)->render();
+        $this->assertStringContainsString('Periode: Semua tanggal', $html);
+        $this->assertStringNotContainsString('Periode: - s/d -', $html);
+    }
+
     public function test_callbacks_skip_full_header_and_show_only_selected_period_type_and_page_identity(): void
     {
         $document = self::document();
@@ -118,7 +127,9 @@ class GeneralJournalPdfLayoutTest extends TestCase
         $canvas->shouldReceive('get_width')->andReturn(595.28);
         $canvas->shouldReceive('get_height')->andReturn(841.89);
         $drawn = [];
-        $canvas->shouldReceive('text')->andReturnUsing(function (...$args) use (&$drawn) { $drawn[] = $args[2]; });
+        $canvas->shouldReceive('text')->andReturnUsing(function (...$args) use (&$drawn) {
+            $drawn[] = $args[2];
+        });
         $metrics = $pdf->getDomPDF()->getFontMetrics();
         $callback(1, 3, $canvas, $metrics);
         $this->assertCount(2, $drawn);

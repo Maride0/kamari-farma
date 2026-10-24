@@ -3,27 +3,26 @@
 namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
-use App\Services\TransactionIdentityService;
-use App\Services\ClinicalSaleClaimService;
 use App\Models\DetailTransaksi;
 use App\Models\EResep;
 use App\Models\EResepItem;
 use App\Models\Item;
 use App\Models\Kasir;
-use App\Models\Dokter;
-use App\Models\Pasien;
 use App\Models\Pembayaran;
 use App\Models\Rme;
 use App\Models\TransaksiPenjualan;
+use App\Services\ClinicalSaleClaimService;
 use App\Services\Kasir\PosCartService;
-use App\Services\Kasir\RmeMaterialImportService;
 use App\Services\Kasir\RacikanIngredientImportService;
 use App\Services\Kasir\RacikanPosComponentService;
+use App\Services\Kasir\RmeMaterialImportService;
 use App\Services\PaymentService;
+use App\Services\TransactionIdentityService;
+use App\View\CashierError;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -120,7 +119,9 @@ class KasirPosController extends Controller
             try {
                 DB::transaction(function () use ($selected) {
                     $locked = app(ClinicalSaleClaimService::class)->lockTransaction($selected->id_transaksi);
-                    if (app(PosCartService::class)->isLocked($locked)) return;
+                    if (app(PosCartService::class)->isLocked($locked)) {
+                        return;
+                    }
                     $rme = $locked->id_rme ? Rme::find($locked->id_rme) : null;
                     if ($rme?->status_rme === Rme::STATUS_FINAL
                         && ($rme->layanan()->whereHas('materials')->exists()
@@ -265,6 +266,7 @@ class KasirPosController extends Controller
                         // Existing processed transaction may be opened, never reconstructed.
                         $kasir->active_transaksi_id = $trx->id_transaksi;
                         $kasir->save();
+
                         return [$trx, 'Transaksi kunjungan ini sudah difinalisasi dan dibuka dalam mode hanya-baca.'];
                     }
                     if (! $trx) {
@@ -283,17 +285,20 @@ class KasirPosController extends Controller
                 if ($rme->eResep && $rme->eResep->status_eresep !== 'final') {
                     $warning = trim(($warning ? $warning.' ' : '').'e-Resep belum final (menunggu dokter).');
                 }
+
                 return [$trx, $warning];
             }, 3);
         } catch (\Throwable $exception) {
             if (! $exception instanceof RuntimeException) {
                 report($exception);
             }
+
             return back()->withErrors(['transaksi' => $exception instanceof RuntimeException && ! $exception instanceof \Illuminate\Database\QueryException
                 ? $this->cashierMessage($exception)
                 : 'Kunjungan belum dapat diimpor. Muat ulang dan coba kembali atau hubungi admin.']);
         }
         $redirect = redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
+
         return $warning ? $redirect->with('pos_warning', $warning) : $redirect;
     }
 
@@ -451,6 +456,7 @@ class KasirPosController extends Controller
                 'id_rme' => $rme->id_rme,
                 'error' => $exception->getMessage(),
             ]);
+
             return response()->json(['success' => false, 'message' => $this->cashierMessage($exception)], 409);
         }
 
@@ -967,12 +973,14 @@ class KasirPosController extends Controller
         } catch (\Illuminate\Database\QueryException $exception) {
             report($exception);
             $message = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang dan coba kembali.';
+
             return $request->expectsJson() ? response()->json(['message' => $message], 409) : back()->withErrors(['materials' => $message]);
         } catch (RuntimeException $exception) {
             return $request->expectsJson()
                 ? response()->json(['message' => $this->cashierMessage($exception)], app(PosCartService::class)->isLocked($trx->refresh()) ? 409 : 422)
                 : back()->withErrors(['materials' => $this->cashierMessage($exception)]);
         }
+
         return $request->expectsJson() ? response()->json($result)
             : redirect()->route('kasir.pos.index', ['trx' => $id_transaksi]);
     }
@@ -997,6 +1005,7 @@ class KasirPosController extends Controller
         } catch (\Illuminate\Database\QueryException $exception) {
             report($exception);
             $message = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang transaksi dan coba kembali.';
+
             return $request->expectsJson()
                 ? response()->json(['message' => $message], 409)
                 : back()->withErrors(['racikan' => $message]);
@@ -1004,23 +1013,27 @@ class KasirPosController extends Controller
             if ($request->expectsJson()) {
                 return response()->json(['message' => $this->cashierMessage($exception)], $cart->isLocked($trx->refresh()) ? 409 : 422);
             }
+
             return back()->withErrors(['racikan' => $this->cashierMessage($exception)]);
         }
         if ($request->expectsJson()) {
             return response()->json($result);
         }
+
         return redirect()->route('kasir.pos.index', ['trx' => $id_transaksi]);
     }
 
     public function resolveRacikanPackaging(Request $request, string $id_transaksi, string $racikan, RacikanPosComponentService $service): JsonResponse|RedirectResponse
     {
         $this->requireKasir();
+
         return $this->racikanAction($request, $id_transaksi, fn ($trx) => $service->resolvePackaging($trx, $racikan, []));
     }
 
     public function removeRacikanGroup(Request $request, string $id_transaksi, string $racikan, RacikanPosComponentService $service): JsonResponse|RedirectResponse
     {
         $this->requireKasir();
+
         return $this->racikanAction($request, $id_transaksi, fn ($trx) => $service->removeGroup($trx, $racikan));
     }
 
@@ -1036,6 +1049,7 @@ class KasirPosController extends Controller
         } catch (\Illuminate\Database\QueryException $exception) {
             report($exception);
             $message = 'Transaksi sedang berubah atau penyimpanan gagal. Muat ulang transaksi dan coba kembali.';
+
             return $request->expectsJson()
                 ? response()->json(['message' => $message], 409)
                 : back()->withErrors(['racikan' => $message]);
@@ -1043,8 +1057,10 @@ class KasirPosController extends Controller
             if ($request->expectsJson()) {
                 return response()->json(['message' => $this->cashierMessage($exception)], $cart->isLocked($trx->refresh()) ? 409 : 422);
             }
+
             return back()->withErrors(['racikan' => $this->cashierMessage($exception)]);
         }
+
         return $request->expectsJson()
             ? response()->json(['success' => true, 'resolved' => $trx->refresh()->racikan_pos_resolved_at !== null])
             : redirect()->route('kasir.pos.index', ['trx' => $transactionId]);
@@ -1086,7 +1102,7 @@ class KasirPosController extends Controller
         return DB::transaction(function () use ($prefix) {
             $max = DB::table('transaksi_penjualans')
                 ->where('no_transaksi', 'like', 'TRX-%')
-                ->selectRaw("MAX(CAST(SUBSTRING(no_transaksi, 5) AS UNSIGNED)) as max_no")
+                ->selectRaw('MAX(CAST(SUBSTRING(no_transaksi, 5) AS UNSIGNED)) as max_no')
                 ->lockForUpdate()
                 ->value('max_no');
 
@@ -1127,6 +1143,7 @@ class KasirPosController extends Controller
         $digits = preg_replace('/\\D+/', '', $value);
         if ($digits !== '') {
             $tail = substr($digits, -6);
+
             return $prefix.'-'.str_pad($tail, 6, '0', STR_PAD_LEFT);
         }
 
@@ -1232,7 +1249,8 @@ class KasirPosController extends Controller
                 if (strtoupper(trim((string) $layanan->nama_layanan)) === strtoupper((string) $jasaItem->nama_item)) {
                     continue;
                 }
-                $missingItems[] = 'Layanan '.$layanan->nama_layanan.' tidak memiliki identitas jasa tersimpan dan belum disinkronkan.';
+                $missingItems[] = 'Layanan '.$layanan->nama_layanan.' belum terhubung ke master jasa.';
+
                 continue;
             }
 
@@ -1242,6 +1260,7 @@ class KasirPosController extends Controller
             }
             if (! $item) {
                 $missingItems[] = 'Layanan '.$layanan->nama_layanan.' tidak dapat ditemukan pada master jasa.';
+
                 continue;
             }
 
@@ -1301,6 +1320,7 @@ class KasirPosController extends Controller
         }
 
         $this->refreshTotals($trx->refresh());
+
         return $missingItems;
     }
 
@@ -1417,14 +1437,10 @@ class KasirPosController extends Controller
 
         abort(403, 'Kasir record tidak ditemukan untuk user_id='.$user->id.'. Buat data kasirs terlebih dahulu.');
     }
+
     /** Keep domain validation visible; storage/programming failures belong in the server log. */
     private function cashierMessage(\Throwable $exception): string
     {
-        if ($exception instanceof RuntimeException && ! $exception instanceof \PDOException) {
-            return $exception->getMessage();
-        }
-        report($exception);
-        return 'Transaksi belum dapat diproses. Muat ulang dan coba kembali; hubungi admin jika masalah berlanjut.';
+        return CashierError::message($exception);
     }
-
 }

@@ -600,7 +600,7 @@
                                         @else
                                             <td class="px-3 py-2 uppercase text-xs font-semibold text-slate-600">{{ $row['jenis'] }}</td>
                                             <td class="px-3 py-2 text-slate-900">{{ $row['nama'] }}</td>
-                                            <td class="px-3 py-2 text-center text-slate-700">{{ $formatClinicalQty($row['qty']) }}</td>
+                                            <td class="px-3 py-2 text-center text-slate-700">{{ \App\View\RacikanPresentation::number($row['qty']) }}</td>
                                             <td class="px-3 py-2 text-slate-600">{{ $row['catatan'] ?: '-' }}</td>
                                         @endif
                                     </tr>

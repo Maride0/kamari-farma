@@ -10,17 +10,44 @@ use Brick\Math\RoundingMode;
 /** Display strings only. Never use these localized values as calculation inputs. */
 class RacikanPresentation
 {
-    public static function number(string|int $value): string
+    public static function number(mixed $value): string
     {
-        $decimal = BigDecimal::of((string) $value);
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return '';
+        }
+        try {
+            $decimal = BigDecimal::of($raw);
+        } catch (\Throwable) {
+            return $raw;
+        }
         $rounded = $decimal->toScale(2, RoundingMode::HALF_UP);
-        if ($decimal->isGreaterThan(0) && $rounded->isZero()) return '<0,01';
+        if ($decimal->isGreaterThan(0) && $rounded->isZero()) {
+            return '<0,01';
+        }
+
         return str_replace('.', ',', (string) $rounded->stripTrailingZeros());
+    }
+
+    /** Exact, non-localized value for number inputs; presentation must not round saved operands. */
+    public static function input(mixed $value): string
+    {
+        $raw = trim((string) $value);
+        if ($value === null || $raw === '') {
+            return '';
+        }
+        try {
+            return (string) BigDecimal::of($raw)->stripTrailingZeros();
+        } catch (\Throwable) {
+            return $raw;
+        }
     }
 
     public static function structured(EResepRacikanIngredient $ingredient): ?array
     {
-        if (! $ingredient->isStructuredDose()) return null;
+        if (! $ingredient->isStructuredDose()) {
+            return null;
+        }
         $calculator = app(RacikanDoseCalculator::class);
         $calculator->validateSnapshot($ingredient);
         $group = $ingredient->racikan;

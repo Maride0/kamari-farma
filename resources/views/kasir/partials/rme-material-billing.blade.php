@@ -4,7 +4,7 @@
         <td class="py-2 pl-8 pr-4">
             <div class="text-sm font-medium text-slate-800">{{ $materialDetail?->nama_item_snapshot ?? $material['name'] }}</div>
             @if (! $materialDetail)
-                <div class="mt-1 text-xs text-slate-500">Pemakaian tercatat: {{ $material['clinical_qty'] }} {{ $material['clinical_unit'] }}</div>
+                <div class="mt-1 text-xs text-slate-500">Pemakaian tercatat: {{ \App\View\RacikanPresentation::number($material['clinical_qty']) }} {{ $material['clinical_unit'] }}</div>
             @endif
         </td>
         @if ($materialDetail)

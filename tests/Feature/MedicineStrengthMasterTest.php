@@ -60,7 +60,7 @@ class MedicineStrengthMasterTest extends TestCase
         $this->assertSame($before, DB::table('items')->orderBy('id_item')->get()->toJson());
         $this->assertSame($units, DB::table('item_units')->orderBy('id')->get()->toJson());
         $this->assertSame('500 mg/TABLET', $service->format(Item::findOrFail('OBT039')));
-        $this->assertSame('0.75 mg/KAPLET', $service->format(Item::findOrFail('OBT036')));
+        $this->assertSame('0,75 mg/KAPLET', $service->format(Item::findOrFail('OBT036')));
     }
 
     public function test_admin_create_derives_denominator_and_preserves_decimal_strings(): void
@@ -127,7 +127,10 @@ class MedicineStrengthMasterTest extends TestCase
         }
     }
 
-    public static function mutationRoles(): array { return [['admin'], ['kasir']]; }
+    public static function mutationRoles(): array
+    {
+        return [['admin'], ['kasir']];
+    }
 
     #[DataProvider('mutationRoles')]
     public function test_enabled_item_cannot_change_base_or_remove_base_in_either_role(string $role): void
@@ -235,7 +238,9 @@ class MedicineStrengthMasterTest extends TestCase
         $this->assertFalse(Schema::hasColumn('items', 'strength_value'));
         $migration->up();
         $after = DB::table('items')->where('id_item', 'OBT039')->first();
-        foreach (['nama_item', 'stok', 'harga_default', 'satuan'] as $field) $this->assertSame($before->$field, $after->$field);
+        foreach (['nama_item', 'stok', 'harga_default', 'satuan'] as $field) {
+            $this->assertSame($before->$field, $after->$field);
+        }
         $this->assertNull($after->strength_value);
         $this->assertFalse((bool) $after->dose_calculation_enabled);
     }

@@ -33,7 +33,6 @@
 @endphp
 
 <div class="grid gap-6 lg:grid-cols-2">
-    @include('admin.items._strength')
     <div>
         <label class="text-sm font-semibold text-slate-700">Nama Item</label>
         <input
@@ -168,6 +167,8 @@
             @endif
         @endif
     </div>
+
+    @include('admin.items._strength')
 
     @if ($isJasa)
         <p class="text-sm text-slate-600">Item jasa tidak menggunakan stok.</p>

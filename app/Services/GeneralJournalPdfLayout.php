@@ -14,7 +14,7 @@ class GeneralJournalPdfLayout
     {
         $pdf = app('dompdf.wrapper')->setPaper('A4', 'portrait');
         $filters = $document['filters'];
-        $period = $this->formatDate($filters['from'] ?? null).' s/d '.$this->formatDate($filters['to'] ?? null);
+        $period = $this->periodLabel($filters['from'] ?? null, $filters['to'] ?? null);
         $type = $filters['ref_type'] ?? null;
         $types = ['sales' => 'Penjualan', 'payment' => 'Penjualan', 'revenue' => 'Penjualan (Legacy)',
             'qris_payout' => 'Pencairan QRIS ke Bank', 'doctor_fee_settlement' => 'Pembayaran Honor Dokter',
@@ -94,5 +94,20 @@ class GeneralJournalPdfLayout
         } catch (\Throwable) {
             return $value;
         }
+    }
+
+    private function periodLabel(?string $from, ?string $to): string
+    {
+        if (! $from && ! $to) {
+            return 'Semua tanggal';
+        }
+        if (! $from) {
+            return 'Sampai '.$this->formatDate($to);
+        }
+        if (! $to) {
+            return 'Sejak '.$this->formatDate($from);
+        }
+
+        return $this->formatDate($from).' s/d '.$this->formatDate($to);
     }
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
 use App\Services\PaymentService;
+use App\View\CashierError;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,7 +28,7 @@ class TransaksiPaymentController extends Controller
         } catch (ModelNotFoundException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {
-            return response()->json(['success' => false, 'message' => $exception->getMessage()],
+            return response()->json(['success' => false, 'message' => CashierError::message($exception)],
                 $exception instanceof HttpExceptionInterface ? $exception->getStatusCode() : 422);
         }
 

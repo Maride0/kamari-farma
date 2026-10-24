@@ -59,8 +59,15 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
             'kode_akun' => ['required', 'string', 'exists:coas,kode_akun'],
             'from' => ['required', 'date_format:Y-m-d'],
             'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
-        ], ['from.required' => 'Pilih tanggal awal laporan.', 'to.required' => 'Pilih tanggal akhir laporan.',
-            'to.after_or_equal' => 'Tanggal akhir harus sama atau setelah tanggal awal.']);
+        ], [
+            'kode_akun.required' => 'Pilih akun yang akan dicetak.',
+            'kode_akun.exists' => 'Akun yang dipilih tidak tersedia.',
+            'from.required' => 'Pilih tanggal awal laporan.',
+            'from.date_format' => 'Tanggal awal laporan tidak valid.',
+            'to.required' => 'Pilih tanggal akhir laporan.',
+            'to.date_format' => 'Tanggal akhir laporan tidak valid.',
+            'to.after_or_equal' => 'Tanggal akhir harus sama atau setelah tanggal awal.',
+        ]);
         $document = $this->buildAdminLedgerPayload($this->buildFilters($request), false);
 
         return app(\App\Services\GeneralLedgerPdfLayout::class)->render($document)->stream('buku-besar.pdf');
@@ -187,5 +194,4 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
     {
         return parent::bayarJasaDokter($request, $id_transaksi);
     }
-
 }

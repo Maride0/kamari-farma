@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
 use App\Services\PaymentService;
+use App\View\CashierError;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use RuntimeException;
@@ -14,9 +15,11 @@ class TransaksiQrisController extends Controller
     {
         try {
             $pembayaran = $service->payQris($id_transaksi);
-        } catch (ModelNotFoundException | RuntimeException $exception) {
+        } catch (ModelNotFoundException $exception) {
+            return response()->json(['message' => 'Transaksi tidak ditemukan.'], 404);
+        } catch (RuntimeException $exception) {
             return response()->json([
-                'message' => $exception->getMessage(),
+                'message' => CashierError::message($exception),
             ], 422);
         }
 

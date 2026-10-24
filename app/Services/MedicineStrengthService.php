@@ -12,7 +12,9 @@ use Illuminate\Validation\ValidationException;
 class MedicineStrengthService
 {
     public const MEASUREMENT_UNIT = 'MG';
+
     public const DENOMINATORS = ['TABLET', 'KAPLET', 'KAPSUL'];
+
     public const FIELDS = ['strength_value', 'strength_unit', 'strength_denominator_unit', 'dose_calculation_enabled'];
 
     public function baseCode(Item $item): ?string
@@ -29,7 +31,9 @@ class MedicineStrengthService
         $value = $raw['strength_value'] ?? null;
         // SQLite may return DECIMAL as float; the decimal cast restores the stored
         // six-place contract. New inputs still must be exact decimal strings/integers.
-        if (is_float($value) && $item->exists && ! $item->isDirty('strength_value')) $value = $item->strength_value;
+        if (is_float($value) && $item->exists && ! $item->isDirty('strength_value')) {
+            $value = $item->strength_value;
+        }
         $value = is_string($value) ? trim($value) : $value;
         $value = $value === '' ? null : $value;
         $unit = $this->code($raw['strength_unit'] ?? null);
@@ -46,10 +50,18 @@ class MedicineStrengthService
                 || BigDecimal::of((string) $value)->isLessThanOrEqualTo(0)) {
                 $this->fail('strength_value', 'Nilai kekuatan harus positif, maksimal 999999.999999 dan 6 angka desimal.');
             }
-            if ($unit !== self::MEASUREMENT_UNIT) $this->fail('strength_unit', 'Satuan kekuatan yang didukung hanya MG.');
-            if (! in_array($denominator, self::DENOMINATORS, true)) $this->fail('strength_denominator_unit', 'Satuan fisik harus TABLET, KAPLET, atau KAPSUL.');
-            if ($item->tipe_item !== 'obat') $this->fail('tipe_item', 'Kekuatan terstruktur hanya untuk item obat.');
-            if ($this->baseCode($item) !== $denominator) $this->fail('strength_denominator_unit', 'Satuan fisik kekuatan harus sesuai satu satuan dasar faktor 1.');
+            if ($unit !== self::MEASUREMENT_UNIT) {
+                $this->fail('strength_unit', 'Satuan kekuatan yang didukung hanya MG.');
+            }
+            if (! in_array($denominator, self::DENOMINATORS, true)) {
+                $this->fail('strength_denominator_unit', 'Satuan fisik harus TABLET, KAPLET, atau KAPSUL.');
+            }
+            if ($item->tipe_item !== 'obat') {
+                $this->fail('tipe_item', 'Kekuatan terstruktur hanya untuk item obat.');
+            }
+            if ($this->baseCode($item) !== $denominator) {
+                $this->fail('strength_denominator_unit', 'Satuan fisik kekuatan harus sesuai satu satuan dasar faktor 1.');
+            }
             $value = (string) BigDecimal::of((string) $value)->toScale(6);
         }
         if ($enabled && ($present !== 3 || $item->tipe_item !== 'obat' || ! $item->is_active)) {
@@ -91,8 +103,10 @@ class MedicineStrengthService
         } catch (ValidationException) {
             return null;
         }
-        if ($data['strength_value'] === null) return null;
-        $value = rtrim(rtrim($data['strength_value'], '0'), '.');
+        if ($data['strength_value'] === null) {
+            return null;
+        }
+        $value = \App\View\RacikanPresentation::number($data['strength_value']);
 
         return $value.' mg/'.$data['strength_denominator_unit'];
     }
@@ -101,11 +115,15 @@ class MedicineStrengthService
     public function guardUnitMutation(ItemUnit $unit, bool $deleting = false): void
     {
         $item = Item::find($unit->id_item);
-        if (! $item || $item->strength_value === null) return;
+        if (! $item || $item->strength_value === null) {
+            return;
+        }
         $bases = $item->itemUnits()->where('factor_to_base', 1)
             ->when($unit->exists, fn ($q) => $q->where('id', '!=', $unit->id))->with('satuan')->get()
             ->map(fn ($u) => $this->code($u->satuan?->kode));
-        if (! $deleting && (int) $unit->factor_to_base === 1) $bases->push($this->code(Satuan::find($unit->satuan_id)?->kode));
+        if (! $deleting && (int) $unit->factor_to_base === 1) {
+            $bases->push($this->code(Satuan::find($unit->satuan_id)?->kode));
+        }
         if ($bases->count() !== 1 || $bases->first() !== $item->strength_denominator_unit) {
             $this->fail('strength_denominator_unit', 'Perubahan satuan dasar tidak sesuai kekuatan obat. Hapus konfigurasi kekuatan terlebih dahulu.');
         }
@@ -113,8 +131,12 @@ class MedicineStrengthService
 
     private function code(mixed $value): ?string
     {
-        if ($value === null) return null;
-        if (! is_string($value)) $this->fail('strength_unit', 'Kode satuan tidak valid.');
+        if ($value === null) {
+            return null;
+        }
+        if (! is_string($value)) {
+            $this->fail('strength_unit', 'Kode satuan tidak valid.');
+        }
         $value = strtoupper(trim($value));
 
         return $value === '' ? null : $value;

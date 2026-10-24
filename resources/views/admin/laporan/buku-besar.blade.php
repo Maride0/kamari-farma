@@ -5,19 +5,7 @@
                 <h2 class="text-xl font-semibold text-slate-800">Buku Besar</h2>
                 <p class="text-xs text-slate-500">Mutasi dan saldo akun per periode.</p>
             </div>
-            <details class="relative">
-                <summary class="cursor-pointer rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Cetak PDF</summary>
-                <form method="GET" action="{{ route('admin.laporan.buku-besar.cetak') }}" target="_blank" class="mt-3 grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-3">
-                    <label class="text-sm">Akun<select name="kode_akun" required class="mt-1 w-full rounded-lg border-slate-300">
-                        <option value="">Pilih akun</option>
-                        @foreach ($coas as $coa)<option value="{{ $coa->kode_akun }}" @selected(($filters['kode_akun'] ?? '') === $coa->kode_akun)>{{ $coa->kode_akun }} — {{ $coa->nama_akun }}</option>@endforeach
-                    </select></label>
-                    <label class="text-sm">Dari<input type="date" name="from" required value="{{ $filters['from'] ?? now()->startOfMonth()->toDateString() }}" class="mt-1 w-full rounded-lg border-slate-300"></label>
-                    <label class="text-sm">Sampai<input type="date" name="to" required value="{{ $filters['to'] ?? now()->toDateString() }}" class="mt-1 w-full rounded-lg border-slate-300"></label>
-                    <input type="hidden" name="q" value="{{ $filters['q'] ?? '' }}">
-                    <button class="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">Buka PDF</button>
-                </form>
-            </details>
+            <button type="button" data-open-ledger-print class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Cetak PDF</button>
         </div>
     </x-slot>
 
@@ -156,3 +144,54 @@
         </div>
     </div>
 </x-admin-layout>
+
+<div id="ledger-print-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 px-4" role="dialog" aria-modal="true" aria-labelledby="ledger-print-title">
+    <div class="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+        <div class="flex items-start justify-between gap-4">
+            <div>
+                <h3 id="ledger-print-title" class="text-base font-semibold text-slate-900">Cetak Buku Besar</h3>
+                <p class="mt-1 text-xs text-slate-500">Pilih akun dan periode yang akan dicetak.</p>
+            </div>
+            <button type="button" data-close-ledger-print aria-label="Tutup" class="text-xl leading-none text-slate-400 hover:text-slate-700">&times;</button>
+        </div>
+        <form method="GET" action="{{ route('admin.laporan.buku-besar.cetak') }}" target="_blank" rel="noopener" class="mt-4 space-y-3">
+            <label class="block text-sm font-medium text-slate-700">Akun
+                <select name="kode_akun" required class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                    <option value="">Pilih akun</option>
+                    @foreach ($coas as $coa)
+                        <option value="{{ $coa->kode_akun }}" @selected(old('kode_akun', $filters['kode_akun'] ?? '') === $coa->kode_akun)>{{ $coa->kode_akun }} — {{ $coa->nama_akun }}</option>
+                    @endforeach
+                </select>
+                @error('kode_akun') <span class="mt-1 block text-xs text-rose-600">{{ $message }}</span> @enderror
+            </label>
+            <div class="grid gap-3 sm:grid-cols-2">
+                <label class="text-sm font-medium text-slate-700">Dari
+                    <input type="date" name="from" required value="{{ old('from', $filters['from'] ?? now()->startOfMonth()->toDateString()) }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                    @error('from') <span class="mt-1 block text-xs text-rose-600">{{ $message }}</span> @enderror
+                </label>
+                <label class="text-sm font-medium text-slate-700">Sampai
+                    <input type="date" name="to" required value="{{ old('to', $filters['to'] ?? now()->toDateString()) }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                    @error('to') <span class="mt-1 block text-xs text-rose-600">{{ $message }}</span> @enderror
+                </label>
+            </div>
+            <input type="hidden" name="q" value="{{ $filters['q'] ?? '' }}">
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" data-close-ledger-print class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Batal</button>
+                <button type="submit" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Buka PDF</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    (() => {
+        const modal = document.getElementById('ledger-print-modal');
+        const open = () => { modal?.classList.remove('hidden'); modal?.classList.add('flex'); };
+        const close = () => { modal?.classList.add('hidden'); modal?.classList.remove('flex'); };
+        document.querySelector('[data-open-ledger-print]')?.addEventListener('click', open);
+        document.querySelectorAll('[data-close-ledger-print]').forEach((button) => button.addEventListener('click', close));
+        modal?.addEventListener('click', (event) => { if (event.target === modal) close(); });
+        document.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
+        @if ($errors->hasAny(['kode_akun', 'from', 'to'])) open(); @endif
+    })();
+</script>

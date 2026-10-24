@@ -50,7 +50,7 @@
                     </div>
                     <div><label class="text-sm font-semibold text-slate-700" for="item-sort">Urutkan</label>
                         <select id="item-sort" name="sort" class="mt-2 w-full rounded-lg border-slate-200 text-sm">
-                            @foreach (['' => 'Nama', 'price_asc' => 'Harga terendah', 'price_desc' => 'Harga tertinggi', 'stock_asc' => 'Stok terendah', 'stock_desc' => 'Stok tertinggi'] as $value => $label)
+                            @foreach (['' => 'Nama', 'price_asc' => 'Harga terendah → tertinggi', 'price_desc' => 'Harga tertinggi → terendah', 'stock_asc' => 'Stok terendah → tertinggi', 'stock_desc' => 'Stok tertinggi → terendah'] as $value => $label)
                                 <option value="{{ $value }}" @selected(request('sort', '') === $value)>{{ $label }}</option>
                             @endforeach
                         </select></div>

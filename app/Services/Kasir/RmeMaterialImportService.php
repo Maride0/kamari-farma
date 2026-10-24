@@ -51,7 +51,7 @@ class RmeMaterialImportService
             $unresolved = [];
             foreach ($sources as $source) {
                 if (! $trx->detailTransaksis()->where('rme_layanan_id', $source->rme_layanan_id)->exists()) {
-                    throw new RuntimeException('Sinkronkan layanan induk sebelum menagihkan material.');
+                    throw new RuntimeException('Layanan asal material belum tersedia pada transaksi. Muat ulang transaksi dan impor kunjungan kembali.');
                 }
                 if ($trx->detailTransaksis()->where('rme_layanan_material_id', $source->id)->exists()) {
                     continue; // Persisted manual choices and all billing snapshots survive retries.

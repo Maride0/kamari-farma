@@ -2,8 +2,14 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Item, User, Dokter, Pasien};
-use App\Services\{DoctorScheduleService, VisitRegistrationRecordService, VisitRegistrationQueueService};
+use App\Models\Dokter;
+use App\Models\Item;
+use App\Models\Pasien;
+use App\Models\User;
+use App\Services\DoctorScheduleService;
+use App\Services\VisitRegistrationQueueService;
+use App\Services\VisitRegistrationRecordService;
+use App\View\CashierError;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -51,7 +57,7 @@ class PreTestingPolishTest extends TestCase
             app(VisitRegistrationQueueService::class)->checkIn($row);
             $rows[] = $row;
         }
-        foreach (['Beta', 'RM-Beta'] as $search) {
+        foreach (['Beta', 'RM-Beta', '002', 'D01A002'] as $search) {
             $response = $this->get(route('kasir.antrean.index', ['q' => $search]))->assertOk();
             $this->assertSame([$rows[1]->id_registrasi], $response->viewData('reservations')->modelKeys());
             $this->assertNotContains($rows[1]->id_registrasi, $response->viewData('callableRegistrationIds'));
@@ -67,7 +73,15 @@ class PreTestingPolishTest extends TestCase
         $shortage = "Stok tidak mencukupi untuk memproses kunjungan ini.\nObat — dibutuhkan 7 TABLET, tersedia 3 TABLET";
         $this->assertSame($shortage, $method->invoke($controller, new \RuntimeException($shortage)));
         $this->assertStringNotContainsString('SQLSTATE', $method->invoke($controller, new \PDOException('SQLSTATE secret query')));
+        $this->assertSame('Pilih satuan yang valid.', CashierError::message(
+            \Illuminate\Validation\ValidationException::withMessages(['item' => 'Pilih satuan yang valid.'])
+        ));
+        $this->assertSame('QRIS belum dapat dibuat. Coba kembali atau hubungi admin.',
+            CashierError::message(new \RuntimeException('Gagal membuat transaksi Midtrans: HTTP 500 internal response')));
+        $this->assertStringNotContainsString('RuntimeException',
+            CashierError::message(new \RuntimeException('RuntimeException in /vendor/package/File.php:10')));
     }
+
     public function test_shared_topbar_does_not_repeat_page_context_and_strength_form_trims_only_zeros(): void
     {
         $this->seed(DatabaseSeeder::class);
@@ -83,5 +97,4 @@ class PreTestingPolishTest extends TestCase
         $this->assertSame('0,12', \App\View\RacikanPresentation::number('0.123456'));
         $this->assertSame('0,67', \App\View\RacikanPresentation::number('0.666666666667'));
     }
-
 }

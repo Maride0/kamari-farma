@@ -8,7 +8,7 @@
         @page :first { margin-top: 12mm; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 9pt; line-height: 1.4; color: #000; }
         .facility-header { text-align: center; border-bottom: 1px solid #000; padding-bottom: 8px; }
-        h1 { font-size: 15pt; margin: 5px 0; }
+        h1 { font-size: 13pt; margin: 3px 0; }
         p { margin: 5px 0; }
         .account-heading { page-break-after: avoid; break-after: avoid; }
         table { width: 100%; table-layout: fixed; border-collapse: collapse; page-break-inside: auto; }
@@ -31,9 +31,10 @@
     <p class="account-heading">Akun: {{ $accountLabel }}</p>
     <table class="ledger-table">
         <thead><tr>
-            <th style="width: 12%">Tanggal</th>
-            <th style="width: 32%">Keterangan</th>
-            <th style="width: 20%">Akun</th>
+            <th style="width: 10%">Tanggal</th>
+            <th style="width: 14%">Referensi</th>
+            <th style="width: 24%">Keterangan</th>
+            <th style="width: 16%">Akun</th>
             <th style="width: 12%" class="money">Debit</th>
             <th style="width: 12%" class="money">Kredit</th>
             <th style="width: 12%" class="money">{{ $normalBalance === 'K' ? 'Saldo (K)' : 'Saldo (D)' }}</th>
@@ -42,15 +43,16 @@
             @forelse ($entries as $entry)
                 @php
                     $reference = $ledgerReferences[$entry->id] ?? [];
-                    $labels = $cellParts($reference['label'] ?? ($entry->keterangan ?? '-'), 0.32);
-                    $references = $cellParts($reference['reference'] ?? '', 0.32);
-                    $accounts = $cellParts($accountLabel, 0.20);
+                    $labels = $cellParts($reference['label'] ?? ($entry->keterangan ?? '-'), 0.24);
+                    $references = $cellParts($reference['reference'] ?? ($entry->ref_id ?? '-'), 0.14);
+                    $accounts = $cellParts($accountLabel, 0.16);
                     $partCount = max(count($labels), count($references), count($accounts));
                 @endphp
                 @for ($part = 0; $part < $partCount; $part++)
                     <tr class="{{ $part === 0 ? 'ledger-entry' : 'ledger-continuation' }}">
                         <td>{{ $part === 0 ? optional($entry->tgl_jurnal)->format('d-m-Y') : '' }}</td>
-                        <td><div class="description">{{ $labels[$part] ?? '' }}</div>@if (filled($references[$part] ?? ''))<div class="reference">{{ $references[$part] }}</div>@endif</td>
+                        <td><div class="reference">{{ $references[$part] ?? '' }}</div></td>
+                        <td><div class="description">{{ $labels[$part] ?? '' }}</div></td>
                         <td>{{ $accounts[$part] ?? '' }}</td>
                         <td class="money">{{ $part === 0 ? ($entry->posisi_dr_cr === 'D' ? number_format($entry->nominal, 0, ',', '.') : '-') : '' }}</td>
                         <td class="money">{{ $part === 0 ? ($entry->posisi_dr_cr === 'K' ? number_format($entry->nominal, 0, ',', '.') : '-') : '' }}</td>
@@ -58,7 +60,7 @@
                     </tr>
                 @endfor
             @empty
-                <tr><td colspan="6">Tidak ada mutasi untuk akun ini.</td></tr>
+                <tr><td colspan="7">Tidak ada mutasi untuk akun ini.</td></tr>
             @endforelse
         </tbody>
     </table>

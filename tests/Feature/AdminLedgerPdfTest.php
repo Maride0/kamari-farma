@@ -33,6 +33,7 @@ class AdminLedgerPdfTest extends TestCase
         $this->assertSame(1, $forms->length);
         $form = $forms->item(0);
         $this->assertSame(route('admin.laporan.buku-besar.cetak'), $form->getAttribute('action'));
+        $this->assertSame(1, (new \DOMXPath($dom))->query('//*[@id="ledger-print-modal" and @role="dialog"]')->length);
         foreach (['from', 'to', 'q'] as $key) {
             $input = (new \DOMXPath($dom))->query('.//input[@name="'.$key.'"]', $form)->item(0);
             $this->assertSame($filters[$key], $input->getAttribute('value'));
@@ -160,7 +161,7 @@ class AdminLedgerPdfTest extends TestCase
             $this->assertGreaterThan($position, $next);
             $position = $next;
             $page = $this->pageWith($pages, $token);
-            foreach (['Tanggal', 'Keterangan', 'Akun', 'Debit', 'Kredit', 'Saldo (D)',
+            foreach (['Tanggal', 'Referensi', 'Keterangan', 'Akun', 'Debit', 'Kredit', 'Saldo (D)',
                 number_format($document['runningBalances'][$entry->id], 0, ',', '.')] as $text) {
                 $this->assertStringContainsString($text, $pages[$page]);
             }
@@ -183,7 +184,7 @@ class AdminLedgerPdfTest extends TestCase
         $this->assertGreaterThanOrEqual(2, count($pages));
         $this->assertSame(preg_replace('/\s+/u', '', $label), preg_replace('/\s+/u', '', $labels));
         $this->assertSame(preg_replace('/\s+/u', '', $reference), preg_replace('/\s+/u', '', $references));
-        $this->assertStringContainsString('LAST-LABEL', implode(' ', $pages));
+        $this->assertStringContainsString('LAST-LABEL', preg_replace('/\s+/u', '', implode(' ', $pages)));
         $this->assertStringContainsString('LAST-REFERENCE', preg_replace('/\s+/u', '', $references));
         $this->assertStringStartsWith('%PDF-', $pdf->output());
     }
@@ -201,10 +202,16 @@ class AdminLedgerPdfTest extends TestCase
         });
         $metrics = $pdf->getDomPDF()->getFontMetrics();
         $callback(1, 3, $canvas, $metrics);
-        $this->assertSame(['Halaman 1 dari 3'], $drawn);
+        $this->assertCount(2, $drawn);
+        $this->assertStringStartsWith('Dicetak pada: ', $drawn[0]);
+        $this->assertSame('Halaman 1 dari 3', $drawn[1]);
         $drawn = [];
         $callback(2, 3, $canvas, $metrics);
-        $this->assertSame(['Halaman 2 dari 3', 'BUKU BESAR', 'Akun: 111 — Kas', 'Periode: 01/10/2026 s/d 31/10/2026'], $drawn);
+        $this->assertSame('BUKU BESAR', $drawn[0]);
+        $this->assertSame('Akun: 111 — Kas', $drawn[1]);
+        $this->assertSame('Periode: 01/10/2026 s/d 31/10/2026', $drawn[2]);
+        $this->assertStringStartsWith('Dicetak pada: ', $drawn[3]);
+        $this->assertSame('Halaman 2 dari 3', $drawn[4]);
     }
 
     private function renderPages(array $document): array
