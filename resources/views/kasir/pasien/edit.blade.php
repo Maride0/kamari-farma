@@ -94,7 +94,7 @@
                         @enderror
                     </div>
                     <div>
-                        <label class="text-sm font-semibold text-slate-700">No Telp (opsional)</label>
+                        <label class="text-sm font-semibold text-slate-700">No Telp</label>
                         <input
                             type="text"
                             name="no_telp"

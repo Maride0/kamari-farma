@@ -349,7 +349,7 @@
                                     step="0.1"
                                     name="berat_badan"
                                     class="{{ $inputClass }} {{ $mutedClass }}"
-                                    placeholder="65"
+                                    placeholder="kg"
                                     value="{{ old('berat_badan', $rme->berat_badan) }}"
                                     @if (! $editable) readonly @endif
                                 >
