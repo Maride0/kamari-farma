@@ -17,7 +17,7 @@
         <option value="">Pilih header sesuai jenis akun</option>
         @foreach ($headers as $header)
             @php($compatible = $header->accountType() === $selectedType)
-            <option value="{{ $header->id }}" data-type="{{ $header->accountType() }}" @selected($compatible && (string) $selectedHeader === (string) $header->id) @if (! $compatible) hidden disabled @endif>{{ $header->code }} — {{ $header->name }}</option>
+            <option value="{{ $header->id }}" data-type="{{ $header->accountType() }}" @selected($compatible && (string) $selectedHeader === (string) $header->id) @if (! $compatible) hidden disabled @endif>{{ $header->name }}</option>
         @endforeach
     </select>
     <p class="mt-1 text-xs text-slate-500">Header adalah subkategori dari jenis akun yang dipilih.</p>

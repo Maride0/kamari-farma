@@ -13,13 +13,20 @@ class GeneralLedgerPdfLayout
     public function render(array $document): PDF
     {
         $pdf = app('dompdf.wrapper')->setPaper('A4', 'portrait');
-        $account = $document['selectedCoa']->kode_akun.' — '.$document['selectedCoa']->nama_akun;
+        $allAccounts = array_key_exists('sections', $document);
+        $account = $allAccounts ? 'Semua Akun' : $document['selectedCoa']->kode_akun.' — '.$document['selectedCoa']->nama_akun;
         $period = $this->formatDate($document['filters']['from'] ?? null).' s/d '.$this->formatDate($document['filters']['to'] ?? null);
         $printedAt = Carbon::now()->format('d/m/Y H:i');
         $document['accountLabel'] = $account;
         $document['periodLabel'] = $period;
         $metrics = $pdf->getDomPDF()->getFontMetrics();
         $document['cellParts'] = fn ($text, $fraction) => $this->cellParts((string) $text, $fraction, $metrics);
+        $document['allAccounts'] = $allAccounts;
+        $document['ledgerSections'] = array_map(function ($section) {
+            $section['accountLabel'] = $section['selectedCoa']->kode_akun.' — '.$section['selectedCoa']->nama_akun;
+
+            return $section;
+        }, $allAccounts ? $document['sections'] : [$document]);
         $pdf->loadView('admin.laporan.buku-besar-pdf', $document);
         $pdf->setCallbacks([[
             'event' => 'end_document',

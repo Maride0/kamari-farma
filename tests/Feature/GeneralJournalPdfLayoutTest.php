@@ -19,14 +19,15 @@ class GeneralJournalPdfLayoutTest extends TestCase
         }
         foreach (['display: table-header-group', 'display: table-row-group', 'page-break-after: avoid',
             'break-after: avoid', 'page-break-inside: avoid', 'break-inside: avoid', '@page :first',
-            'Tanggal', 'Kode Akun dan Keterangan', 'Referensi', 'Debit', 'Kredit', 'Periode: 01/10/2026 s/d 31/10/2026'] as $text) {
+            '@page { margin: 32mm 12mm 18mm; }', 'border: 1px solid #555', 'background: #eee',
+            'Tanggal', 'Keterangan', 'Akun', 'Referensi', 'Debit', 'Kredit', 'Periode: 01/10/2026 s/d 31/10/2026'] as $text) {
             $this->assertStringContainsString($text, $admin);
         }
         $this->assertSame(1, substr_count($admin, 'class="report-header facility-header"'));
         $this->assertSame(1, substr_count($admin, '<thead>'));
         $this->assertSame(18, substr_count($admin, '<tbody class="journal-group">'));
         $this->assertSame(1, substr_count($admin, '<tbody class="journal-totals">'));
-        $this->assertSame(1, substr_count($admin, '<td colspan="2">Jumlah</td>'));
+        $this->assertSame(1, substr_count($admin, '<td colspan="4">Jumlah</td>'));
         $this->assertStringNotContainsString('position: fixed', $admin);
         $this->assertStringNotContainsString('text/php', $admin);
     }
@@ -57,7 +58,7 @@ class GeneralJournalPdfLayoutTest extends TestCase
                 $previous = $position;
                 $this->assertSame($headerPage, $this->pageWith($pages, $token));
             }
-            foreach (['Tanggal', 'Kode Akun dan Keterangan', 'Referensi', 'Debit', 'Kredit'] as $column) {
+            foreach (['Tanggal', 'Keterangan', 'Akun', 'Referensi', 'Debit', 'Kredit'] as $column) {
                 $this->assertStringContainsString($column, $pages[$headerPage]);
             }
         }
@@ -117,6 +118,52 @@ class GeneralJournalPdfLayoutTest extends TestCase
         $this->assertStringNotContainsString('Periode: - s/d -', $html);
     }
 
+    public function test_pdf_has_six_contextual_columns_without_provider_or_status_metadata(): void
+    {
+        $document = self::document(1, 2);
+        $entries = $document['entriesByGroup']['adjustment|GROUP-001'];
+        $entries[0]['coa'] = ['nama_akun' => 'Kas / Bank'];
+        $entries[0]['tgl_jurnal'] = '2026-10-05';
+        $entries[0]['display_keterangan'] = 'INTERNAL-PROVIDER-METADATA';
+        $entries[1]['display_keterangan'] = 'INTERNAL-PROVIDER-METADATA';
+        $document['entriesByGroup'] = ['payment|PAY-SECRET' => $entries];
+        $document['groupDisplays'] = ['payment|PAY-SECRET' => [
+            'tanggal_jurnal' => '2026-10-06', 'tanggal_fmt' => '06/10/2026', 'display_ref' => 'ORD-SECRET-PROVIDER',
+            'reference' => ['trx_no' => 'TRX-3', 'patient_name' => 'Pasien Uji', 'doctor_name' => 'Dokter Uji',
+                'payment_method' => 'cash', 'payment_status' => 'Berhasil', 'order_id' => 'LONG-MIDTRANS-ORDER-SECRET',
+                'invoice_no' => 'LONG-INVOICE-SECRET', 'gateway_transaction_id' => 'PROVIDER-SECRET'],
+        ]];
+        $before = serialize($document);
+        $html = view('admin.laporan.jurnal-umum-pdf', $document)->render();
+        $dom = new \DOMDocument;
+        @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
+        $headers = (new \DOMXPath($dom))->query('//thead/tr/th');
+        $this->assertSame(['Tanggal', 'Referensi', 'Keterangan', 'Akun', 'Debit', 'Kredit'],
+            array_map(fn ($node) => trim($node->textContent), iterator_to_array($headers)));
+        foreach (['05/10/2026', 'TRX-000003', 'Penjualan', 'Pasien Uji', 'Dokter Uji', 'Tunai', '111 — Kas / Bank'] as $text) {
+            $this->assertStringContainsString($text, $html);
+        }
+        foreach (['PAY-SECRET', 'MIDTRANS', 'PROVIDER', 'INVOICE-SECRET', 'Berhasil', 'ref_type', 'ref_id'] as $text) {
+            $this->assertStringNotContainsString($text, $html);
+        }
+        $this->assertSame($before, serialize($document));
+        foreach (['qris_payout' => 'Pencairan QRIS ke Bank', 'doctor_fee_settlement' => 'Pembayaran Honor Dokter'] as $type => $event) {
+            $context = \App\View\JournalPdfContext::group($type.'|HF-123', ['display_ref' => 'HF-123',
+                'reference' => ['doctor_name' => 'Dokter Uji', 'honor_period' => '2026-10', 'settlement_asset_name' => 'Bank']], []);
+            $this->assertSame($event, $context['event']);
+            $this->assertSame('HF-123', $context['reference']);
+            if ($type === 'doctor_fee_settlement') {
+                $this->assertStringContainsString('Dokter Uji', $context['secondary']);
+                $this->assertStringContainsString('2026-10', $context['secondary']);
+                $this->assertStringContainsString('Bank', $context['secondary']);
+            }
+        }
+        $context = \App\View\JournalPdfContext::group('payment|SECRET', ['display_ref' => 'ORD-123', 'reference' => ['order_id' => 'ORD-123']], ['id' => 7]);
+        $this->assertSame('JRN-7', $context['reference']);
+        $context = \App\View\JournalPdfContext::group('payment|SECRET', ['display_ref' => 'INV-LONG-TECHNICAL-INVOICE'], ['id' => 8]);
+        $this->assertSame('JRN-8', $context['reference']);
+    }
+
     public function test_callbacks_skip_full_header_and_show_only_selected_period_type_and_page_identity(): void
     {
         $document = self::document();
@@ -137,7 +184,9 @@ class GeneralJournalPdfLayoutTest extends TestCase
         $this->assertSame('Halaman 1 dari 3', $drawn[1]);
         $drawn = [];
         $callback(2, 3, $canvas, $metrics);
-        $this->assertSame(['JURNAL UMUM', 'Periode: 01/10/2026 s/d 31/10/2026', 'Jenis: Penjualan', 'Halaman 2 dari 3'], array_slice($drawn, 0, 4));
+        $this->assertSame(['JURNAL UMUM', 'Periode: 01/10/2026 s/d 31/10/2026', 'Jenis: Penjualan'], array_slice($drawn, 0, 3));
+        $this->assertStringStartsWith('Dicetak pada: ', $drawn[3]);
+        $this->assertSame('Halaman 2 dari 3', $drawn[4]);
         $this->assertStringNotContainsString('APOTEK', implode(' ', $drawn));
         $document = self::document();
         $document['filters']['ref_type'] = null;

@@ -86,7 +86,7 @@
             @else
                 @if ($selectedCoa?->header)
                     <div class="text-xs text-slate-500">
-                        Header akun: {{ $selectedCoa->header->code }} - {{ $selectedCoa->header->name }}
+                        Header akun: {{ $selectedCoa->header->name }}
                     </div>
                 @endif
                 <div class="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -157,11 +157,12 @@
         <form method="GET" action="{{ route('admin.laporan.buku-besar.cetak') }}" target="_blank" rel="noopener" class="mt-4 space-y-3">
             <label class="block text-sm font-medium text-slate-700">Akun
                 <select name="kode_akun" required class="mt-1 w-full rounded-lg border-slate-300 text-sm">
-                    <option value="">Pilih akun</option>
+                    <option value="all" @selected(old('kode_akun', $filters['kode_akun'] ?? 'all') === 'all')>Semua Akun</option>
                     @foreach ($coas as $coa)
                         <option value="{{ $coa->kode_akun }}" @selected(old('kode_akun', $filters['kode_akun'] ?? '') === $coa->kode_akun)>{{ $coa->kode_akun }} — {{ $coa->nama_akun }}</option>
                     @endforeach
                 </select>
+                <span class="mt-1 block text-xs font-normal text-slate-500">Semua Akun: bagian terpisah untuk akun yang memiliki mutasi sesuai periode dan pencarian, termasuk akun nonaktif.</span>
                 @error('kode_akun') <span class="mt-1 block text-xs text-rose-600">{{ $message }}</span> @enderror
             </label>
             <div class="grid gap-3 sm:grid-cols-2">

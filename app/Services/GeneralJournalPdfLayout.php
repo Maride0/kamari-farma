@@ -21,7 +21,7 @@ class GeneralJournalPdfLayout
             'doctor_fee' => 'Pembayaran Honor Dokter (Legacy)'];
         $printedAt = Carbon::now()->format('d/m/Y H:i');
         $metrics = $pdf->getDomPDF()->getFontMetrics();
-        $document['descriptionParts'] = fn ($description) => $this->descriptionParts((string) $description, $metrics);
+        $document['descriptionParts'] = fn ($description, $fraction = 0.24) => $this->descriptionParts((string) $description, $metrics, $fraction);
         $pdf->loadView($view, $document);
         // Same supported callback pattern as other PDFs; no embedded PHP execution needed.
         $pdf->setCallbacks([[
@@ -37,12 +37,9 @@ class GeneralJournalPdfLayout
                     if ($type) {
                         $canvas->text($left, 46, 'Jenis: '.($types[$type] ?? $type), $font, 8, $color);
                     }
-                    $canvas->text($canvas->get_width() - $left - $metrics->getTextWidth($indicator, $font, 8), 20, $indicator, $font, 8, $color);
                 }
                 $canvas->text($left, $canvas->get_height() - 30, 'Dicetak pada: '.$printedAt, $font, 8, $color);
-                if ($page === 1) {
-                    $canvas->text($canvas->get_width() - $left - $metrics->getTextWidth($indicator, $font, 8), $canvas->get_height() - 30, $indicator, $font, 8, $color);
-                }
+                $canvas->text($canvas->get_width() - $left - $metrics->getTextWidth($indicator, $font, 8), $canvas->get_height() - 30, $indicator, $font, 8, $color);
             },
         ]]);
 
@@ -53,13 +50,12 @@ class GeneralJournalPdfLayout
      * Dompdf cannot split a table cell. Only exceptionally tall descriptions are
      * continued in additional physical rows; amounts and logical entry order stay unchanged.
      */
-    private function descriptionParts(string $description, FontMetrics $metrics): array
+    private function descriptionParts(string $description, FontMetrics $metrics, float $fraction): array
     {
         $font = $metrics->getFont('DejaVu Sans', 'normal');
         $tableWidth = 595.28 - 24 * 72 / 25.4;
-        // Conservative width includes the credit indent and both cell paddings.
-        $width = $tableWidth * 0.43 - 30;
-        $bodyHeight = 841.89 - (30 + 18) * 72 / 25.4;
+        $width = $tableWidth * $fraction - 15;
+        $bodyHeight = 841.89 - (32 + 18) * 72 / 25.4;
         // Leave space for account labels, repeated column headings and row padding.
         $maxLines = (int) floor(($bodyHeight - 140) / (2 * 9 * 1.4));
         $parts = [];

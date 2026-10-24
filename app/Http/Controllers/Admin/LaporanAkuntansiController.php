@@ -56,19 +56,33 @@ class LaporanAkuntansiController extends KasirLaporanAkuntansiController
     public function bukuBesarCetak(Request $request)
     {
         $request->validate([
-            'kode_akun' => ['required', 'string', 'exists:coas,kode_akun'],
+            'kode_akun' => ['required', 'string', \Illuminate\Validation\Rule::in(
+                \App\Models\Coa::pluck('kode_akun')->push('all')->all()
+            )],
             'from' => ['required', 'date_format:Y-m-d'],
             'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
         ], [
             'kode_akun.required' => 'Pilih akun yang akan dicetak.',
-            'kode_akun.exists' => 'Akun yang dipilih tidak tersedia.',
+            'kode_akun.in' => 'Akun yang dipilih tidak tersedia.',
             'from.required' => 'Pilih tanggal awal laporan.',
             'from.date_format' => 'Tanggal awal laporan tidak valid.',
             'to.required' => 'Pilih tanggal akhir laporan.',
             'to.date_format' => 'Tanggal akhir laporan tidak valid.',
             'to.after_or_equal' => 'Tanggal akhir harus sama atau setelah tanggal awal.',
         ]);
-        $document = $this->buildAdminLedgerPayload($this->buildFilters($request), false);
+        $filters = $this->buildFilters($request);
+        if ($filters['kode_akun'] === 'all') {
+            // Select sections only. Each section reuses the unchanged single-account ledger calculation.
+            $movements = \App\Models\JurnalEntry::query()->whereBetween('tgl_jurnal', [$filters['from'], $filters['to']]);
+            $movements = $this->applyLedgerSearch($movements, $filters['q']);
+            $accounts = \App\Models\Coa::whereIn('kode_akun', $movements->select('kode_akun'))->orderBy('kode_akun')->get();
+            $sections = $accounts->map(fn ($account) => $this->buildAdminLedgerPayload(
+                array_replace($filters, ['kode_akun' => $account->kode_akun]), false
+            ))->all();
+            $document = ['filters' => $filters, 'sections' => $sections];
+        } else {
+            $document = $this->buildAdminLedgerPayload($filters, false);
+        }
 
         return app(\App\Services\GeneralLedgerPdfLayout::class)->render($document)->stream('buku-besar.pdf');
     }

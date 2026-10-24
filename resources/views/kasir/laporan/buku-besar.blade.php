@@ -84,7 +84,7 @@
             @else
                 @if ($selectedCoa?->header)
                     <div class="text-xs text-slate-500">
-                        Header akun: {{ $selectedCoa->header->code }} - {{ $selectedCoa->header->name }}
+                        Header akun: {{ $selectedCoa->header->name }}
                     </div>
                 @endif
                 <div class="rounded-xl border border-slate-200 bg-white shadow-sm">

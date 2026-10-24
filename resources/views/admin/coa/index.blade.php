@@ -38,7 +38,7 @@
                                     <td class="px-4 py-3">{{ $tipeOptions[$coa->tipe] ?? $coa->tipe }}</td>
                                     <td class="px-4 py-3">
                                         @if ($coa->header)
-                                            {{ $coa->header->code }} — {{ $coa->header->name }}
+                                            {{ $coa->header->name }}
                                         @else
                                             {{ $coa->header_akun ?: '—' }}
                                             <span class="block text-xs text-amber-700">Belum terhubung ke header</span>

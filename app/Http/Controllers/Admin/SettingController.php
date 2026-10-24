@@ -30,19 +30,6 @@ class SettingController extends Controller
         ]);
     }
 
-    public function akuntansi(): View
-    {
-        return view('admin.settings.akuntansi', [
-            'coaKas' => (string) Setting::get('coa_kas_code', Setting::get('coa_kas_bank_code', '111')),
-            'coaBank' => (string) Setting::get('coa_bank_code', '112'),
-            'coaQrisSettlement' => (string) Setting::get('coa_qris_settlement_code', '113'),
-            'coaMdrQris' => (string) Setting::get('coa_mdr_qris_code', '521'),
-            'coaPenjualanObat' => (string) Setting::get('coa_penjualan_obat_code', '411'),
-            'coaPendapatanJasaDokter' => (string) Setting::get('coa_pendapatan_jasa_dokter_code', '412'),
-            'coaUtangJasaDokter' => (string) Setting::get('coa_utang_jasa_dokter_code', '212'),
-        ]);
-    }
-
     public function feeDokter(): View
     {
         return view('admin.settings.fee-dokter', [
@@ -88,50 +75,6 @@ class SettingController extends Controller
                 ->with('success', 'Pengaturan umum berhasil diperbarui.');
         }
 
-        if ($section === 'akuntansi') {
-            $validated = $request->validate([
-                'coa_kas_code' => ['nullable', 'string', 'max:20'],
-                'coa_kas_bank_code' => ['nullable', 'string', 'max:20'],
-                'coa_bank_code' => ['nullable', 'string', 'max:20'],
-                'coa_qris_settlement_code' => ['nullable', 'string', 'max:20'],
-                'coa_mdr_qris_code' => ['nullable', 'string', 'max:20'],
-                'coa_penjualan_obat_code' => ['required', 'string', 'max:20'],
-                'coa_pendapatan_jasa_dokter_code' => ['required', 'string', 'max:20'],
-                'coa_utang_jasa_dokter_code' => ['required', 'string', 'max:20'],
-            ]);
-
-            $codes = [
-                'coa_kas_code' => $validated['coa_kas_code']
-                    ?? $validated['coa_kas_bank_code']
-                    ?? Setting::get('coa_kas_code', Setting::get('coa_kas_bank_code', '111')),
-                'coa_bank_code' => $validated['coa_bank_code'] ?? Setting::get('coa_bank_code', '112'),
-                'coa_qris_settlement_code' => $validated['coa_qris_settlement_code'] ?? Setting::get('coa_qris_settlement_code', '113'),
-                'coa_mdr_qris_code' => $validated['coa_mdr_qris_code'] ?? Setting::get('coa_mdr_qris_code', '521'),
-                'coa_penjualan_obat_code' => $validated['coa_penjualan_obat_code'],
-                'coa_pendapatan_jasa_dokter_code' => $validated['coa_pendapatan_jasa_dokter_code'],
-                'coa_utang_jasa_dokter_code' => $validated['coa_utang_jasa_dokter_code'],
-            ];
-            foreach ($codes as $key => $code) {
-                if (! \App\Models\Coa::whereKey($code)->exists()) {
-                    throw ValidationException::withMessages([$key => "COA '{$code}' tidak ditemukan."]);
-                }
-            }
-
-            Setting::set('coa_kas_code', $codes['coa_kas_code']);
-            // Keep the legacy key synchronized for older consumers.
-            Setting::set('coa_kas_bank_code', $codes['coa_kas_code']);
-            Setting::set('coa_bank_code', $codes['coa_bank_code']);
-            Setting::set('coa_qris_settlement_code', $codes['coa_qris_settlement_code']);
-            Setting::set('coa_mdr_qris_code', $codes['coa_mdr_qris_code']);
-            Setting::set('coa_penjualan_obat_code', $codes['coa_penjualan_obat_code']);
-            Setting::set('coa_pendapatan_jasa_dokter_code', $codes['coa_pendapatan_jasa_dokter_code']);
-            Setting::set('coa_utang_jasa_dokter_code', $codes['coa_utang_jasa_dokter_code']);
-
-            return redirect()
-                ->route('admin.settings.akuntansi')
-                ->with('success', 'Pengaturan akuntansi berhasil diperbarui.');
-        }
-
         if ($section === 'qris') {
             $validated = $request->validate([
                 'qris_mdr_percent' => ['required', 'numeric', 'min:0', 'max:100'],
@@ -157,8 +100,8 @@ class SettingController extends Controller
                 ->with('success', 'Pengaturan honor dokter berhasil diperbarui.');
         }
 
-        return redirect()
-            ->route('admin.settings.qris')
-            ->with('success', 'Pengaturan berhasil diperbarui.');
+        throw ValidationException::withMessages([
+            'section' => 'Bagian pengaturan tidak tersedia.',
+        ]);
     }
 }

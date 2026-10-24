@@ -45,8 +45,7 @@
         if ($kode === '') return $nama;
         if ($nama === '') return $kode;
 
-        // TANPA " - " (jadi: "111 Kas / Bank")
-        return $kode . ' ' . $nama;
+        return $kode . ' — ' . $nama;
     };
 
     $entriesByGroup = $entriesByGroup instanceof \Illuminate\Support\Collection
@@ -91,36 +90,19 @@
     <meta charset="utf-8">
     <title>Laporan Jurnal Umum</title>
     <style>
-        @page { margin: 30mm 12mm 18mm 12mm; }
+        @page { margin: 32mm 12mm 18mm; }
         @page :first { margin-top: 12mm; }
 
         body {
             font-family: DejaVu Sans, sans-serif;
-            font-size: 10pt;
+            font-size: 9pt;
             color: #000;
             line-height: 1.4;
-            padding-top: 2mm;
         }
 
-        .report-header {
-            text-align: center;
-        }
-
-        .report-title {
-            font-size: 12pt;
-            font-weight: bold;
-            margin: 0;
-        }
-
-        .report-subtitle {
-            font-size: 10.5pt;
-            margin: 0;
-        }
-
-        .header-separator {
-            border-bottom: 1.5px solid #000;
-            margin-top: 6px;
-        }
+        .facility-header { text-align: center; border-bottom: 1px solid #000; padding-bottom: 8px; }
+        h1 { font-size: 13pt; margin: 3px 0; }
+        p { margin: 5px 0; }
 
         table {
             width: 100%;
@@ -133,8 +115,8 @@
         table { page-break-inside: auto; }
 
         th, td {
-            border: 1px solid #000;
-            padding: 4px;
+            border: 1px solid #555;
+            padding: 5px;
             vertical-align: top;
 
             white-space: normal;
@@ -143,10 +125,9 @@
         }
 
         thead th {
-            background: #e6e6e6;
+            background: #eee;
             font-weight: bold;
-            font-size: 10pt;
-            border-bottom: 2px solid #000;
+            font-size: 9pt;
         }
 
         tr { page-break-inside: avoid; break-inside: avoid; }
@@ -154,14 +135,15 @@
         .journal-totals { page-break-inside: avoid; break-inside: avoid; }
 
         tr.group-bottom td {
-            border-bottom: 1.5px solid #000;
+            border-bottom: 1.5px solid #555;
         }
 
-        .col-date   { width: 13%; }
-        .col-akun   { width: 43%; }
-        .col-ref    { width: 16%; }
+        .col-date   { width: 10%; }
+        .col-ref    { width: 14%; }
+        .col-description { width: 24%; }
+        .col-akun   { width: 28%; }
         .col-debit,
-        .col-kredit { width: 14%; text-align: right; }
+        .col-kredit { width: 12%; text-align: right; }
 
         /* kolom tanggal jangan di-wrap */
         th.col-date,
@@ -171,10 +153,12 @@
             word-break: normal !important;
             padding-left: 4px;
             padding-right: 4px;
-            font-size: 9.5pt;
+            font-size: 8.5pt;
         }
 
-        .akun-line { font-weight: bold; }
+        .akun-line { font-weight: bold; font-size: 9pt; }
+        .event-line { font-weight: bold; font-size: 9pt; }
+        .context-line { font-size: 8pt; color: #444; margin-top: 2px; }
 
         .keterangan-line {
             font-size: 9pt;
@@ -188,94 +172,81 @@
 
         .jumlah-row td {
             font-weight: bold;
-            border-top: 2px solid #000;
-            border-bottom: 2px solid #000;
+            border-top: 2px solid #555;
+            border-bottom: 2px solid #555;
         }
-
-
     </style>
 </head>
 <body>
     <div class="report-header facility-header">
-
-        <div class="report-title">APOTEK KAMARI FARMA</div>
-        <div class="report-title">LAPORAN JURNAL UMUM</div>
-        <div class="report-subtitle">Periode: {{ $periodLabel }}</div>
-        <div class="report-subtitle">(Dalam Rupiah)</div>
-        <div class="header-separator"></div>
+        @include('shared.reports.facility-logo')
+        <h1>APOTEK KAMARI FARMA</h1>
+        <h1>LAPORAN JURNAL UMUM</h1>
     </div>
+    <p>Periode: {{ $periodLabel }}</p>
+    <p>(Dalam Rupiah)</p>
 
     <table>
         <thead>
             <tr>
                 <th class="col-date">Tanggal</th>
-                <th class="col-akun">Kode Akun dan Keterangan</th>
                 <th class="col-ref">Referensi</th>
+                <th class="col-description">Keterangan</th>
+                <th class="col-akun">Akun</th>
                 <th class="col-debit">Debit</th>
                 <th class="col-kredit">Kredit</th>
             </tr>
         </thead>
-            @foreach ($groupOrder as $group)
+        @foreach ($groupOrder as $group)
+            @php
+                $groupKey = $group['key'];
+                $display = $groupDisplays[$groupKey] ?? [];
+                $entries = collect($entriesByGroup[$groupKey] ?? [])->values();
+                $context = \App\View\JournalPdfContext::group($groupKey, $display, (array) $entries->first());
+            @endphp
+            <tbody class="journal-group">
+            @foreach ($entries as $entry)
                 @php
-                    $groupKey = $group['key'];
-                    $display = $groupDisplays[$groupKey] ?? [];
-                    $reference = $display['reference'] ?? [];
-                    $entries = collect($entriesByGroup[$groupKey] ?? [])->values();
+                    $kreditValue = (float) $get($entry, 'kredit', 0);
+                    $debitValue = (float) $get($entry, 'debit', 0);
+                    $firstEntry = $loop->first;
+                    $entryIsLast = $loop->last;
+                    $journalDate = $get($entry, 'tgl_jurnal', $get($entry, 'tanggal_fmt'));
+                    $dateCell = $journalDate ? $formatPeriod($journalDate) : ($display['tanggal_fmt'] ?? '');
+                    $totalDebit += $debitValue;
+                    $totalKredit += $kreditValue;
+                    $description = $context['known_event'] ? '' : $translateKeterangan($get($entry, 'display_keterangan', $get($entry, 'keterangan', '')));
+                    $parts = $descriptionParts($description);
+                    $name = $get($entry, 'coa.nama_akun', $get($entry, 'nama_akun', ''));
+                    $accountParts = $descriptionParts($cleanAkunLabel($get($entry, 'kode_akun', ''), $name), 0.28);
+                    $partCount = max(count($parts), count($accountParts));
                 @endphp
-
-                <tbody class="journal-group">
-                @foreach ($entries as $entry)
-                    @php
-                        $kreditValue = (float) $get($entry, 'kredit', 0);
-                        $debitValue  = (float) $get($entry, 'debit', 0);
-                        $isCredit    = $kreditValue > 0;
-
-                        $tanggalCell = $loop->first
-                            ? ($display['tanggal_fmt'] ?? $get($entry, 'tanggal_fmt', ''))
-                            : '';
-
-                        $refCell = $loop->first
-                            ? ($display['display_ref'] ?? '')
-                            : '';
-
-                        $totalDebit  += $debitValue;
-                        $totalKredit += $kreditValue;
-                    @endphp
-
-                    @php
-                        $entryIsLast = $loop->last;
-                        $parts = $descriptionParts($translateKeterangan($get($entry, 'display_keterangan', $get($entry, 'keterangan', ''))));
-                    @endphp
-                    @foreach ($parts as $part)
-                    <tr class="{{ $entryIsLast && $loop->last ? 'group-bottom' : 'group-continue' }} journal-entry {{ $loop->first ? '' : 'description-continuation' }}">
-                        <td class="col-date">{{ $loop->first ? $tanggalCell : '' }}</td>
-                        <td class="col-akun {{ $isCredit ? 'credit-indent' : '' }}">
-                            @if ($loop->first)
-                            <div class="akun-line">
-                                {{ $cleanAkunLabel($get($entry, 'kode_akun', ''), $get($entry, 'nama_akun', '')) }}
-                            </div>
+                @for ($part = 0; $part < $partCount; $part++)
+                    <tr class="{{ $entryIsLast && $part === $partCount - 1 ? 'group-bottom' : 'group-continue' }} journal-entry {{ $part === 0 ? '' : 'description-continuation' }}">
+                        <td class="col-date">{{ $part === 0 ? $dateCell : '' }}</td>
+                        <td class="col-ref">{{ $firstEntry && $part === 0 ? $context['reference'] : '' }}</td>
+                        <td class="col-description">
+                            @if ($firstEntry && $part === 0)
+                                <div class="event-line">{{ $context['event'] }}</div>
+                                @if ($context['secondary'])<div class="context-line">{{ $context['secondary'] }}</div>@endif
                             @endif
-                            <div class="keterangan-line">{{ $part }}</div>
+                            @if (filled($parts[$part] ?? ''))<div class="keterangan-line">{{ $parts[$part] }}</div>@endif
                         </td>
-                        <td class="col-ref">{{ $loop->first ? $refCell : '' }}</td>
-                        <td class="col-debit">{{ $loop->first ? $formatAmount($debitValue) : '' }}</td>
-                        <td class="col-kredit">{{ $loop->first ? $formatAmount($kreditValue) : '' }}</td>
+                        <td class="col-akun"><div class="akun-line">{{ $accountParts[$part] ?? '' }}</div></td>
+                        <td class="col-debit">{{ $part === 0 ? $formatAmount($debitValue) : '' }}</td>
+                        <td class="col-kredit">{{ $part === 0 ? $formatAmount($kreditValue) : '' }}</td>
                     </tr>
-                    @endforeach
-                @endforeach
-                </tbody>
+                @endfor
             @endforeach
-
+            </tbody>
+        @endforeach
         <tbody class="journal-totals">
-            {{-- JUMLAH: merge kolom Tanggal + Kode Akun --}}
             <tr class="jumlah-row">
-                <td colspan="2">Jumlah</td>
-                <td></td>
+                <td colspan="4">Jumlah</td>
                 <td class="col-debit">{{ $formatAmount($totalDebit) }}</td>
                 <td class="col-kredit">{{ $formatAmount($totalKredit) }}</td>
             </tr>
         </tbody>
     </table>
-
 </body>
 </html>

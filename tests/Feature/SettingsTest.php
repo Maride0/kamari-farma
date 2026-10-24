@@ -153,7 +153,7 @@ class SettingsTest extends TestCase
             ]);
     }
 
-    public function test_accounting_settings_do_not_expose_legacy_ppn_coa_control(): void
+    public function test_accounting_settings_page_is_not_exposed(): void
     {
         $admin = User::factory()->create([
             'role' => 'admin',
@@ -162,10 +162,8 @@ class SettingsTest extends TestCase
         ]);
 
         $this->actingAs($admin)
-            ->get(route('admin.settings.akuntansi'))
-            ->assertOk()
-            ->assertDontSee('PPN Keluaran')
-            ->assertDontSee('coa_ppn_keluaran_code');
+            ->get('/admin/settings/akuntansi')
+            ->assertNotFound();
     }
 
     public function test_fee_dokter_is_editable_global_honor_setting(): void

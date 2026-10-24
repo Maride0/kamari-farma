@@ -88,7 +88,6 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         Route::resource('satuan', AdminSatuanController::class)->names('satuan');
         Route::get('/settings', [AdminSettingController::class, 'index'])->name('settings.index');
         Route::get('/settings/umum', [AdminSettingController::class, 'umum'])->name('settings.umum');
-        Route::get('/settings/akuntansi', [AdminSettingController::class, 'akuntansi'])->name('settings.akuntansi');
         Route::get('/settings/fee-dokter', [AdminSettingController::class, 'feeDokter'])->name('settings.fee-dokter');
         Route::get('/settings/qris', [AdminSettingController::class, 'qris'])->name('settings.qris');
         Route::post('/settings', [AdminSettingController::class, 'update'])->name('settings.update');
