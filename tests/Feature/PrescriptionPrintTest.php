@@ -133,6 +133,31 @@ class PrescriptionPrintTest extends TestCase
         return [['claimed'], ['final']];
     }
 
+    #[DataProvider('validBirthDateBoundaries')]
+    public function test_birth_date_on_or_before_prescription_date_can_print(string $birthDate): void
+    {
+        $this->prescription->rme->pasien()->update(['tgl_lahir' => $birthDate]);
+
+        $this->actingAs($this->doctor->user)->get($this->url())->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+    }
+
+    public static function validBirthDateBoundaries(): array
+    {
+        return [
+            'before prescription date' => ['2025-01-31'],
+            'same as prescription date' => ['2025-02-01'],
+        ];
+    }
+
+    public function test_birth_date_after_prescription_date_is_rejected_safely(): void
+    {
+        $this->prescription->rme->pasien()->update(['tgl_lahir' => '2025-02-02']);
+
+        $this->actingAs($this->doctor->user)->get($this->url())->assertStatus(422)
+            ->assertSee('Tanggal lahir pasien melebihi tanggal resep.');
+    }
+
     public function test_clinical_document_renders_mixed_content_and_never_reads_or_changes_billing_or_item_master(): void
     {
         DB::table('transaksi_penjualans')->insert([

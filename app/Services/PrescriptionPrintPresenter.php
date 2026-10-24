@@ -38,7 +38,7 @@ class PrescriptionPrintPresenter
         $this->require($patient !== null, 'Pasien RME tidak tersedia.');
         $date = $this->date($prescription->getRawOriginal('tgl_eresep'), 'Tanggal resep');
         $dob = $this->date($patient->getRawOriginal('tgl_lahir'), 'Tanggal lahir pasien');
-        $this->require($dob->lessThanOrEqualTo($date), 'Tanggal lahir pasien melebihi tanggal resep.');
+        $this->require(! $dob->startOfDay()->isAfter($date->startOfDay()), 'Tanggal lahir pasien melebihi tanggal resep.');
         $this->require(in_array($patient->jenis_kelamin, ['L', 'P'], true), 'Jenis kelamin pasien belum tercatat.');
 
         $items = $prescription->items->map(fn ($item) => [
@@ -53,7 +53,9 @@ class PrescriptionPrintPresenter
         $compounds = $prescription->racikans->map(function ($compound) {
             $this->require($compound->ingredients->isNotEmpty(), 'Racikan belum memiliki bahan.');
 
-            foreach ($compound->ingredients as $ingredient) $ingredient->setRelation('racikan', $compound);
+            foreach ($compound->ingredients as $ingredient) {
+                $ingredient->setRelation('racikan', $compound);
+            }
 
             return [
                 'name' => $this->text($compound->nama_racikan, 'Nama racikan belum tercatat.'),
