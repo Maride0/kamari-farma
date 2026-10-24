@@ -20,7 +20,7 @@ class RmeIndexPageController extends Controller
         $keyword = trim((string) $request->get('q'));
         $tanggal = $request->get('tanggal');
 
-        $query = Rme::with(['pasien', 'dokter.user'])
+        $query = Rme::with(['pasien', 'dokter.user', 'visitRegistration'])
             ->where(function ($builder) use ($dokter) {
                 $builder->where('status_rme', Rme::STATUS_FINAL)
                     ->orWhere('id_dokter', $dokter->id_dokter);

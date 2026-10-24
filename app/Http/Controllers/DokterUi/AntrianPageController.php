@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\Rme;
 use App\Models\VisitRegistration;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -19,20 +20,25 @@ class AntrianPageController extends Controller
         }
 
         $pendingStatuses = [Rme::STATUS_DRAFT, Rme::STATUS_CLAIMED];
+        $at = CarbonImmutable::now(config('app.timezone'));
+        $today = $at->toDateString();
 
         $query = Rme::with(['pasien', 'visitRegistration'])
             ->whereIn('status_rme', $pendingStatuses)
             ->where('id_dokter', $dokter->id_dokter)
-            ->where(function ($query) {
-                $query->whereDoesntHave('visitRegistration')
-                    ->orWhereHas('visitRegistration', function ($registration) {
-                        $registration->where('attendance_status', VisitRegistration::ATTENDANCE_ARRIVED)
-                            ->whereIn('queue_status', [
-                                VisitRegistration::QUEUE_WAITING,
-                                VisitRegistration::QUEUE_CALLED,
-                                VisitRegistration::QUEUE_IN_SERVICE,
-                            ]);
-                    });
+            ->where(function ($query) use ($at) {
+                $query->where(function ($legacy) {
+                    $legacy->whereDoesntHave('visitRegistration')
+                        ->where('status_rme', Rme::STATUS_CLAIMED);
+                })->orWhereHas('visitRegistration', function ($registration) use ($at) {
+                    $registration->where('attendance_status', VisitRegistration::ATTENDANCE_ARRIVED)
+                        ->whereIn('queue_status', [
+                            VisitRegistration::QUEUE_WAITING,
+                            VisitRegistration::QUEUE_CALLED,
+                            VisitRegistration::QUEUE_IN_SERVICE,
+                        ])
+                        ->activeAt($at);
+                });
             });
 
         $dateFrom = $request->query('date_from');
@@ -56,6 +62,7 @@ class AntrianPageController extends Controller
                     ?? $registration?->reserved_at
                     ?? $registration?->checked_in_at
                     ?? $rme->created_at;
+
                 return [
                     $positionedAt?->timestamp ?? 0,
                     $registration?->queue_number ?? PHP_INT_MAX,
@@ -64,7 +71,6 @@ class AntrianPageController extends Controller
             })
             ->values();
 
-        $today = now()->toDateString();
         $overdueQuery = Rme::whereIn('status_rme', $pendingStatuses)
             ->whereDate('tgl_kunjungan', '<', $today)
             ->where('id_dokter', $dokter->id_dokter);

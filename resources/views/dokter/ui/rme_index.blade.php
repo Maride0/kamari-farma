@@ -1,17 +1,11 @@
 @extends('dokter.ui.layout')
 
 @section('content')
-    <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <div class="mb-6">
         <div>
             <h1 class="text-2xl font-bold text-slate-900">Rekam Medis</h1>
-            <p class="mt-1 text-sm text-slate-600">Daftar RME untuk referensi klinis.</p>
+            <p class="mt-1 text-sm text-slate-600">Daftar riwayat dan pemeriksaan yang sedang berjalan.</p>
         </div>
-        <a
-            class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
-            href="{{ route('dokter.ui.antrian.index') }}"
-        >
-            + Rekam medis
-        </a>
     </div>
 
     <form class="mb-6" method="GET" action="{{ route('dokter.ui.rme.index') }}">
@@ -59,6 +53,8 @@
                         $doctorName = $rme->dokter?->user?->name ?? '-';
                         $status = $rme->status_rme ?? 'draft';
                         $dob = $pasien?->tgl_lahir;
+                        $registration = $rme->visitRegistration;
+                        $examinationAction = app(\App\Services\RmeService::class)->examinationAction($rme, $dokter);
                     @endphp
                     <tr class="hover:bg-slate-50 transition-colors">
                         <td class="px-6 py-4 text-sm text-slate-700">
@@ -81,8 +77,12 @@
                                 <span class="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">FINAL</span>
                             @elseif ($status === 'claimed')
                                 <span class="inline-flex items-center rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-800">Sedang Diperiksa</span>
+                            @elseif ($registration?->queue_status === \App\Models\VisitRegistration::QUEUE_CALLED && $registration->isInOpenSession())
+                                <span class="inline-flex items-center rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">Dipanggil · Mulai dari Antrean</span>
+                            @elseif ($registration && ! $registration->isInOpenSession())
+                                <span class="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">Sesi Berakhir</span>
                             @else
-                                <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">DRAFT</span>
+                                <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">Menunggu Dipanggil</span>
                             @endif
                         </td>
                         <td class="px-6 py-4 text-right">
@@ -93,24 +93,13 @@
                                 >
                                     Buka
                                 </a>
-                                @if ($status === 'draft')
-                                    <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
-                                        @csrf
-                                        <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700">
-                                            Periksa
-                                        </button>
-                                    </form>
-                                @elseif ($status === 'claimed' && $rme->id_dokter === $dokter->id_dokter)
-                                    <form
-                                        method="POST"
-                                        action="{{ route('dokter.ui.rme.cancel', $rme) }}"
-                                        onsubmit="return confirm('Batalkan pemeriksaan ini? RME yang belum digunakan akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.')"
+                                @if ($examinationAction === 'continue')
+                                    <a
+                                        class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
+                                        href="{{ route('dokter.ui.rme.show', $rme) }}"
                                     >
-                                        @csrf
-                                        <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 shadow-sm hover:bg-red-100">
-                                            Batalkan Pemeriksaan
-                                        </button>
-                                    </form>
+                                        Lanjutkan Pemeriksaan
+                                    </a>
                                 @endif
                             </div>
                         </td>

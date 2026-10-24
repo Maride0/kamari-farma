@@ -32,7 +32,7 @@
                                                     <?php elseif ($registration->queue_status === \App\Models\VisitRegistration::QUEUE_SKIPPED && $registration->attendance_status === \App\Models\VisitRegistration::ATTENDANCE_ARRIVED): ?>
                                                         <form method="POST" data-queue-action action="{{ route('kasir.pendaftaran.registration.requeue', $registration) }}">@csrf<button type="submit" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Masukkan Kembali</button></form>
                                                     <?php endif; ?>
-                                                    <?php if (! $registration->isExpiredReservation() && $registration->queue_status === \App\Models\VisitRegistration::QUEUE_WAITING && (! $registration->rme || $registration->rme->status_rme === \App\Models\Rme::STATUS_DRAFT)): ?>
+                                                    <?php if (in_array($registration->id_registrasi, $cancellableRegistrationIds, true)): ?>
                                                         @php
                                                             $cancelUrl = $registration->rme
                                                                 ? route('kasir.pendaftaran.cancel', $registration->rme)

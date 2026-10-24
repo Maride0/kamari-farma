@@ -73,7 +73,10 @@ class KasirDashboardService
         });
 
         return [
-            'registrationsToday' => VisitRegistration::whereDate('service_date', $now->toDateString())->whereIn('queue_status', VisitRegistration::ACTIVE_QUEUE_STATUSES)->count(),
+            'registrationsToday' => VisitRegistration::whereIn('queue_status', VisitRegistration::ACTIVE_QUEUE_STATUSES)
+                ->activeAt($now, false, true)
+                ->whereDate('service_date', '<=', $now->toDateString())
+                ->count(),
             'waitingCount' => (int) $counts->waiting, 'examiningCount' => (int) $counts->examining,
             'queueCodes' => QueueNumber::forRegistrations($pool), 'queueActions' => $actions,
             'attentionRows' => $attentionIds->map(fn ($id) => $pool[$id]), 'attentionCount' => $attentionCount,
@@ -88,8 +91,8 @@ class KasirDashboardService
     private function activeQueue(CarbonImmutable $now): Builder
     {
         return VisitRegistration::whereIn('queue_status', VisitRegistration::ACTIVE_QUEUE_STATUSES)
-            ->where(fn ($query) => $query->whereDate('service_date', $now->toDateString())
-                ->orWhere(fn ($overnight) => $overnight->whereDate('service_date', '<', $now->toDateString())->where('session_end_at', '>', $now)));
+            ->activeAt($now, true, true)
+            ->whereDate('service_date', '<=', $now->toDateString());
     }
 
     public static function queueStatus(VisitRegistration $row): string

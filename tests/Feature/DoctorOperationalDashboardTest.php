@@ -20,15 +20,18 @@ class DoctorOperationalDashboardTest extends TestCase
     use RefreshDatabase;
 
     private Dokter $doctor;
+
     private $morning;
+
     private $afternoon;
+
     private int $sequence = 0;
 
     protected function setUp(): void
     {
         parent::setUp();
         config(['app.timezone' => 'Asia/Jakarta']);
-        $this->travelTo(CarbonImmutable::parse('2026-10-20 14:00', 'Asia/Jakarta'));
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 11:00', 'Asia/Jakarta'));
         $this->doctor = $this->doctor('DKT001');
         $schedules = app(DoctorScheduleService::class);
         $this->morning = $schedules->save($this->doctor, ['weekday' => 2, 'start_time' => '09:00', 'end_time' => '12:00']);
@@ -50,8 +53,11 @@ class DoctorOperationalDashboardTest extends TestCase
         $id = 'DOCTOR-'.++$this->sequence;
         $patient = Pasien::create(['id_pasien' => $id, 'no_rm' => 'RM-'.$id, 'nama_pasien' => 'Patient '.$id, 'tgl_lahir' => '1990-01-01', 'jenis_kelamin' => 'L']);
         $row = app(VisitRegistrationRecordService::class)->create($patient, $doctor, $schedule, '2026-10-20');
-        if ($arrived) app(VisitRegistrationQueueService::class)->checkIn($row);
+        if ($arrived) {
+            app(VisitRegistrationQueueService::class)->checkIn($row);
+        }
         $this->travelTo($clock);
+
         return $row->refresh();
     }
 
@@ -89,19 +95,20 @@ class DoctorOperationalDashboardTest extends TestCase
     {
         $waiting = $this->row();
         $called = $this->row(schedule: $this->afternoon);
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 14:30', 'Asia/Jakarta'));
         app(VisitRegistrationQueueService::class)->call($called);
         $response = $this->page()->assertSee('Dipanggil')->assertSee('D01B001');
         $this->assertSame($called->id_registrasi, $response->viewData('nextPatient')->id_registrasi);
         $this->assertSame($called->id_registrasi, $response->viewData('queueItems')->first()->id_registrasi);
-        $this->assertStringContainsString('action="'.route('dokter.ui.rme.claim', $called->rme).'"', $response->getContent());
-        $this->assertStringNotContainsString('action="'.route('dokter.ui.rme.claim', $waiting->rme).'"', $response->getContent());
+        $this->assertStringNotContainsString('action="'.route('dokter.ui.rme.claim', $called->rme).'"', $response->getContent());
+        $this->assertStringContainsString(route('dokter.ui.antrian.index'), $response->getContent());
     }
 
     public function test_session_heads_follow_effective_queue_position_and_session_chronology_not_rme_creation(): void
     {
         $first = $this->row();
         $second = $this->row();
-        $laterSession = $this->row(schedule: $this->afternoon);
+        $laterSession = $this->row();
         $queue = app(VisitRegistrationQueueService::class);
         $queue->call($first);
         $queue->skip($first);
@@ -115,13 +122,13 @@ class DoctorOperationalDashboardTest extends TestCase
         $this->assertSame($second->id_registrasi, $response->viewData('nextPatient')->id_registrasi);
         $this->assertSame([$second->id_registrasi, $first->id_registrasi, $laterSession->id_registrasi], $response->viewData('queueItems')->pluck('id_registrasi')->all());
         $this->assertSame($before, VisitRegistration::orderBy('id_registrasi')->get()->toJson());
-        $this->get(route('dokter.ui.antrian.index'))->assertOk()->assertSee('D01A002')->assertSee('D01B001');
+        $this->get(route('dokter.ui.antrian.index'))->assertOk()->assertSee('D01A002')->assertSee('D01A003');
     }
 
     public function test_current_examination_replaces_new_patient_action_after_called_claim(): void
     {
         $current = $this->row();
-        $waiting = $this->row(schedule: $this->afternoon);
+        $waiting = $this->row();
         app(VisitRegistrationQueueService::class)->call($current);
         app(RmeService::class)->claim($current->rme, $this->doctor);
         $response = $this->page()->assertSee('Lanjutkan Pemeriksaan')->assertSee('data-current-examination', false);

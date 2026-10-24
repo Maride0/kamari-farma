@@ -86,19 +86,18 @@ class QueuePresentationTest extends TestCase
         $before = [$first->refresh()->toArray(), $second->refresh()->toArray()];
         $response = $this->actingAs($doctor->user)->get(route('dokter.ui.antrian.index'))->assertOk()->assertDontSee('Waktu Masuk')->assertDontSee('data-queue-entry-time', false);
         $xpath = $this->xpath($response->getContent());
-        foreach ([$first, $second] as $i => $registration) {
-            $cell = $xpath->query('//tr[@data-rme-id="'.$registration->id_rme.'"]/td[@data-queue-context]')->item(0);
-            $this->assertStringContainsString(['D01A001', 'D01B001'][$i], $cell->textContent);
-            $this->assertStringContainsString(['10:00–13:00', '17:00–20:00'][$i], $cell->textContent);
-            $this->assertStringContainsString('20-10-2026', $cell->textContent);
-            $this->assertSame($before[$i], $registration->refresh()->toArray());
-        }
+        $this->assertNull($xpath->query('//tr[@data-rme-id="'.$first->id_rme.'"]')->item(0));
+        $cell = $xpath->query('//tr[@data-rme-id="'.$second->id_rme.'"]/td[@data-queue-context]')->item(0);
+        $this->assertStringContainsString('D01B001', $cell->textContent);
+        $this->assertStringContainsString('17:00–20:00', $cell->textContent);
+        $this->assertStringContainsString('20-10-2026', $cell->textContent);
+        $this->assertSame($before[0], $first->refresh()->toArray());
+        $this->assertSame($before[1], $second->refresh()->toArray());
         $response->assertSee('Dokter: dr. Contoh');
         $cashierHtml = $this->actingAs($cashier)->get(route('kasir.antrean.index'))->assertOk()->getContent();
         $cashierXpath = $this->xpath($cashierHtml);
-        foreach ([$first, $second] as $i => $registration) {
-            $this->assertSame(['D01A001', 'D01B001'][$i], trim($cashierXpath->query('//tr[@data-registration-id="'.$registration->id_registrasi.'"]/td[1]')->item(0)->textContent));
-        }
+        $this->assertNull($cashierXpath->query('//tr[@data-registration-id="'.$first->id_registrasi.'"]')->item(0));
+        $this->assertSame('D01B001', trim($cashierXpath->query('//tr[@data-registration-id="'.$second->id_registrasi.'"]/td[1]')->item(0)->textContent));
         $first->update(['queue_status' => VisitRegistration::QUEUE_COMPLETED]);
         $doctorHtml = $this->actingAs($doctor->user)->get(route('dokter.ui.antrian.index'))->assertOk()->getContent();
         $this->assertStringContainsString('D01B001', $doctorHtml);

@@ -153,7 +153,7 @@ class VisitRegistrationQueueTest extends TestCase
         }
     }
 
-    public function test_cancelling_checked_in_draft_removes_only_unused_rme_and_keeps_registration(): void
+    public function test_cancelling_checked_in_draft_is_rejected_and_keeps_rme_and_registration(): void
     {
         $cashier = $this->user('kasir');
         [$registration] = $this->reservation('RME-CANCEL');
@@ -164,14 +164,14 @@ class VisitRegistrationQueueTest extends TestCase
 
         $this->actingAs($cashier)
             ->post(route('kasir.pendaftaran.registration.cancel', $registration))
-            ->assertRedirect(route('kasir.pendaftaran.index'))
-            ->assertSessionHasNoErrors();
+            ->assertRedirect()
+            ->assertSessionHasErrors('registration');
 
         $this->assertDatabaseHas('visit_registrations', [
             'id_registrasi' => $id,
-            'queue_status' => VisitRegistration::QUEUE_CANCELLED,
+            'queue_status' => VisitRegistration::QUEUE_WAITING,
         ]);
-        $this->assertDatabaseMissing('rmes', ['id_rme' => $rmeId]);
+        $this->assertDatabaseHas('rmes', ['id_rme' => $rmeId]);
         $this->assertSame(1, VisitRegistration::whereKey($id)->count());
     }
 
@@ -291,7 +291,9 @@ class VisitRegistrationQueueTest extends TestCase
         app(VisitRegistrationQueueService::class)->call($registration);
         app(\App\Services\RmeService::class)->claim($rme, $doctor);
         $this->assertSame(VisitRegistration::QUEUE_IN_SERVICE, $registration->refresh()->queue_status);
-        $rme->keluhan = 'Keluhan'; $rme->diagnosis = 'Diagnosis'; $rme->save();
+        $rme->keluhan = 'Keluhan';
+        $rme->diagnosis = 'Diagnosis';
+        $rme->save();
         app(\App\Services\RmeService::class)->finalize($rme->refresh(), $doctor);
         $this->assertSame(VisitRegistration::QUEUE_COMPLETED, $registration->refresh()->queue_status);
     }
@@ -327,11 +329,27 @@ class VisitRegistrationQueueTest extends TestCase
         $doctor = $this->doctor('D'.substr($patientId, -1));
         $schedule = $this->schedule($doctor);
         $registration = app(\App\Services\VisitRegistrationRecordService::class)->create($this->patient($patientId), $doctor, $schedule, '2026-09-21');
+
         return [$registration, $doctor];
     }
 
-    private function user(string $role): User { return User::factory()->create(['role' => $role, 'status' => 'active']); }
-    private function doctor(string $id): Dokter { return Dokter::create(['id_dokter' => $id, 'user_id' => $this->user('dokter')->id, 'spesialisasi' => 'umum']); }
-    private function patient(string $id): Pasien { return Pasien::create(['id_pasien' => $id, 'no_rm' => $id, 'nama_pasien' => $id, 'tgl_lahir' => '1990-01-01', 'jenis_kelamin' => 'L']); }
-    private function schedule(Dokter $doctor, int $weekday = 1): DoctorPracticeSchedule { return app(DoctorScheduleService::class)->save($doctor, ['weekday' => $weekday, 'start_time' => '09:00', 'end_time' => '12:00']); }
+    private function user(string $role): User
+    {
+        return User::factory()->create(['role' => $role, 'status' => 'active']);
+    }
+
+    private function doctor(string $id): Dokter
+    {
+        return Dokter::create(['id_dokter' => $id, 'user_id' => $this->user('dokter')->id, 'spesialisasi' => 'umum']);
+    }
+
+    private function patient(string $id): Pasien
+    {
+        return Pasien::create(['id_pasien' => $id, 'no_rm' => $id, 'nama_pasien' => $id, 'tgl_lahir' => '1990-01-01', 'jenis_kelamin' => 'L']);
+    }
+
+    private function schedule(Dokter $doctor, int $weekday = 1): DoctorPracticeSchedule
+    {
+        return app(DoctorScheduleService::class)->save($doctor, ['weekday' => $weekday, 'start_time' => '09:00', 'end_time' => '12:00']);
+    }
 }

@@ -7,16 +7,16 @@ use App\Models\Dokter;
 use App\Models\Pasien;
 use App\Models\Rme;
 use App\Models\VisitRegistration;
-use App\Services\RmeService;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use App\Services\DoctorScheduleService;
-use App\Services\VisitRegistrationService;
-use App\Services\VisitRegistrationRecordService;
-use App\Services\VisitRegistrationQueueService;
+use App\Services\RmeService;
 use App\Services\VisitRegistrationCapacityService;
+use App\Services\VisitRegistrationQueueService;
+use App\Services\VisitRegistrationRecordService;
+use App\Services\VisitRegistrationService;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 use RuntimeException;
 
@@ -40,6 +40,7 @@ class PendaftaranController extends Controller
         $scheduleRows = $dokters->map(function ($doctor) use ($schedules, $capacity, $at) {
             $intervals = collect($schedules->today($doctor, $at))->map(function (array $interval) use ($doctor, $capacity) {
                 [$start, $end] = $capacity->occurrenceBounds($interval['schedule_id'], $interval['start'], $interval['start'], $interval['end']);
+
                 return $interval + [
                     'start' => $start,
                     'end' => $end,
@@ -57,7 +58,6 @@ class PendaftaranController extends Controller
             return ['doctor' => $doctor, 'intervals' => $intervals, 'current' => $current];
         });
         $onDuty = $scheduleRows->filter(fn ($row) => $row['current'] !== null);
-
 
         return view('kasir.pendaftaran', compact('pasiens', 'dokters', 'today', 'at', 'schedules', 'scheduleRows', 'onDuty'));
     }
@@ -139,24 +139,28 @@ class PendaftaranController extends Controller
     public function checkIn(VisitRegistration $registration, VisitRegistrationQueueService $queue): RedirectResponse
     {
         $queue->checkIn($registration);
+
         return back()->with('success', 'Pasien berhasil ditandai hadir dan RME dibuat.');
     }
 
     public function callRegistration(VisitRegistration $registration, VisitRegistrationQueueService $queue): RedirectResponse
     {
         $queue->call($registration);
+
         return back()->with('success', 'Pasien dipanggil.');
     }
 
     public function skipRegistration(VisitRegistration $registration, VisitRegistrationQueueService $queue): RedirectResponse
     {
         $queue->skip($registration);
+
         return back()->with('success', 'Pasien dilewati sementara.');
     }
 
     public function requeueRegistration(VisitRegistration $registration, VisitRegistrationQueueService $queue): RedirectResponse
     {
         $queue->requeue($registration);
+
         return back()->with('success', 'Pasien dimasukkan kembali ke antrean.');
     }
 
@@ -166,7 +170,7 @@ class PendaftaranController extends Controller
         RmeService $rmeService,
     ): RedirectResponse {
         try {
-            app(VisitRegistrationQueueService::class)->assertReservationNotExpired($registration);
+            $queue->assertCancellationEligible($registration);
             $registration->load('rme');
             if ($registration->rme) {
                 if ($registration->rme->status_rme !== Rme::STATUS_DRAFT) {
@@ -190,12 +194,15 @@ class PendaftaranController extends Controller
     public function cancel(Rme $rme, RmeService $service): RedirectResponse
     {
         try {
-            if ($rme->visitRegistration) {
-                app(VisitRegistrationQueueService::class)->assertReservationNotExpired($rme->visitRegistration);
+            if (! $rme->visitRegistration) {
+                throw new RuntimeException('Kunjungan tanpa reservasi aktif tidak dapat dibatalkan dari antrean.');
             }
+            app(VisitRegistrationQueueService::class)->assertCancellationEligible($rme->visitRegistration);
             $service->cancel($rme, request()->user(), true);
         } catch (RuntimeException $e) {
             return back()->withErrors(['rme' => $e->getMessage()]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->withErrors($e->errors());
         }
 
         return redirect()

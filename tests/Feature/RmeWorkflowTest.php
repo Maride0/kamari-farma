@@ -60,7 +60,8 @@ class RmeWorkflowTest extends TestCase
             ->get(route('dokter.ui.rme.show', $rme))
             ->assertOk()
             ->assertSee('DRAFT')
-            ->assertSee('Mulai Pemeriksaan');
+            ->assertDontSee('Mulai Pemeriksaan')
+            ->assertSee('Pemeriksaan hanya dapat dimulai melalui antrean dokter');
 
         $this->assertSame(Rme::STATUS_DRAFT, $rme->refresh()->status_rme);
     }
@@ -168,19 +169,17 @@ class RmeWorkflowTest extends TestCase
             ->assertDontSee('Mulai Pemeriksaan');
     }
 
-    public function test_assigned_doctor_can_claim_a_draft_via_post(): void
+    public function test_assigned_doctor_cannot_claim_a_draft_without_called_registration(): void
     {
         $doctor = $this->doctor('A');
         $rme = $this->rme($doctor, Rme::STATUS_DRAFT);
 
         $this->actingAs($doctor->user)
             ->post(route('dokter.ui.rme.claim', $rme))
-            ->assertRedirect(route('dokter.ui.rme.show', $rme))
-            ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'Pemeriksaan pasien dimulai.');
+            ->assertSessionHasErrors('claim');
 
         $rme->refresh();
-        $this->assertSame(Rme::STATUS_CLAIMED, $rme->status_rme);
+        $this->assertSame(Rme::STATUS_DRAFT, $rme->status_rme);
         $this->assertSame($doctor->id_dokter, $rme->id_dokter);
     }
 
@@ -360,7 +359,7 @@ class RmeWorkflowTest extends TestCase
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.dashboard'))
             ->assertOk()
-            ->assertViewHas('todayQueueCount', 1)
+            ->assertViewHas('todayQueueCount', 0)
             ->assertViewHas('inProgressCount', 1)
             ->assertViewHas('completedCount', 1)
             ->assertSee('Sedang Diperiksa');
@@ -368,7 +367,7 @@ class RmeWorkflowTest extends TestCase
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.antrian.index'))
             ->assertOk()
-            ->assertSee('DRAFT')
+            ->assertDontSee('RME-DRAFT')
             ->assertSee('Sedang Diperiksa')
             ->assertDontSee('RME-FINAL');
     }

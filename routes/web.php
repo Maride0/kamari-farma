@@ -254,7 +254,7 @@ Route::middleware(['auth', 'verified', 'role:dokter'])
 
         Route::get('/rme', [RmeIndexPageController::class, 'index'])->name('rme.index');
         Route::get('/rme/{rme}', [RmePageController::class, 'show'])->name('rme.show');
-        Route::post('/rme/{rme}/claim', [RmePageController::class, 'claim'])->name('rme.claim');
+        Route::post('/antrian/{rme}/mulai', [RmePageController::class, 'claim'])->name('rme.claim');
         Route::put('/rme/{rme}/alergi', \App\Http\Controllers\DokterUi\PatientAllergyController::class)->name('rme.alergi.update');
         Route::put('/rme/{rme}', [RmePageController::class, 'update'])->name('rme.update');
         Route::put('/rme/{rme}/layanan/{layanan}/materials', [RmePageController::class, 'updateMaterials'])->name('rme.layanan.materials.update');

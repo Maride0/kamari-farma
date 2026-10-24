@@ -9,9 +9,9 @@ use App\Models\Rme;
 use App\Models\User;
 use App\Models\VisitRegistration;
 use App\Services\DoctorScheduleService;
+use App\Services\RmeService;
 use App\Services\VisitRegistrationRecordService;
 use App\Services\VisitRegistrationService;
-use App\Services\RmeService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -107,7 +107,7 @@ class WalkInVisitRegistrationIntegrationTest extends TestCase
         $this->assertSame('2026-09-21 22:00:00', $overnightRegistration->session_start_at->format('Y-m-d H:i:s'));
     }
 
-    public function test_current_doctor_queue_still_reads_walk_in_rme_and_cancellation_marks_registration_cancelled(): void
+    public function test_current_doctor_queue_reads_walk_in_rme_but_walk_in_cancellation_is_rejected(): void
     {
         $cashier = $this->user('kasir');
         $doctor = $this->doctor('D1');
@@ -119,8 +119,9 @@ class WalkInVisitRegistrationIntegrationTest extends TestCase
 
         $rme = Rme::firstOrFail();
         $this->actingAs($doctor->user)->get(route('dokter.ui.antrian.index'))->assertOk()->assertSee($rme->id_rme);
-        $this->actingAs($cashier)->post(route('kasir.pendaftaran.cancel', $rme))->assertSessionHasNoErrors();
-        $this->assertSame(VisitRegistration::QUEUE_CANCELLED, VisitRegistration::firstOrFail()->refresh()->queue_status);
+        $this->actingAs($cashier)->post(route('kasir.pendaftaran.cancel', $rme))->assertSessionHasErrors();
+        $this->assertSame(VisitRegistration::QUEUE_WAITING, VisitRegistration::firstOrFail()->refresh()->queue_status);
+        $this->assertDatabaseHas('rmes', ['id_rme' => $rme->id_rme]);
     }
 
     public function test_claim_and_finalize_synchronize_linked_registration_and_completed_visit_can_register_again(): void
@@ -186,7 +187,7 @@ class WalkInVisitRegistrationIntegrationTest extends TestCase
         $this->assertNotNull($registration->completed_at);
     }
 
-    public function test_legacy_rme_without_registration_claims_and_finalizes_unchanged(): void
+    public function test_legacy_draft_without_registration_cannot_start_a_new_examination(): void
     {
         $doctor = $this->doctor('D1');
         $patient = $this->patient('P1');
@@ -195,14 +196,12 @@ class WalkInVisitRegistrationIntegrationTest extends TestCase
             'tgl_kunjungan' => '2026-09-21', 'registered_at' => '2026-09-21 09:00:00',
             'status_rme' => Rme::STATUS_DRAFT,
         ]);
-        $service = app(RmeService::class);
-        $service->claim($rme, $doctor);
-        $rme->keluhan = 'Keluhan';
-        $rme->diagnosis = 'Diagnosis';
-        $rme->save();
-        $service->finalize($rme->refresh(), $doctor);
-
-        $this->assertSame(Rme::STATUS_FINAL, $rme->refresh()->status_rme);
+        try {
+            app(RmeService::class)->claim($rme, $doctor);
+            $this->fail('Legacy draft without a called registration must not start a new examination.');
+        } catch (\RuntimeException) {
+            $this->assertSame(Rme::STATUS_DRAFT, $rme->refresh()->status_rme);
+        }
         $this->assertNull($rme->visitRegistration);
     }
 
@@ -247,6 +246,7 @@ class WalkInVisitRegistrationIntegrationTest extends TestCase
     private function doctor(string $id): Dokter
     {
         $user = $this->user('dokter');
+
         return Dokter::create(['id_dokter' => $id, 'user_id' => $user->id, 'spesialisasi' => 'umum']);
     }
 

@@ -21,7 +21,7 @@
         $mutedClass = $editable ? '' : 'bg-slate-50 text-slate-500';
     @endphp
 
-    <x-ui.page-header title="Catat Rekam Medis" subtitle="{{ $rme->id_rme }}">
+    <x-ui.page-header :title="$editable ? 'Catat Rekam Medis' : 'Detail Rekam Medis'" subtitle="{{ $rme->id_rme }}">
         <x-slot name="actions">
             @if ($status === 'final')
                 <x-ui.badge variant="success">FINAL</x-ui.badge>
@@ -34,10 +34,19 @@
     </x-ui.page-header>
 
     <div class="mb-6">
-        <x-ui.button tag="a" variant="ghost" href="{{ route('dokter.ui.antrian.index') }}">
+        <x-ui.button tag="a" variant="ghost" href="{{ route('dokter.ui.rme.index') }}">
             ← Kembali ke Rekam Medis
         </x-ui.button>
     </div>
+
+    @if ($status === 'draft')
+        <div class="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            @if ($rme->visitRegistration?->queue_status === \App\Models\VisitRegistration::QUEUE_WAITING)
+                <span class="font-semibold">Menunggu Dipanggil.</span>
+            @endif
+            Pemeriksaan hanya dapat dimulai melalui antrean dokter setelah pasien dipanggil.
+        </div>
+    @endif
 
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div class="space-y-6 lg:col-span-2">
@@ -711,27 +720,7 @@
     </div>
 
     <div class="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-6">
-        <div>
-            @if (app(\App\Services\RmeService::class)->examinationAction($rme, $dokter) === 'start')
-                <form method="POST" action="{{ route('dokter.ui.rme.claim', $rme) }}">
-                    @csrf
-                    <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">
-                        Mulai Pemeriksaan
-                    </button>
-                </form>
-            @elseif ($status === 'claimed' && $owned)
-                <form
-                    method="POST"
-                    action="{{ route('dokter.ui.rme.cancel', $rme) }}"
-                    onsubmit="return confirm('Batalkan pemeriksaan ini? RME yang belum digunakan akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.')"
-                >
-                    @csrf
-                    <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 shadow-sm transition-all hover:bg-red-100">
-                        Batalkan Pemeriksaan
-                    </button>
-                </form>
-            @endif
-        </div>
+        <div></div>
         <div>
             @if ($editable)
                 <div class="flex flex-col items-end gap-1">

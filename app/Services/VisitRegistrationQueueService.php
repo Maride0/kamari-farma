@@ -53,6 +53,7 @@ class VisitRegistrationQueueService
             Dokter::whereKey($registration->id_dokter)->lockForUpdate()->firstOrFail();
             $locked = $this->lock($registration);
             $this->ensureOperational($locked);
+            $this->ensureOpenSession($locked);
             if ($locked->attendance_status !== VisitRegistration::ATTENDANCE_ARRIVED) {
                 throw ValidationException::withMessages(['registration' => 'Pasien harus ditandai hadir sebelum dipanggil.']);
             }
@@ -98,15 +99,49 @@ class VisitRegistrationQueueService
     public function requeue(VisitRegistration $registration): VisitRegistration
     {
         return DB::transaction(function () use ($registration) {
+            // Use the same doctor-level serialization as call()/RME claim so a
+            // concurrent call cannot observe a half-repositioned session.
+            Dokter::whereKey($registration->id_dokter)->lockForUpdate()->firstOrFail();
             $locked = $this->lock($registration);
             $this->ensureOperational($locked);
+            $this->ensureOpenSession($locked);
             if ($locked->attendance_status !== VisitRegistration::ATTENDANCE_ARRIVED
                 || $locked->queue_status !== VisitRegistration::QUEUE_SKIPPED) {
                 throw ValidationException::withMessages(['registration' => 'Hanya pasien hadir yang telah dilewati yang dapat dimasukkan kembali ke antrean.']);
             }
-            $locked->queue_status = VisitRegistration::QUEUE_WAITING;
-            $locked->queue_positioned_at = CarbonImmutable::now(config('app.timezone'));
-            $locked->save();
+            $sessionRows = $this->sessionQuery($locked)
+                ->where('attendance_status', VisitRegistration::ATTENDANCE_ARRIVED)
+                ->whereIn('queue_status', [
+                    VisitRegistration::QUEUE_WAITING,
+                    VisitRegistration::QUEUE_CALLED,
+                    VisitRegistration::QUEUE_IN_SERVICE,
+                ])
+                ->lockForUpdate()
+                ->get();
+            $orderedWaiting = $sessionRows
+                ->where('queue_status', VisitRegistration::QUEUE_WAITING)
+                ->sortBy(fn (VisitRegistration $row) => $this->positionKey($row))
+                ->values();
+            $activeHead = $sessionRows
+                ->whereIn('queue_status', [VisitRegistration::QUEUE_CALLED, VisitRegistration::QUEUE_IN_SERVICE])
+                ->sortBy(fn (VisitRegistration $row) => $this->positionKey($row))
+                ->first();
+
+            // With an active head, the requeued patient is next. Otherwise the
+            // current waiting head receives the missed turn before this patient.
+            $insertAt = $activeHead ? 0 : min(1, $orderedWaiting->count());
+            $sequence = $orderedWaiting->all();
+            array_splice($sequence, $insertAt, 0, [$locked]);
+            $base = $activeHead
+                ? $this->effectivePosition($activeHead)->addSecond()
+                : ($orderedWaiting->first() ? $this->effectivePosition($orderedWaiting->first()) : CarbonImmutable::now(config('app.timezone')));
+
+            foreach ($sequence as $offset => $row) {
+                $row->forceFill([
+                    'queue_status' => VisitRegistration::QUEUE_WAITING,
+                    'queue_positioned_at' => $base->addSeconds($offset),
+                ])->save();
+            }
 
             return $locked->refresh();
         });
@@ -116,13 +151,7 @@ class VisitRegistrationQueueService
     {
         return DB::transaction(function () use ($registration) {
             $locked = $this->lock($registration);
-            $this->assertReservationNotExpired($locked);
-
-            if ($locked->queue_status !== VisitRegistration::QUEUE_WAITING) {
-                throw ValidationException::withMessages([
-                    'registration' => 'Kunjungan hanya dapat dibatalkan saat masih menunggu.',
-                ]);
-            }
+            $this->assertCancellationEligible($locked);
 
             $locked->queue_status = VisitRegistration::QUEUE_CANCELLED;
             $locked->cancelled_at ??= CarbonImmutable::now(config('app.timezone'));
@@ -130,6 +159,25 @@ class VisitRegistrationQueueService
 
             return $locked->refresh();
         });
+    }
+
+    public function assertCancellationEligible(VisitRegistration $registration): void
+    {
+        if (! $registration->isCancellationEligible()) {
+            throw ValidationException::withMessages([
+                'registration' => 'Kunjungan hanya dapat dibatalkan untuk reservasi yang belum hadir dan belum memulai pelayanan.',
+            ]);
+        }
+    }
+
+    /** UI hint only; cancellation endpoints repeat this rule under a row lock. */
+    public function cancellableRegistrationIds(iterable $registrations): array
+    {
+        return collect($registrations)
+            ->filter(fn (VisitRegistration $row) => $row->isCancellationEligible()
+                && (! $row->rme || $row->rme->status_rme === Rme::STATUS_DRAFT))
+            ->pluck('id_registrasi')
+            ->all();
     }
 
     /** UI hint only; call() rechecks eligibility under the doctor lock. */
@@ -165,6 +213,7 @@ class VisitRegistrationQueueService
     {
         return VisitRegistration::where('attendance_status', VisitRegistration::ATTENDANCE_ARRIVED)
             ->where('queue_status', VisitRegistration::QUEUE_WAITING)
+            ->activeAt(CarbonImmutable::now(config('app.timezone')), false)
             ->orderByRaw('COALESCE(queue_positioned_at, reserved_at, checked_in_at, created_at) asc')
             ->orderBy('queue_number')->orderBy('id_registrasi');
     }
@@ -213,6 +262,48 @@ class VisitRegistrationQueueService
         ], true)) {
             throw ValidationException::withMessages(['registration' => 'Pendaftaran sudah selesai atau tidak aktif.']);
         }
+    }
+
+    private function ensureOpenSession(VisitRegistration $registration): void
+    {
+        if (! $this->hasOpenSession($registration)) {
+            throw ValidationException::withMessages(['registration' => 'Sesi pelayanan untuk pendaftaran ini sudah berakhir.']);
+        }
+    }
+
+    private function hasOpenSession(VisitRegistration $registration): bool
+    {
+        return $registration->isInOpenSession(CarbonImmutable::now(config('app.timezone')));
+    }
+
+    private function sessionQuery(VisitRegistration $registration): Builder
+    {
+        return VisitRegistration::where('id_dokter', $registration->id_dokter)
+            ->whereDate('service_date', $registration->service_date->toDateString())
+            ->where(function (Builder $query) use ($registration) {
+                $registration->doctor_practice_schedule_id === null
+                    ? $query->whereNull('doctor_practice_schedule_id')
+                    : $query->where('doctor_practice_schedule_id', $registration->doctor_practice_schedule_id);
+            });
+    }
+
+    private function effectivePosition(VisitRegistration $registration): CarbonImmutable
+    {
+        $value = $registration->queue_positioned_at
+            ?? $registration->reserved_at
+            ?? $registration->checked_in_at
+            ?? $registration->created_at;
+
+        return CarbonImmutable::instance($value);
+    }
+
+    private function positionKey(VisitRegistration $registration): string
+    {
+        return implode('|', [
+            $this->effectivePosition($registration)->format('Y-m-d H:i:s.u'),
+            str_pad((string) $registration->queue_number, 10, '0', STR_PAD_LEFT),
+            $registration->id_registrasi,
+        ]);
     }
 
     private function nextWaiting(VisitRegistration $registration): ?VisitRegistration

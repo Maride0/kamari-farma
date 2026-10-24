@@ -21,10 +21,6 @@ class DashboardPageController extends Controller
 
         $today = now()->toDateString();
 
-        // Existing top KPI definitions are preserved; operational cards use registrations below.
-        $todayQueueCount = Rme::where('status_rme', Rme::STATUS_DRAFT)
-            ->whereDate('tgl_kunjungan', $today)->where('id_dokter', $dokter->id_dokter)->count();
-
         $inProgressCount = Rme::where('status_rme', Rme::STATUS_CLAIMED)
             ->whereDate('tgl_kunjungan', $today)
             ->where('id_dokter', $dokter->id_dokter)
@@ -44,7 +40,6 @@ class DashboardPageController extends Controller
 
         return view('dokter.ui.dashboard', $queue->forDoctor($dokter) + [
             'todayLabel' => now()->format('d M Y'),
-            'todayQueueCount' => $todayQueueCount,
             'inProgressCount' => $inProgressCount,
             'completedCount' => $completedCount,
             'finalEResepCount' => $finalEResepCount,

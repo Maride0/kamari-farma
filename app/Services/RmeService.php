@@ -153,16 +153,26 @@ class RmeService
     /** Shared UI/claim policy. Claim supplies a freshly locked registration relation. */
     public function examinationAction(Rme $rme, Dokter $dokter): ?string
     {
-        if ($rme->id_dokter !== $dokter->id_dokter) return null;
+        if ($rme->id_dokter !== $dokter->id_dokter) {
+            return null;
+        }
         $registration = $rme->visitRegistration;
         if ($registration && ($registration->id_dokter !== $dokter->id_dokter
             || $registration->id_pasien !== $rme->id_pasien
-            || $registration->attendance_status !== VisitRegistration::ATTENDANCE_ARRIVED)) return null;
+            || $registration->attendance_status !== VisitRegistration::ATTENDANCE_ARRIVED)) {
+            return null;
+        }
 
         if ($rme->status_rme === Rme::STATUS_DRAFT
-            && (! $registration || $registration->queue_status === VisitRegistration::QUEUE_CALLED)) return 'start';
+            && $registration
+            && $registration->queue_status === VisitRegistration::QUEUE_CALLED
+            && $registration->isInOpenSession()) {
+            return 'start';
+        }
         if ($rme->status_rme === Rme::STATUS_CLAIMED
-            && (! $registration || $registration->queue_status === VisitRegistration::QUEUE_IN_SERVICE)) return 'continue';
+            && (! $registration || $registration->queue_status === VisitRegistration::QUEUE_IN_SERVICE)) {
+            return 'continue';
+        }
 
         return null;
     }
@@ -205,15 +215,21 @@ class RmeService
                 throw new RuntimeException('RME tidak dapat dibatalkan karena sudah memiliki resep, layanan, transaksi, pembayaran, atau catatan akuntansi terkait.');
             }
 
-            $registration = $rme->visitRegistration()->first();
+            if ($rme->status_rme === Rme::STATUS_CLAIMED) {
+                throw new RuntimeException('Pemeriksaan yang sudah dimulai tidak dapat dibatalkan. Selesaikan melalui alur pemeriksaan yang berlaku.');
+            }
+
+            $registration = $rme->visitRegistration()->lockForUpdate()->first();
             if ($registration) {
-                if ($requireWaitingRegistration && $registration->queue_status !== VisitRegistration::QUEUE_WAITING) {
-                    throw new RuntimeException('Kunjungan hanya dapat dibatalkan saat masih menunggu.');
+                if (! $registration->isCancellationEligible()) {
+                    throw new RuntimeException('Kunjungan hanya dapat dibatalkan untuk reservasi yang belum hadir dan belum memulai pelayanan.');
                 }
                 $registration->forceFill([
                     'queue_status' => VisitRegistration::QUEUE_CANCELLED,
                     'cancelled_at' => now(config('app.timezone')),
                 ])->save();
+            } elseif ($requireWaitingRegistration) {
+                throw new RuntimeException('Kunjungan tanpa reservasi aktif tidak dapat dibatalkan dari antrean.');
             }
             $rme->delete();
         });
@@ -316,6 +332,7 @@ class RmeService
                 $record->fill($payload);
                 $record->save();
                 $keptIds[] = $record->id;
+
                 continue;
             }
 

@@ -23,7 +23,7 @@ class RmeCancellationTest extends TestCase
 
     private int $sequence = 0;
 
-    public function test_active_cashier_can_delete_a_clean_draft_with_intake_complaint_without_deleting_patient(): void
+    public function test_cashier_cannot_delete_a_standalone_draft_without_an_eligible_reservation(): void
     {
         $cashier = $this->user('kasir');
         $doctor = $this->doctor();
@@ -32,15 +32,13 @@ class RmeCancellationTest extends TestCase
 
         $this->actingAs($cashier)
             ->post(route('kasir.pendaftaran.cancel', $rme))
-            ->assertRedirect(route('kasir.pendaftaran.index'))
-            ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'Kunjungan berhasil dibatalkan.');
+            ->assertSessionHasErrors('rme');
 
-        $this->assertDatabaseMissing('rmes', ['id_rme' => $rme->id_rme]);
+        $this->assertDatabaseHas('rmes', ['id_rme' => $rme->id_rme]);
         $this->assertDatabaseHas('pasiens', ['id_pasien' => $patientId]);
     }
 
-    public function test_owning_doctor_can_delete_a_clean_claimed_rme_with_intake_complaint_without_deleting_patient(): void
+    public function test_owning_doctor_cannot_delete_a_clean_claimed_rme(): void
     {
         $doctor = $this->doctor();
         $rme = $this->rme($doctor, Rme::STATUS_CLAIMED, ['keluhan' => 'Keluhan dari pendaftaran']);
@@ -48,11 +46,9 @@ class RmeCancellationTest extends TestCase
 
         $this->actingAs($doctor->user)
             ->post(route('dokter.ui.rme.cancel', $rme))
-            ->assertRedirect(route('dokter.ui.rme.index'))
-            ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'Pemeriksaan berhasil dibatalkan.');
+            ->assertSessionHasErrors('rme');
 
-        $this->assertDatabaseMissing('rmes', ['id_rme' => $rme->id_rme]);
+        $this->assertDatabaseHas('rmes', ['id_rme' => $rme->id_rme]);
         $this->assertDatabaseHas('pasiens', ['id_pasien' => $patientId]);
     }
 
@@ -204,7 +200,7 @@ class RmeCancellationTest extends TestCase
         $this->assertDatabaseHas('rmes', ['id_rme' => $rme->id_rme]);
     }
 
-    public function test_whitespace_only_examination_text_does_not_block_cancellation(): void
+    public function test_whitespace_only_examination_text_does_not_allow_claimed_cancellation(): void
     {
         $doctor = $this->doctor();
         $rme = $this->rme($doctor, Rme::STATUS_CLAIMED, [
@@ -214,9 +210,9 @@ class RmeCancellationTest extends TestCase
 
         $this->actingAs($doctor->user)
             ->post(route('dokter.ui.rme.cancel', $rme))
-            ->assertRedirect(route('dokter.ui.rme.index'));
+            ->assertSessionHasErrors('rme');
 
-        $this->assertDatabaseMissing('rmes', ['id_rme' => $rme->id_rme]);
+        $this->assertDatabaseHas('rmes', ['id_rme' => $rme->id_rme]);
     }
 
     public function test_e_prescription_blocks_cancellation_and_is_preserved(): void
@@ -352,7 +348,7 @@ class RmeCancellationTest extends TestCase
         $this->actingAs($doctor->user)
             ->get(route('dokter.ui.rme.show', $claimed))
             ->assertOk()
-            ->assertSee('Batalkan Pemeriksaan');
+            ->assertDontSee('Batalkan Pemeriksaan');
     }
 
     public function test_get_requests_do_not_cancel_or_mutate_rmes(): void

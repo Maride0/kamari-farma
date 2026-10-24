@@ -130,7 +130,7 @@ class KasirOperationalDashboardTest extends TestCase
         $this->assertNotContains($ended->id_registrasi, $ids);
         $this->assertNotContains($tomorrow->id_registrasi, $ids);
         $this->assertSame(1, $response->viewData('waitingCount'));
-        $this->assertSame(0, $response->viewData('registrationsToday'));
+        $this->assertSame(1, $response->viewData('registrationsToday'));
     }
 
     public function test_attention_contains_checkin_requeue_and_eligible_head_not_ordinary_waiters(): void

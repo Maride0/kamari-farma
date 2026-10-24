@@ -127,6 +127,7 @@ class QueueSafetyTest extends TestCase
         $first->rme->update(['keluhan' => 'Keluhan', 'diagnosis' => 'Diagnosis']);
         $service->finalize($first->rme->refresh(), $this->doctor);
         $this->assertSame(VisitRegistration::QUEUE_COMPLETED, $first->refresh()->queue_status);
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 14:30', 'Asia/Jakarta'));
         $this->assertSame([$next->id_registrasi], $this->visibleCalls($this->page()));
         app(VisitRegistrationQueueService::class)->call($next);
         $service->claim($next->rme, $this->doctor);
@@ -165,6 +166,7 @@ class QueueSafetyTest extends TestCase
     private function row(?DoctorPracticeSchedule $schedule = null, bool $arrived = true): VisitRegistration
     {
         $schedule ??= $this->morning;
+        $clock = CarbonImmutable::now();
         $this->travelTo(CarbonImmutable::parse('2026-10-20 '.$schedule->start_time, 'Asia/Jakarta')->addMinutes(30));
         $id = 'SAFE-'.++$this->sequence;
         $patient = Pasien::create(['id_pasien' => $id, 'no_rm' => $id, 'nama_pasien' => $id, 'tgl_lahir' => '1990-01-01', 'jenis_kelamin' => 'L']);
@@ -172,6 +174,7 @@ class QueueSafetyTest extends TestCase
         if ($arrived) {
             app(VisitRegistrationQueueService::class)->checkIn($row);
         }
+        $this->travelTo($clock);
 
         return $row->refresh();
     }

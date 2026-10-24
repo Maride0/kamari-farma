@@ -474,7 +474,7 @@ class DoctorScheduleRegistrationTest extends TestCase
         $this->assertSame('Demam', $rme->refresh()->keluhan);
     }
 
-    public function test_wrong_doctor_requires_draft_cancellation_and_a_separate_registration(): void
+    public function test_wrong_doctor_cannot_be_corrected_by_cancelling_an_arrived_walk_in(): void
     {
         $cashier = $this->user('kasir');
         $doctor = $this->doctor();
@@ -491,12 +491,12 @@ class DoctorScheduleRegistrationTest extends TestCase
         } catch (ValidationException $exception) {
             $this->assertArrayHasKey('id_dokter', $exception->errors());
         }
-        $this->post(route('kasir.pendaftaran.cancel', $first))->assertSessionHasNoErrors();
-        $this->register($other, $patient)->assertSessionHasNoErrors();
-        $replacement = Rme::firstOrFail();
-        $this->assertNotSame($first->id_rme, $replacement->id_rme);
-        $this->assertSame($other->id_dokter, $replacement->id_dokter);
-        $this->assertNotNull($replacement->registered_at);
+        $this->post(route('kasir.pendaftaran.cancel', $first))->assertSessionHasErrors();
+        $this->assertDatabaseHas('rmes', ['id_rme' => $first->id_rme, 'id_dokter' => $doctor->id_dokter]);
+        $this->assertDatabaseHas('visit_registrations', [
+            'id_rme' => $first->id_rme,
+            'queue_status' => VisitRegistration::QUEUE_WAITING,
+        ]);
     }
 
     private function doctor(string $status = 'active'): Dokter

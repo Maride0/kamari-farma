@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\Rme;
 use App\Models\VisitRegistration;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 
 class AntrianController extends Controller
@@ -17,22 +18,21 @@ class AntrianController extends Controller
             return response()->json(['message' => 'Profil dokter belum dibuat. Hubungi admin untuk mengaitkan user ke dokter.'], 403);
         }
 
-        $today = now()->toDateString();
+        $at = CarbonImmutable::now(config('app.timezone'));
+        $today = $at->toDateString();
 
         $rmes = Rme::with(['pasien', 'visitRegistration'])
             ->where('status_rme', 'draft')
             ->whereDate('tgl_kunjungan', $today)
             ->where('id_dokter', $dokter->id_dokter)
-            ->where(function ($query) {
-                $query->whereDoesntHave('visitRegistration')
-                    ->orWhereHas('visitRegistration', function ($registration) {
-                        $registration->where('attendance_status', VisitRegistration::ATTENDANCE_ARRIVED)
-                            ->whereIn('queue_status', [
-                                VisitRegistration::QUEUE_WAITING,
-                                VisitRegistration::QUEUE_CALLED,
-                                VisitRegistration::QUEUE_IN_SERVICE,
-                            ]);
-                    });
+            ->whereHas('visitRegistration', function ($registration) use ($at) {
+                $registration->where('attendance_status', VisitRegistration::ATTENDANCE_ARRIVED)
+                    ->whereIn('queue_status', [
+                        VisitRegistration::QUEUE_WAITING,
+                        VisitRegistration::QUEUE_CALLED,
+                        VisitRegistration::QUEUE_IN_SERVICE,
+                    ])
+                    ->activeAt($at, false);
             })
             ->orderBy('created_at')
             ->get()
@@ -42,6 +42,7 @@ class AntrianController extends Controller
                     ?? $registration?->reserved_at
                     ?? $registration?->checked_in_at
                     ?? $rme->created_at;
+
                 return [
                     $positionedAt?->timestamp ?? 0,
                     $registration?->queue_number ?? PHP_INT_MAX,

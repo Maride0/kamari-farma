@@ -6,6 +6,7 @@ use App\Models\Dokter;
 use App\Models\Rme;
 use App\Models\VisitRegistration;
 use App\View\QueueNumber;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
 /** Read-only operational selection for the dashboard; claim rules remain in RmeService. */
@@ -13,9 +14,11 @@ class DoctorDashboardQueueService
 {
     public function forDoctor(Dokter $doctor): array
     {
+        $at = CarbonImmutable::now(config('app.timezone'));
         $base = VisitRegistration::where('id_dokter', $doctor->id_dokter)
             ->where('attendance_status', VisitRegistration::ATTENDANCE_ARRIVED)
             ->whereIn('queue_status', [VisitRegistration::QUEUE_WAITING, VisitRegistration::QUEUE_CALLED, VisitRegistration::QUEUE_IN_SERVICE])
+            ->activeAt($at)
             ->whereHas('rme', fn ($rme) => $rme->where('id_dokter', $doctor->id_dokter)
                 ->whereIn('status_rme', [Rme::STATUS_DRAFT, Rme::STATUS_CLAIMED]));
         $currentExamination = Rme::with(['pasien', 'visitRegistration'])
@@ -34,8 +37,15 @@ class DoctorDashboardQueueService
             ->limit(8)->get();
         $currentRegistration = $currentExamination?->visitRegistration ?? $busyRegistration;
         $codes = $queueItems->concat(collect([$nextPatient, $currentRegistration])->filter());
+        $todayQueueCount = VisitRegistration::where('id_dokter', $doctor->id_dokter)
+            ->where('attendance_status', VisitRegistration::ATTENDANCE_ARRIVED)
+            ->whereIn('queue_status', [VisitRegistration::QUEUE_WAITING, VisitRegistration::QUEUE_CALLED, VisitRegistration::QUEUE_IN_SERVICE])
+            ->activeAt($at, false)
+            ->whereHas('rme', fn ($rme) => $rme->where('id_dokter', $doctor->id_dokter)
+                ->whereIn('status_rme', [Rme::STATUS_DRAFT, Rme::STATUS_CLAIMED]))
+            ->count();
 
-        return compact('queueItems', 'nextPatient', 'currentExamination', 'currentRegistration', 'doctorExamining')
+        return compact('queueItems', 'nextPatient', 'currentExamination', 'currentRegistration', 'doctorExamining', 'todayQueueCount')
             + ['queueCodes' => QueueNumber::forRegistrations($codes)];
     }
 
