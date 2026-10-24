@@ -35,12 +35,85 @@ class PreTestingPolishTest extends TestCase
         }
         $expected = Item::where('tipe_item', 'obat')->where('id_item', 'like', '%OBT%')
             ->orderBy($column, $direction)->orderBy('nama_item')->orderBy('id_item')->pluck('id_item')->all();
-        foreach ([1, 2] as $page) {
-            $response = $this->get(route('admin.items.index', ['sort' => $sort, 'q' => 'OBT', 'tipe_item' => 'obat', 'page' => $page]))->assertOk();
-            $this->assertSame(array_slice($expected, ($page - 1) * 10, 10), $response->viewData('items')->pluck('id_item')->all());
-            $this->assertStringContainsString('sort='.$sort, $response->viewData('items')->url(2));
+        foreach (['admin.items.index', 'kasir.items.index'] as $route) {
+            foreach ([1, 2] as $page) {
+                $response = $this->get(route($route, ['sort' => $sort, 'q' => 'OBT', 'tipe_item' => 'obat', 'page' => $page]))->assertOk();
+                $this->assertSame(array_slice($expected, ($page - 1) * 10, 10), $response->viewData('items')->pluck('id_item')->all());
+                $this->assertStringContainsString('sort='.$sort, $response->viewData('items')->url(2));
+            }
         }
-        $this->get(route('admin.items.index', ['sort' => 'invalid']))->assertOk();
+    }
+
+    public function test_item_default_order_invalid_sort_and_sortable_headers(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $this->actingAs(User::where('role', 'admin')->firstOrFail());
+        $expected = Item::where('tipe_item', 'obat')->where('id_item', 'like', '%OBT%')
+            ->where('is_active', true)->orderBy('nama_item')->orderBy('id_item')->pluck('id_item')->all();
+
+        foreach (['admin.items.index', 'kasir.items.index'] as $route) {
+            $default = $this->get(route($route, ['q' => 'OBT', 'tipe_item' => 'obat', 'is_active' => '1']))->assertOk();
+            $this->assertSame(array_slice($expected, 0, 10), $default->viewData('items')->pluck('id_item')->all());
+            $this->assertNull($default->viewData('sort'));
+
+            $invalid = $this->get(route($route, ['q' => 'OBT', 'tipe_item' => 'obat', 'is_active' => '1', 'sort' => 'stock_desc; DROP TABLE items']))->assertOk();
+            $this->assertSame(array_slice($expected, 0, 10), $invalid->viewData('items')->pluck('id_item')->all());
+            $this->assertNull($invalid->viewData('sort'));
+
+            $response = $this->get(route($route, [
+                'q' => 'OBT', 'tipe_item' => 'obat', 'is_active' => '1', 'sort' => 'price_asc', 'page' => 2,
+            ]))->assertOk()->assertDontSee('id="item-sort"', false);
+            $xpath = new \DOMXPath($this->dom($response->getContent()));
+            $this->assertSame(0, $xpath->query('//select[@name="sort"]')->length);
+
+            $price = $xpath->query('//a[@data-sort-column="price"]')->item(0);
+            $this->assertSame('ascending', $price->parentNode->getAttribute('aria-sort'));
+            $this->assertSame('↑', trim($xpath->query('.//*[@data-sort-indicator]', $price)->item(0)->textContent));
+            $this->assertSortLink($price->getAttribute('href'), 'price_desc');
+
+            $stock = $xpath->query('//a[@data-sort-column="stock"]')->item(0);
+            $this->assertSame('none', $stock->parentNode->getAttribute('aria-sort'));
+            $this->assertSame(0, $xpath->query('.//*[@data-sort-indicator]', $stock)->length);
+            $this->assertSortLink($stock->getAttribute('href'), 'stock_asc');
+
+            parse_str((string) parse_url($response->viewData('items')->url(1), PHP_URL_QUERY), $paginationQuery);
+            $this->assertSame('price_asc', $paginationQuery['sort']);
+            $this->assertSame('OBT', $paginationQuery['q']);
+
+            $priceDescending = $this->get(route($route, ['sort' => 'price_desc']))->assertOk();
+            $priceDescendingXpath = new \DOMXPath($this->dom($priceDescending->getContent()));
+            $priceDescendingLink = $priceDescendingXpath->query('//a[@data-sort-column="price"]')->item(0);
+            $this->assertSame('descending', $priceDescendingLink->parentNode->getAttribute('aria-sort'));
+            $this->assertSame('↓', trim($priceDescendingXpath->query('.//*[@data-sort-indicator]', $priceDescendingLink)->item(0)->textContent));
+            parse_str((string) parse_url(html_entity_decode($priceDescendingLink->getAttribute('href')), PHP_URL_QUERY), $priceDescendingQuery);
+            $this->assertSame('price_asc', $priceDescendingQuery['sort']);
+
+            $stockAscending = $this->get(route($route, ['sort' => 'stock_asc']))->assertOk();
+            $stockAscendingXpath = new \DOMXPath($this->dom($stockAscending->getContent()));
+            $stockAscendingLink = $stockAscendingXpath->query('//a[@data-sort-column="stock"]')->item(0);
+            $this->assertSame('ascending', $stockAscendingLink->parentNode->getAttribute('aria-sort'));
+            $this->assertSame('↑', trim($stockAscendingXpath->query('.//*[@data-sort-indicator]', $stockAscendingLink)->item(0)->textContent));
+            parse_str((string) parse_url(html_entity_decode($stockAscendingLink->getAttribute('href')), PHP_URL_QUERY), $stockAscendingQuery);
+            $this->assertSame('stock_desc', $stockAscendingQuery['sort']);
+        }
+    }
+
+    private function assertSortLink(string $url, string $expectedSort): void
+    {
+        parse_str((string) parse_url(html_entity_decode($url), PHP_URL_QUERY), $query);
+        $this->assertSame($expectedSort, $query['sort']);
+        $this->assertSame('OBT', $query['q']);
+        $this->assertSame('obat', $query['tipe_item']);
+        $this->assertSame('1', $query['is_active']);
+        $this->assertSame('2', (string) $query['page']);
+    }
+
+    private function dom(string $html): \DOMDocument
+    {
+        $dom = new \DOMDocument;
+        @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
+
+        return $dom;
     }
 
     public function test_queue_search_filters_by_patient_name_and_rm_without_changing_true_head_or_kpis(): void

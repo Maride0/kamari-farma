@@ -43,12 +43,21 @@ class ItemController extends Controller
             $query->where('is_active', $isActive === '1');
         }
 
+        $sorting = ['price_asc' => ['harga_default', 'asc'], 'price_desc' => ['harga_default', 'desc'],
+            'stock_asc' => ['stok', 'asc'], 'stock_desc' => ['stok', 'desc']];
+        $requestedSort = $request->string('sort')->toString();
+        $sort = isset($sorting[$requestedSort]) ? $requestedSort : null;
+        if ($sort !== null) {
+            $query->orderBy(...$sorting[$sort]);
+        }
+
         $items = $query
             ->orderBy('nama_item')
+            ->orderBy('id_item')
             ->paginate(10)
             ->withQueryString();
 
-        return view('kasir.items.index', compact('items', 'search', 'tipeItem', 'isActive'));
+        return view('kasir.items.index', compact('items', 'search', 'tipeItem', 'isActive', 'sort'));
     }
 
     public function create(): View

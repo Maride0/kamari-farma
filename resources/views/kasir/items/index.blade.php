@@ -15,6 +15,9 @@
         <div class="mx-auto max-w-7xl space-y-4 px-4 sm:px-6 lg:px-8">
             <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                 <form method="GET" class="grid gap-4 lg:grid-cols-4">
+                    @if ($sort)
+                        <input type="hidden" name="sort" value="{{ $sort }}" />
+                    @endif
                     <div class="lg:col-span-2">
                         <label class="text-sm font-semibold text-gray-700">Cari</label>
                         <input
@@ -125,8 +128,22 @@
                                 <th class="px-4 py-3">Nama Item</th>
                                 <th class="px-4 py-3">Tipe</th>
                                 <th class="px-4 py-3">Satuan</th>
-                                <th class="px-4 py-3">Harga</th>
-                                <th class="px-4 py-3">Stok</th>
+                                <th class="px-4 py-3" aria-sort="{{ $sort === 'price_asc' ? 'ascending' : ($sort === 'price_desc' ? 'descending' : 'none') }}">
+                                    <a href="{{ request()->fullUrlWithQuery(['sort' => $sort === 'price_asc' ? 'price_desc' : 'price_asc']) }}" class="inline-flex items-center gap-1 hover:text-gray-700" data-sort-column="price">
+                                        Harga
+                                        @if (str_starts_with((string) $sort, 'price_'))
+                                            <span class="text-[10px]" data-sort-indicator aria-hidden="true">{{ $sort === 'price_asc' ? '↑' : '↓' }}</span>
+                                        @endif
+                                    </a>
+                                </th>
+                                <th class="px-4 py-3" aria-sort="{{ $sort === 'stock_asc' ? 'ascending' : ($sort === 'stock_desc' ? 'descending' : 'none') }}">
+                                    <a href="{{ request()->fullUrlWithQuery(['sort' => $sort === 'stock_asc' ? 'stock_desc' : 'stock_asc']) }}" class="inline-flex items-center gap-1 hover:text-gray-700" data-sort-column="stock">
+                                        Stok
+                                        @if (str_starts_with((string) $sort, 'stock_'))
+                                            <span class="text-[10px]" data-sort-indicator aria-hidden="true">{{ $sort === 'stock_asc' ? '↑' : '↓' }}</span>
+                                        @endif
+                                    </a>
+                                </th>
                                 <th class="px-4 py-3">Status</th>
                                 <th class="px-4 py-3 text-right">Aksi</th>
                             </tr>

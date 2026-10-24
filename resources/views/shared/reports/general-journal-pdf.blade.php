@@ -22,7 +22,7 @@
         if ($value === null || $value === '' || (float) $value == 0.0) return '-';
         $number = (float) $value;
         $hasDecimals = abs($number - floor($number)) > 0.00001;
-        return number_format($number, $hasDecimals ? 2 : 0, ',', '.');
+        return 'Rp '.number_format($number, $hasDecimals ? 2 : 0, ',', '.');
     };
 
     $translateKeterangan = function ($value) {

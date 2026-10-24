@@ -43,10 +43,11 @@ class ItemController extends Controller
             $query->where('is_active', $isActive === '1');
         }
 
-        $sort = $request->string('sort')->toString();
         $sorting = ['price_asc' => ['harga_default', 'asc'], 'price_desc' => ['harga_default', 'desc'],
             'stock_asc' => ['stok', 'asc'], 'stock_desc' => ['stok', 'desc']];
-        if (isset($sorting[$sort])) {
+        $requestedSort = $request->string('sort')->toString();
+        $sort = isset($sorting[$requestedSort]) ? $requestedSort : null;
+        if ($sort !== null) {
             $query->orderBy(...$sorting[$sort]);
         }
         $items = $query
@@ -54,7 +55,7 @@ class ItemController extends Controller
             ->paginate(10)
             ->withQueryString();
 
-        return view('admin.items.index', compact('items', 'search', 'tipeItem', 'isActive'));
+        return view('admin.items.index', compact('items', 'search', 'tipeItem', 'isActive', 'sort'));
     }
 
     public function create(): View

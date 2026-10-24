@@ -176,9 +176,10 @@ class FinalAccountingPresentationTest extends TestCase
                 $text = reset($matches);
                 $this->assertStringContainsString($section['selectedCoa']->nama_akun, $text);
                 $this->assertStringContainsString('Saldo ('.$section['normalBalance'].')', $text);
-                $this->assertStringContainsString(number_format($i * $section['entries']->first()->nominal, 0, ',', '.'), $text);
+                $this->assertStringContainsString('Rp '.number_format($i * $section['entries']->first()->nominal, 0, ',', '.'), $text);
             }
         }
+        $this->assertStringNotContainsString('Rp -', implode(' ', $pages));
     }
 
     private function dom(string $html): \DOMDocument

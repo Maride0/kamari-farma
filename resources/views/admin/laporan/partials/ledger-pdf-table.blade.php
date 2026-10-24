@@ -1,3 +1,6 @@
+    @php
+        $formatMoney = static fn ($value) => 'Rp '.number_format($value, 0, ',', '.');
+    @endphp
     <table class="ledger-table">
         <thead>
             @if ($allAccounts ?? false)<tr><th colspan="7" class="account-heading">Akun: {{ $accountLabel }}</th></tr>@endif
@@ -25,9 +28,9 @@
                         <td><div class="reference">{{ $references[$part] ?? '' }}</div></td>
                         <td><div class="description">{{ $labels[$part] ?? '' }}</div></td>
                         <td>{{ $accounts[$part] ?? '' }}</td>
-                        <td class="money">{{ $part === 0 ? ($entry->posisi_dr_cr === 'D' ? number_format($entry->nominal, 0, ',', '.') : '-') : '' }}</td>
-                        <td class="money">{{ $part === 0 ? ($entry->posisi_dr_cr === 'K' ? number_format($entry->nominal, 0, ',', '.') : '-') : '' }}</td>
-                        <td class="money">{{ $part === 0 ? number_format($runningBalances[$entry->id] ?? 0, 0, ',', '.') : '' }}</td>
+                        <td class="money">{{ $part === 0 ? ($entry->posisi_dr_cr === 'D' ? $formatMoney($entry->nominal) : '-') : '' }}</td>
+                        <td class="money">{{ $part === 0 ? ($entry->posisi_dr_cr === 'K' ? $formatMoney($entry->nominal) : '-') : '' }}</td>
+                        <td class="money">{{ $part === 0 ? $formatMoney($runningBalances[$entry->id] ?? 0) : '' }}</td>
                     </tr>
                 @endfor
             @empty

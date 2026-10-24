@@ -44,7 +44,8 @@ class GeneralJournalPdfLayoutTest extends TestCase
         $this->assertSame(1, substr_count($all, 'LAPORAN JURNAL UMUM'));
         $this->assertSame(1, substr_count($all, 'Jumlah'));
         $last = array_key_last($pages);
-        $this->assertStringContainsString('Jumlah 18.000 18.000', $pages[$last]);
+        $this->assertStringContainsString('Jumlah Rp 18.000 Rp 18.000', $pages[$last]);
+        $this->assertStringNotContainsString('Rp -', $all);
         $previous = -1;
         // Preserve the PDF's existing ascending date/reference sort, despite reversed input.
         for ($group = 1; $group <= 18; $group++) {
@@ -75,7 +76,7 @@ class GeneralJournalPdfLayoutTest extends TestCase
             $this->assertSame(1, substr_count($all, 'ENTRY-001-'.$row.' END'));
         }
         $this->assertSame(1, substr_count($all, 'Jumlah'));
-        $this->assertStringContainsString('Jumlah 50.000 50.000', $pages[array_key_last($pages)]);
+        $this->assertStringContainsString('Jumlah Rp 50.000 Rp 50.000', $pages[array_key_last($pages)]);
         $this->assertStringStartsWith('%PDF-', $pdf->output());
     }
 
@@ -92,7 +93,7 @@ class GeneralJournalPdfLayoutTest extends TestCase
         $all = implode(' ', $pages);
         $this->assertStringContainsString('LASTDESCRIPTION', $all);
         $this->assertSame(1, substr_count($all, 'Jumlah'));
-        $this->assertStringContainsString('Jumlah 1.000 1.000', $pages[array_key_last($pages)]);
+        $this->assertStringContainsString('Jumlah Rp 1.000 Rp 1.000', $pages[array_key_last($pages)]);
         $this->assertSame($description, $document['entriesByGroup']['adjustment|GROUP-001'][0]['display_keterangan']);
         $this->assertStringStartsWith('%PDF-', $pdf->output());
     }
