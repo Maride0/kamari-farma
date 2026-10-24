@@ -32,42 +32,7 @@
         @enderror
     </div>
 
-    <div>
-        <label class="text-sm font-semibold text-slate-700">Tipe</label>
-        <select
-            name="tipe"
-            class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
-        >
-            @foreach ($tipeOptions as $value => $label)
-                <option value="{{ $value }}" @selected(old('tipe', $coa?->tipe) === $value)>
-                    {{ $label }}
-                </option>
-            @endforeach
-        </select>
-        @error('tipe')
-            <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
-        @enderror
-    </div>
-
-    @if (($headers ?? collect())->isNotEmpty())
-        <div>
-            <label class="text-sm font-semibold text-slate-700">Header Akun</label>
-            <select
-                name="header_id"
-                class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
-            >
-                <option value="">Pilih header</option>
-                @foreach ($headers as $header)
-                    <option value="{{ $header->id }}" @selected((int) old('header_id', $coa?->header_id) === $header->id)>
-                        {{ $header->code }} - {{ $header->name }}
-                    </option>
-                @endforeach
-            </select>
-            @error('header_id')
-                <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
-            @enderror
-        </div>
-    @endif
+    @include('shared.coa.type-header-fields')
 
     <div>
         <label class="text-sm font-semibold text-slate-700">Status</label>

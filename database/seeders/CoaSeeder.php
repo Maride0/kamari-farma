@@ -2,9 +2,9 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Seeder;
 use App\Models\Coa;
 use App\Models\CoaHeader;
+use Illuminate\Database\Seeder;
 
 class CoaSeeder extends Seeder
 {
@@ -105,19 +105,16 @@ class CoaSeeder extends Seeder
         ];
 
         foreach ($coas as $coa) {
-            $headerId = null;
-            $headerName = $coa['header_akun'] ?? null;
-            if ($headerName) {
-                $headerId = CoaHeader::where('name', $headerName)->value('id');
-            }
+            // Header names can differ from legacy free-text labels (e.g. Kewajiban).
+            $header = CoaHeader::whereIn('code', CoaHeader::codesForType($coa['tipe']))->first();
 
             Coa::updateOrCreate(
                 ['kode_akun' => $coa['kode_akun']],
                 [
-                    'nama_akun'   => $coa['nama_akun'],
-                    'tipe'        => $coa['tipe'],
-                    'header_akun' => $coa['header_akun'],
-                    'header_id'   => $headerId,
+                    'nama_akun' => $coa['nama_akun'],
+                    'tipe' => $coa['tipe'],
+                    'header_akun' => $header?->name ?? $coa['header_akun'],
+                    'header_id' => $header?->id,
                     'normal_balance_override' => $coa['normal_balance_override'] ?? null,
                 ]
             );

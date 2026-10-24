@@ -32,22 +32,7 @@
         @enderror
     </div>
 
-    <div>
-        <label class="text-sm font-semibold text-gray-700">Tipe</label>
-        <select
-            name="tipe"
-            class="mt-2 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 focus:border-gray-300 focus:outline-none"
-        >
-            @foreach ($tipeOptions as $value => $label)
-                <option value="{{ $value }}" @selected(old('tipe', $coa?->tipe) === $value)>
-                    {{ $label }}
-                </option>
-            @endforeach
-        </select>
-        @error('tipe')
-            <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
-        @enderror
-    </div>
+    @include('shared.coa.type-header-fields')
 
     <div>
         <label class="text-sm font-semibold text-gray-700">Status</label>

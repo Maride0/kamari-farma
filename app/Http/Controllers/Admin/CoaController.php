@@ -15,30 +15,21 @@ use Illuminate\View\View;
 
 class CoaController extends Controller
 {
-    private const TIPE_OPTIONS = [
-        'aset' => 'Aset',
-        'kewajiban' => 'Kewajiban',
-        'ekuitas' => 'Ekuitas',
-        'pendapatan' => 'Pendapatan',
-        'beban' => 'Beban',
-    ];
-
     public function index(Request $request): View
     {
-        $search = $request->input('q');
-
-        $query = Coa::query();
-
-        if ($search) {
-            $query->where(function ($subQuery) use ($search) {
-                $subQuery
-                    ->where('kode_akun', 'like', "%{$search}%")
-                    ->orWhere('nama_akun', 'like', "%{$search}%");
-            });
-        }
-
-        $coas = $query
-            ->orderBy('kode_akun')
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:255'],
+            'kode_akun' => ['nullable', 'string', 'max:20'],
+            'tipe' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(CoaHeader::TYPE_OPTIONS))],
+            'header_id' => ['nullable', \Illuminate\Validation\Rule::in(
+                CoaHeader::pluck('id')->map(fn ($id) => (string) $id)->push('unassigned')->all()
+            )],
+            'status' => ['nullable', \Illuminate\Validation\Rule::in(['aktif', 'nonaktif'])],
+            'sort' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(Coa::MASTER_SORTS))],
+        ]);
+        $search = $filters['q'] ?? '';
+        $headers = CoaHeader::orderBy('code')->get();
+        $coas = Coa::with('header')->forMasterList($filters)
             ->paginate(10)
             ->withQueryString();
 
@@ -48,6 +39,9 @@ class CoaController extends Controller
             'coas' => $coas,
             'search' => $search,
             'hasIsActive' => $hasIsActive,
+            'filters' => $filters,
+            'headers' => $headers,
+            'tipeOptions' => CoaHeader::TYPE_OPTIONS,
         ]);
     }
 
@@ -59,7 +53,7 @@ class CoaController extends Controller
             : collect();
 
         return view('admin.coa.create', [
-            'tipeOptions' => self::TIPE_OPTIONS,
+            'tipeOptions' => CoaHeader::TYPE_OPTIONS,
             'hasIsActive' => $hasIsActive,
             'headers' => $headers,
         ]);
@@ -71,7 +65,7 @@ class CoaController extends Controller
         $hasIsActive = Schema::hasColumn('coas', 'is_active');
         $this->syncHeaderName($validated);
 
-        $coa = new Coa();
+        $coa = new Coa;
         $coa->fill($validated);
 
         if ($hasIsActive) {
@@ -91,9 +85,10 @@ class CoaController extends Controller
         $headers = Schema::hasTable('coa_headers')
             ? CoaHeader::orderBy('code')->get()
             : collect();
+
         return view('admin.coa.edit', [
             'coa' => $coa,
-            'tipeOptions' => self::TIPE_OPTIONS,
+            'tipeOptions' => CoaHeader::TYPE_OPTIONS,
             'hasIsActive' => $hasIsActive,
             'headers' => $headers,
         ]);
@@ -138,7 +133,6 @@ class CoaController extends Controller
             ->back()
             ->with('success', 'COA berhasil dihapus.');
     }
-
 
     private function syncHeaderName(array &$payload): void
     {

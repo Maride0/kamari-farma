@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Kasir;
 
+use App\Models\CoaHeader;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -27,12 +28,13 @@ class CoaUpdateRequest extends FormRequest
     {
         $rules = [
             'nama_akun' => ['required', 'string', 'max:255'],
-            'tipe' => ['required', 'string', 'max:20', Rule::in(['aset', 'kewajiban', 'ekuitas', 'pendapatan', 'beban'])],
+            'tipe' => ['required', 'string', 'max:20', Rule::in(array_keys(CoaHeader::TYPE_OPTIONS))],
             'status' => ['required', 'string', 'max:10', Rule::in(['aktif', 'nonaktif'])],
         ];
 
         if (Schema::hasTable('coa_headers')) {
-            $rules['header_id'] = ['required', 'integer', Rule::exists('coa_headers', 'id')];
+            $rules['header_id'] = ['required', 'integer', Rule::exists('coa_headers', 'id')
+                ->whereIn('code', CoaHeader::codesForType($this->input('tipe')))];
         }
 
         if (Schema::hasColumn('coas', 'normal_balance_override')) {
@@ -44,5 +46,13 @@ class CoaUpdateRequest extends FormRequest
         }
 
         return $rules;
+    }
+
+    public function messages(): array
+    {
+        return [
+            'header_id.required' => 'Pilih Header Akun sesuai Tipe Akun.',
+            'header_id.exists' => 'Header Akun tidak tersedia atau tidak sesuai dengan Tipe Akun yang dipilih.',
+        ];
     }
 }
