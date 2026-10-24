@@ -1,3 +1,6 @@
+@php
+    $clinicalReadOnly = app(\App\Services\Kasir\PosCartService::class)->isClinicalDetail($detail, $selected);
+@endphp
 <tr class="hover:bg-slate-50" @if ($detail->racikan_component_type) data-racikan-component="{{ $detail->racikan_component_type }}" @endif>
     <td class="{{ ($subordinate ?? false) ? 'py-2 pl-8 pr-4' : 'px-4 py-2' }}">
         <div class="flex min-w-0 items-start gap-2 text-sm font-semibold text-slate-800">
@@ -38,7 +41,7 @@
                 ?? 'unit'
             );
         @endphp
-        @if ($detail->racikan_component_type !== null)
+        @if ($clinicalReadOnly)
             <span class="text-sm text-slate-700 tabular-nums">{{ $detail->qty }}</span>
         @else
         <form
@@ -63,7 +66,7 @@
     </td>
     <td class="px-4 py-2 text-sm text-slate-700">
         @php
-            $unitOptions = ! $cartEditingDisabled && app(\App\Services\Kasir\PosCartService::class)->isManualOrdinary($detail) && $detail->item
+            $unitOptions = ! $cartEditingDisabled && ! $clinicalReadOnly && app(\App\Services\Kasir\PosCartService::class)->isManualOrdinary($detail) && $detail->item
                 ? app(\App\Services\Kasir\PosCartService::class)->manualUnitOptions($detail->item) : [];
         @endphp
         @if ($unitOptions)
@@ -87,7 +90,7 @@
         <x-rupiah :amount="$detail->subtotal ?? 0" />
     </td>
     <td class="px-4 py-2 text-right whitespace-nowrap">
-        @if ($detail->racikan_component_type === null)
+        @if (! $clinicalReadOnly)
         <form
             method="POST"
             action="{{ route('kasir.pos.items.remove', [$selected->id_transaksi, $detail->id_detail]) }}"

@@ -214,7 +214,10 @@ class ClinicalSaleClaimTest extends TestCase
     {
         $item = Item::create(['id_item' => 'A1-S', 'nama_item' => $type, 'tipe_item' => 'jasa', 'harga_default' => 1000, 'kode_akun_pendapatan' => $account, 'is_active' => true]);
         $trx = $this->draft();
-        $this->retail($trx, $item);
+        $this->post(route('kasir.pos.items.add', $trx), ['id_item' => $item->id_item])->assertSessionHasErrors('items');
+        // A pre-R2 draft must still fail payment validation independently of the picker.
+        $trx->detailTransaksis()->create(['id_item' => $item->id_item, 'source' => 'manual', 'qty' => 1, 'harga_satuan' => 1000, 'subtotal' => 1000, 'kode_akun_pendapatan' => $account]);
+        $trx->update(['subtotal' => 1000, 'total' => 1000]);
         $before = $this->snapshot();
         $this->postJson(route('kasir.transaksi.pay-cash', $trx), ['cash_amount' => 1000])->assertStatus(422)->assertJsonPath('message', 'Transaksi layanan klinis harus memiliki pasien dan dokter yang merawat serta RME yang sesuai.');
         $this->assertSame($before, $this->snapshot());
@@ -300,8 +303,8 @@ class ClinicalSaleClaimTest extends TestCase
         $this->retail($b);
         $before = $this->snapshot();
         $this->postJson(route('kasir.transaksi.pay-cash', $b), ['cash_amount' => 1000])->assertStatus(422);
-        $this->deleteJson(route('kasir.pos.transaksi.destroy',$a))->assertStatus(409);
-        $this->assertSame($before,$this->snapshot());
+        $this->deleteJson(route('kasir.pos.transaksi.destroy', $a))->assertStatus(409);
+        $this->assertSame($before, $this->snapshot());
         $this->assertFalse(app(ClinicalSaleClaimService::class)->availableVisits(Rme::whereKey($x->id_rme))->exists());
     }
 }

@@ -7,7 +7,6 @@ use App\Models\DetailTransaksi;
 use App\Models\EResepRacikan;
 use App\Models\EResepRacikanIngredient;
 use App\Models\Item;
-use App\Models\ItemUnit;
 use App\Models\RacikanPosGroup;
 use App\Models\TransaksiPenjualan;
 use App\Services\TransactionIdentityService;
@@ -156,15 +155,8 @@ class RacikanPosComponentService
     {
         DB::transaction(function () use ($transaction, $groupId) {
             $trx = $this->lockEditable($transaction);
-            $group = $this->clinicalGroup($trx, $groupId);
-            $state = $this->selectGroups($trx, collect([$group]))->get($groupId);
-            $trx->detailTransaksis()->where('racikan_component_type', 'ingredient')
-                ->whereHas('racikanIngredient', fn ($q) => $q->where('id_racikan', $groupId))->delete();
-            $trx->detailTransaksis()->where('racikan_component_type', 'packaging')->where('e_resep_racikan_id', $groupId)->delete();
-            if (! $state->is_removed) {
-                $state->update(['is_removed' => true]);
-            }
-            $this->synchronizeLocked($trx);
+            $this->clinicalGroup($trx, $groupId);
+            throw new RuntimeException(PosCartService::CLINICAL_READ_ONLY);
         });
     }
 

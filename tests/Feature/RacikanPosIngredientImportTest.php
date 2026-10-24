@@ -360,14 +360,14 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->assertSame($before, $detail->refresh()->getAttributes());
     }
 
-    public function test_resolved_retry_does_not_recreate_deliberately_removed_rows(): void
+    public function test_resolved_retry_preserves_rows_after_rejected_removal(): void
     {
         $this->import();
-        $this->post(route('kasir.pos.racikan.remove', [$this->trx->id_transaksi, $this->group->id_racikan]))->assertRedirect();
+        $before = $this->trx->detailTransaksis()->get()->toArray();
+        $this->post(route('kasir.pos.racikan.remove', [$this->trx->id_transaksi, $this->group->id_racikan]))->assertRedirect()->assertSessionHasErrors('racikan');
         $this->assertSame(0, $this->import()['added']);
-        $this->assertDatabaseCount('detail_transaksis', 0);
-        $this->assertSame(0, $this->trx->refresh()->total);
-        $this->assertNotNull($this->trx->racikan_pos_resolved_at);
+        $this->assertSame($before, $this->trx->detailTransaksis()->get()->toArray());
+        $this->assertNotNull($this->trx->fresh()->racikan_pos_resolved_at);
     }
 
     #[DataProvider('finalizedStates')]
@@ -458,6 +458,7 @@ class RacikanPosIngredientImportTest extends TestCase
 
     public function test_successful_qris_webhook_keeps_discount_accounting_stock_and_retry_semantics(): void
     {
+        \App\Models\Setting::set('qris_mdr_free_threshold', '0');
         $this->trx->update(['diskon' => 10]);
         $this->import();
         app(TransaksiPostingService::class)->finalize($this->trx);
@@ -646,7 +647,9 @@ class RacikanPosIngredientImportTest extends TestCase
     public function test_page_reconciliation_does_not_restore_removed_group_or_change_finalized_cart(): void
     {
         $this->import();
-        app(\App\Services\Kasir\RacikanPosComponentService::class)->removeGroup($this->trx, $this->group->id_racikan);
+        // Historical fixture from before R2. No current cashier action can remove it.
+        $this->trx->detailTransaksis()->delete();
+        $this->trx->racikanPosGroups()->update(['is_removed' => true]);
         $url = route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]);
         $this->get($url)->assertOk()->assertDontSee('data-racikan-component', false);
         $this->assertDatabaseCount('detail_transaksis', 0);
@@ -714,6 +717,7 @@ class RacikanPosIngredientImportTest extends TestCase
     private function importDescriptionUsage(): string
     {
         $this->trx->update(['id_eresep' => 'ER-R2']);
+
         return app(RacikanIngredientImportService::class)->describe($this->trx->fresh())->sole()['total_usage'];
     }
 

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Kasir\KasirPosController;
 use App\Models\Coa;
 use App\Models\DetailTransaksi;
 use App\Models\Dokter;
@@ -16,13 +17,12 @@ use App\Models\Satuan;
 use App\Models\TransaksiPenjualan;
 use App\Models\User;
 use App\Services\Kasir\PosCartService;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use RuntimeException;
-use Tests\TestCase;
 use App\Services\TransaksiPostingService;
-use App\Http\Controllers\Kasir\KasirPosController;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
+use Tests\TestCase;
 
 class PrescriptionToPosImportTest extends TestCase
 {
@@ -74,7 +74,7 @@ class PrescriptionToPosImportTest extends TestCase
         $this->assertSame((int) $fixture['item']->harga_default, $detail->subtotal);
     }
 
-    public function test_reselection_preserves_reduced_quantity_price_snapshots_and_original_prescription(): void
+    public function test_reselection_preserves_prescription_quantity_after_rejected_cashier_change(): void
     {
         $fixture = $this->fixtureWithPrescription([5]);
         $transaction = $this->selectRme($fixture);
@@ -84,23 +84,16 @@ class PrescriptionToPosImportTest extends TestCase
 
         $this->actingAs($fixture['cashier']->user)
             ->post(route('kasir.pos.items.qty', [$transaction->id_transaksi, $detail->id_detail]), ['qty' => 2])
-            ->assertRedirect();
-
-        $detail->refresh();
-        $detail->nama_item_snapshot = 'Snapshot kasir dipertahankan';
-        $detail->harga_satuan = 7777;
-        $detail->subtotal = 15554;
-        $detail->save();
+            ->assertRedirect()->assertSessionHasErrors('items');
+        $before = $detail->refresh()->getAttributes();
 
         $this->actingAs($fixture['cashier']->user)
             ->post(route('kasir.pos.transaksi.create'), ['id_rme' => $fixture['rme']->id_rme])
             ->assertRedirect();
 
         $detail->refresh();
-        $this->assertSame(2, $detail->qty);
-        $this->assertSame(7777, $detail->harga_satuan);
-        $this->assertSame(15554, $detail->subtotal);
-        $this->assertSame('Snapshot kasir dipertahankan', $detail->nama_item_snapshot);
+        $this->assertSame(5, $detail->qty);
+        $this->assertSame($before, $detail->getAttributes());
         $this->assertCount(1, $this->prescriptionDetails($transaction));
         $this->assertSame($originalHeader, $this->prescriptionHeaderSnapshot($fixture['eresep']->refresh()));
         $this->assertPrescriptionUnchanged($fixture['prescriptionItems']->sole(), $originalPrescription);
@@ -186,7 +179,7 @@ class PrescriptionToPosImportTest extends TestCase
             ->assertSee('TABLET');
     }
 
-    public function test_removed_prescription_detail_is_not_recreated_on_reselection(): void
+    public function test_rejected_prescription_removal_preserves_same_row_on_reselection(): void
     {
         $fixture = $this->fixtureWithPrescription([4]);
         $transaction = $this->selectRme($fixture);
@@ -195,15 +188,15 @@ class PrescriptionToPosImportTest extends TestCase
 
         $this->actingAs($fixture['cashier']->user)
             ->post(route('kasir.pos.items.remove', [$transaction->id_transaksi, $detail->id_detail]))
-            ->assertRedirect();
+            ->assertRedirect()->assertSessionHasErrors('items');
 
-        $this->assertDatabaseMissing('detail_transaksis', ['id_detail' => $detail->id_detail]);
+        $this->assertDatabaseHas('detail_transaksis', ['id_detail' => $detail->id_detail]);
 
         $this->actingAs($fixture['cashier']->user)
             ->post(route('kasir.pos.transaksi.create'), ['id_rme' => $fixture['rme']->id_rme])
             ->assertRedirect();
 
-        $this->assertCount(0, $this->prescriptionDetails($transaction));
+        $this->assertSame($detail->id_detail, $this->prescriptionDetails($transaction)->sole()->id_detail);
         $this->assertPrescriptionUnchanged($fixture['prescriptionItems']->sole(), $originalPrescription);
     }
 
@@ -330,6 +323,7 @@ class PrescriptionToPosImportTest extends TestCase
                 $cases[$path.' '.$field] = [$path, $field];
             }
         }
+
         return $cases;
     }
 
@@ -586,6 +580,7 @@ class PrescriptionToPosImportTest extends TestCase
             'id_dokter' => $this->doctor()->id_dokter, 'tgl_kunjungan' => now()->toDateString(),
             'status_rme' => 'final',
         ]);
+
         return EResep::create(['id_eresep' => 'OTHER-RX', 'id_rme' => $rme->id_rme]);
     }
 

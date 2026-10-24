@@ -19,7 +19,6 @@ use App\Models\TransaksiPenjualan;
 use App\Models\User;
 use App\Services\Kasir\PosCartService;
 use App\Services\Kasir\RacikanIngredientImportService;
-use App\Services\Kasir\RacikanPosComponentService;
 use App\Services\MidtransWebhookService;
 use App\Services\PaymentService;
 use App\Services\TransaksiPostingService;
@@ -167,7 +166,10 @@ class RacikanPharmacyQueueTest extends TestCase
     {
         $this->group('RAC-B');
         $this->purchase(false);
-        app(RacikanPosComponentService::class)->removeGroup($this->trx, 'RAC-B');
+        // Historical pre-R2 removal remains readable; cashier removal is now blocked.
+        $this->trx->detailTransaksis()->whereHas('racikanIngredient', fn ($query) => $query->where('id_racikan', 'RAC-B'))->delete();
+        $this->trx->detailTransaksis()->where('e_resep_racikan_id', 'RAC-B')->delete();
+        $this->trx->racikanPosGroups()->where('e_resep_racikan_id', 'RAC-B')->update(['is_removed' => true]);
         $this->page($this->paid())->assertSee('Bahan kemasan tambahan: tidak diperlukan')->assertDontSee('Puyer RAC-B');
     }
 

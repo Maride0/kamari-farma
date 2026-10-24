@@ -11,12 +11,57 @@ use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
 use App\Services\TransactionIdentityService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 class PosCartService
 {
+    public const CLINICAL_READ_ONLY = 'Item dari RME/e-Resep tidak dapat diubah atau dihapus di kasir. Koreksi melalui alur klinis.';
+
+    /**
+     * Current taxonomy: obat/lainnya are physical retail goods; jasa (including
+     * legacy JSA identities) belongs to the visit/prescription workflow.
+     * Keep this query shared by the picker and crafted-request validation.
+     */
+    public function manualItemsQuery(): Builder
+    {
+        return Item::query()->where('is_active', true)
+            ->whereIn('tipe_item', ['obat', 'lainnya'])
+            ->where('id_item', 'not like', 'JSA%');
+    }
+
+    public function assertManualItemEligible(Item $item): void
+    {
+        if (! $this->manualItemsQuery()->whereKey($item->id_item)->exists()) {
+            throw new RuntimeException('Item tidak tersedia untuk penjualan manual. Layanan klinis harus berasal dari RME/e-Resep.');
+        }
+    }
+
+    public function isClinicalDetail(DetailTransaksi $detail, ?TransaksiPenjualan $trx = null): bool
+    {
+        if ($detail->source === 'eresep' || $detail->eresep_item_id !== null
+            || $detail->rme_layanan_id !== null || $detail->rme_layanan_material_id !== null
+            || $detail->racikan_component_type !== null || $detail->e_resep_racikan_id !== null
+            || $detail->e_resep_racikan_ingredient_id !== null
+            || $detail->id_item === RacikanPosComponentService::FEE_ITEM_ID) {
+            return true;
+        }
+
+        // The generated consultation predates service-row foreign keys and is
+        // stored as source=manual. Its clinical transaction is the provenance.
+        $service = $detail->item_type_snapshot === 'jasa'
+            || str_starts_with((string) $detail->id_item, 'JSA')
+            || ($detail->item && $this->isServiceItem($detail->item));
+        if (! $service) {
+            return false;
+        }
+        $trx ??= $detail->transaksiPenjualan;
+
+        return $trx && ($trx->id_rme !== null || $trx->eResep?->id_rme !== null);
+    }
+
     private const MANUAL_UNITS = [
         'OBT004' => ['tablet' => 1, 'strip' => 10],
         'OBT009' => ['tablet' => 1, 'strip' => 15],
@@ -253,6 +298,7 @@ class PosCartService
                         $eresep->save();
                     }
                     $trx->save();
+
                     return $eresep->refresh();
                 }
             }
@@ -267,11 +313,12 @@ class PosCartService
                     }
                     $trx->id_eresep = $existing->id_eresep;
                     $trx->save();
+
                     return $existing->refresh();
                 }
             }
 
-            $eresep = new EResep();
+            $eresep = new EResep;
             $eresep->id_eresep = $this->generateId('ERSP');
             $eresep->id_rme = $trx->id_rme;
             $eresep->id_pasien = $trx->id_pasien;
@@ -300,10 +347,14 @@ class PosCartService
             if ($eresep->status_eresep === 'final') {
                 throw new RuntimeException('e-Resep sudah final, tidak bisa diubah.');
             }
+            if ($eresep->id_rme !== null || $eresep->source === 'internal') {
+                throw new RuntimeException(self::CLINICAL_READ_ONLY);
+            }
             $item = Item::whereKey($idItem)->firstOrFail();
             if ($item->id_item === RacikanPosComponentService::FEE_ITEM_ID) {
                 throw new RuntimeException('Jasa Racik hanya dapat ditambahkan oleh resolusi racikan.');
             }
+            $this->assertManualItemEligible($item);
 
             $qty = max($qty, 1);
             $available = (int) ($item->stok ?? 0);
@@ -329,6 +380,7 @@ class PosCartService
                 ->first();
 
             if ($detail && $detail->eresep_item_id) {
+                $this->assertGenericDetailEditable($detail);
                 $eItem = EResepItem::whereKey($detail->eresep_item_id)->first();
                 if ($eItem) {
                     $eItem->qty = (int) $eItem->qty + $qty;
@@ -536,26 +588,25 @@ class PosCartService
                 throw new RuntimeException($detail->rme_layanan_material_id !== null
                     ? 'Resolusi stok material RME tidak valid.' : 'Resolusi stok bahan racikan tidak valid.');
             }
+
             return $this->toBaseQty($detail->qty, $detail->stock_factor_snapshot);
         }
         if ($this->isManualOrdinary($detail) && $detail->stock_factor_snapshot !== null) {
             if ($detail->stock_factor_snapshot < 1 || $detail->qty < 1) {
                 throw new RuntimeException('Snapshot stok item tidak valid.');
             }
+
             return $this->toBaseQty($detail->qty, $detail->stock_factor_snapshot);
         }
         $info = $this->resolveUnitInfo($item, $detail->satuan_snapshot ?? $item->satuan);
+
         return $this->toBaseQty((int) $detail->qty, $info['factor_to_base']);
     }
 
     public function assertGenericDetailEditable(DetailTransaksi $detail): void
     {
-        if ($detail->rme_layanan_material_id !== null) {
-            throw new RuntimeException('Material RME dikelola melalui resolusi tagihan material; perubahan atau penghapusan langsung tidak tersedia.');
-        }
-        if ($detail->racikan_component_type !== null || $detail->e_resep_racikan_ingredient_id !== null
-            || $detail->e_resep_racikan_id !== null || $detail->id_item === RacikanPosComponentService::FEE_ITEM_ID) {
-            throw new RuntimeException('Komponen racikan dikelola melalui resolusi kemasan atau penghapusan seluruh kelompok racikan.');
+        if ($this->isClinicalDetail($detail)) {
+            throw new RuntimeException(self::CLINICAL_READ_ONLY);
         }
     }
 
@@ -607,6 +658,7 @@ class PosCartService
         $name = strtoupper((string) $item->nama_item);
         if (preg_match('/STRIP\\s*(\\d+)/', $name, $matches)) {
             $size = (int) $matches[1];
+
             return $size > 0 ? $size : self::STRIP_FALLBACK_SIZE;
         }
 

@@ -576,7 +576,7 @@ class KasirPosController extends Controller
         ]);
     }
 
-    public function addItem(Request $request, string $id_transaksi): RedirectResponse
+    public function addItem(Request $request, string $id_transaksi): JsonResponse|RedirectResponse
     {
         $kasir = $this->requireKasir();
 
@@ -602,6 +602,7 @@ class KasirPosController extends Controller
                 if ($item->id_item === RacikanPosComponentService::FEE_ITEM_ID) {
                     throw new RuntimeException('Jasa Racik hanya dapat ditambahkan oleh resolusi racikan.');
                 }
+                $cartService->assertManualItemEligible($item);
 
                 $defaultInfo = $cartService->defaultUnitInfo($item);
                 $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
@@ -661,13 +662,17 @@ class KasirPosController extends Controller
                 $this->refreshTotals($trx->refresh());
             });
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['items' => $this->cashierMessage($exception)]);
+            $message = $this->cashierMessage($exception);
+
+            return request()->expectsJson()
+                ? response()->json(['message' => $message], 422)
+                : back()->withErrors(['items' => $message]);
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
     }
 
-    public function updateQty(Request $request, string $id_transaksi, int $id_detail): RedirectResponse
+    public function updateQty(Request $request, string $id_transaksi, int $id_detail): JsonResponse|RedirectResponse
     {
         $kasir = $this->requireKasir();
 
@@ -724,13 +729,17 @@ class KasirPosController extends Controller
                 $this->refreshTotals($trx->refresh());
             });
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['items' => $this->cashierMessage($exception)]);
+            $message = $this->cashierMessage($exception);
+
+            return request()->expectsJson()
+                ? response()->json(['message' => $message], 422)
+                : back()->withErrors(['items' => $message]);
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
     }
 
-    public function updateUnit(Request $request, string $id_transaksi, int $id_detail): RedirectResponse
+    public function updateUnit(Request $request, string $id_transaksi, int $id_detail): JsonResponse|RedirectResponse
     {
         $kasir = $this->requireKasir();
 
@@ -776,13 +785,17 @@ class KasirPosController extends Controller
                 $this->refreshTotals($trx->refresh());
             });
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['items' => $this->cashierMessage($exception)]);
+            $message = $this->cashierMessage($exception);
+
+            return request()->expectsJson()
+                ? response()->json(['message' => $message], 422)
+                : back()->withErrors(['items' => $message]);
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
     }
 
-    public function removeItem(string $id_transaksi, int $id_detail): RedirectResponse
+    public function removeItem(string $id_transaksi, int $id_detail): JsonResponse|RedirectResponse
     {
         $kasir = $this->requireKasir();
 
@@ -811,7 +824,11 @@ class KasirPosController extends Controller
                 $this->refreshTotals($trx->refresh());
             });
         } catch (RuntimeException $exception) {
-            return back()->withErrors(['items' => $this->cashierMessage($exception)]);
+            $message = $this->cashierMessage($exception);
+
+            return request()->expectsJson()
+                ? response()->json(['message' => $message], 422)
+                : back()->withErrors(['items' => $message]);
         }
 
         return redirect()->route('kasir.pos.index', ['trx' => $trx->id_transaksi]);
@@ -823,7 +840,7 @@ class KasirPosController extends Controller
         $page = max((int) $request->query('page', 1), 1);
         $perPage = $query === '' ? 50 : 20;
 
-        $baseQuery = Item::query()
+        $baseQuery = app(PosCartService::class)->manualItemsQuery()
             ->when($query !== '', function ($builder) use ($query) {
                 $builder->where('nama_item', 'like', '%'.$query.'%');
             });

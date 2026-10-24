@@ -34,6 +34,7 @@ class ManualPosUnitSellingTest extends TestCase
     private function add(string $id = 'OBT023'): DetailTransaksi
     {
         $this->post(route('kasir.pos.items.add', $this->trx->id_transaksi), ['id_item' => $id])->assertSessionHasNoErrors();
+
         return $this->trx->detailTransaksis()->where('id_item', $id)->latest('id_detail')->firstOrFail();
     }
 
@@ -111,7 +112,8 @@ class ManualPosUnitSellingTest extends TestCase
         $this->assertSame(1, $row->refresh()->qty);
         $manual->update(['racikan_component_type' => 'ingredient']);
         $this->switch($manual, 'kaplet')->assertSessionHasErrors('items');
-        foreach (['OBT008', 'OBT022', 'OBT034', 'OBT026', 'OBT029', 'JSA002', 'ITM002'] as $id) {
+        $this->post(route('kasir.pos.items.add', $this->trx->id_transaksi), ['id_item' => 'JSA002'])->assertSessionHasErrors('items');
+        foreach (['OBT008', 'OBT022', 'OBT034', 'OBT026', 'OBT029', 'ITM002'] as $id) {
             $other = $this->add($id);
             $this->switch($other, 'strip')->assertSessionHasErrors('items');
         }
