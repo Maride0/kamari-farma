@@ -65,10 +65,11 @@ class AccountingCoaConfigurationTest extends TestCase
         $method->setAccessible(true);
         $service = app(PaymentService::class);
 
-        $this->assertSame(700, $method->invoke($service, 100000));
+        $this->assertSame(0, $method->invoke($service, 100000));
+        $this->assertSame(1400, $method->invoke($service, 200000));
 
         Setting::set('qris_mdr_percent', '0.01');
-        $this->assertSame(1000, $method->invoke($service, 100000));
+        $this->assertSame(2000, $method->invoke($service, 200000));
     }
 
 }

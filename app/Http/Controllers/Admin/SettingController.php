@@ -54,6 +54,7 @@ class SettingController extends Controller
     {
         return view('admin.settings.qris', [
             'qrisMdrPercent' => (float) Setting::get('qris_mdr_percent', 0.007),
+            'qrisMdrFreeThreshold' => (int) Setting::get('qris_mdr_free_threshold', 100000),
         ]);
     }
 
@@ -134,8 +135,11 @@ class SettingController extends Controller
         if ($section === 'qris') {
             $validated = $request->validate([
                 'qris_mdr_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+                'qris_mdr_free_threshold' => ['required', 'integer', 'min:0', 'max:2147483647'],
             ]);
             Setting::set('qris_mdr_percent', (string) ((float) $validated['qris_mdr_percent'] / 100));
+            Setting::set('qris_mdr_free_threshold', (string) $validated['qris_mdr_free_threshold']);
+
             return redirect()
                 ->route('admin.settings.qris')
                 ->with('success', 'Pengaturan MDR QRIS berhasil diperbarui.');

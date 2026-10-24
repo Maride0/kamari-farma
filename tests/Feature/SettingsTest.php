@@ -219,6 +219,7 @@ class SettingsTest extends TestCase
             ->get(route('admin.settings.qris'))
             ->assertOk()
             ->assertSee('value="0.7"', false)
+            ->assertSee('Rp100.000')
             ->assertDontSee('Coming soon')
             ->assertDontSee('disabled');
 
@@ -226,10 +227,30 @@ class SettingsTest extends TestCase
             ->post(route('admin.settings.update'), [
                 'section' => 'qris',
                 'qris_mdr_percent' => '0.7',
+                'qris_mdr_free_threshold' => 100000,
             ])
             ->assertRedirect(route('admin.settings.qris'));
 
         $this->assertSame('0.007', (string) Setting::get('qris_mdr_percent'));
+    }
+
+    public function test_r1_invalid_mdr_settings_do_not_persist_either_value(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);
+        Setting::set('qris_mdr_percent', '0.007');
+        Setting::set('qris_mdr_free_threshold', '100000');
+        foreach ([
+            ['qris_mdr_percent', -1], ['qris_mdr_percent', 101], ['qris_mdr_percent', 'abc'],
+            ['qris_mdr_free_threshold', -1], ['qris_mdr_free_threshold', '1.5'],
+            ['qris_mdr_free_threshold', 2147483648], ['qris_mdr_free_threshold', 'abc'],
+            ['qris_mdr_free_threshold', null],
+        ] as [$field, $value]) {
+            $this->actingAs($admin)->post(route('admin.settings.update'), array_replace([
+                'section' => 'qris', 'qris_mdr_percent' => '1', 'qris_mdr_free_threshold' => 0,
+            ], [$field => $value]))->assertSessionHasErrors($field);
+            $this->assertSame('0.007', Setting::get('qris_mdr_percent'));
+            $this->assertSame('100000', Setting::get('qris_mdr_free_threshold'));
+        }
     }
 
     public function test_doctor_form_does_not_expose_legacy_fee_override(): void

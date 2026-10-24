@@ -38,6 +38,72 @@ class SalesTransactionPostingLockTest extends TestCase
 
     private int $sequence = 0;
 
+    #[DataProvider('r1MdrCases')]
+    public function test_r1_settings_to_payment_journal_and_recovery(int $subtotal, int $discount, int $amount, string $rate, int $threshold, int $mdr, bool $recovery): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);
+        $this->actingAs($admin)->post(route('admin.settings.update'), [
+            'section' => 'qris', 'qris_mdr_percent' => $rate, 'qris_mdr_free_threshold' => $threshold,
+        ])->assertSessionHasNoErrors();
+        $fixture = $this->fixture();
+        $fixture['detail']->update(['qty' => 1, 'harga_satuan' => $subtotal, 'subtotal' => $subtotal]);
+        $fixture['trx']->update(['subtotal' => $subtotal, 'diskon' => $discount, 'total' => $amount]);
+        $payment = $this->qrisPayment($fixture['trx'], $amount);
+        $payload = ['order_id' => $payment->order_id, 'transaction_status' => 'settlement', 'gross_amount' => (string) $amount];
+        if ($recovery) {
+            Http::fake(['https://api.sandbox.midtrans.com/v2/*/status' => Http::response($payload)]);
+            app(PaymentService::class)->syncQrisStatus($fixture['trx']->id_transaksi);
+        } else {
+            app(MidtransWebhookService::class)->handle($payload);
+        }
+        $payment->refresh();
+        $this->assertSame($amount, (int) $payment->gross_amount);
+        $this->assertSame($mdr, (int) $payment->mdr_amount);
+        $this->assertSame($mdr, (int) $payment->fee_mdr);
+        $this->assertSame($amount - $mdr, (int) $payment->net_amount);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->orderBy('id')->get();
+        $this->assertSame($amount - $mdr, (int) $entries->where('kode_akun', '113')->sum('nominal'));
+        $this->assertSame($mdr, (int) $entries->where('kode_akun', '521')->sum('nominal'));
+        $this->assertSame($mdr > 0 ? 1 : 0, $entries->where('kode_akun', '521')->count());
+        $this->assertSame($entries->where('posisi_dr_cr', 'D')->sum('nominal'), $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $saved = $payment->getRawOriginal();
+        $this->post(route('admin.settings.update'), [
+            'section' => 'qris', 'qris_mdr_percent' => '2', 'qris_mdr_free_threshold' => 0,
+        ])->assertSessionHasNoErrors();
+        app(MidtransWebhookService::class)->handle($payload);
+        app(PaymentService::class)->syncQrisStatus($fixture['trx']->id_transaksi);
+        $this->assertSame($saved, $payment->fresh()->getRawOriginal());
+        $this->assertSame($entries->toArray(), JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->orderBy('id')->get()->toArray());
+    }
+
+    public static function r1MdrCases(): array
+    {
+        $cases = [];
+        foreach ([false, true] as $recovery) {
+            foreach ([[99999, 0, 99999, '0.7', 100000, 0], [100000, 0, 100000, '0.7', 100000, 0],
+                [100001, 0, 100001, '0.7', 100000, 700], [199141, 0, 199141, '0.7', 100000, 1394],
+                [150000, 10, 135000, '0.7', 100000, 945], [125000, 20, 100000, '0.7', 100000, 0],
+                [199141, 0, 199141, '1', 100000, 1991], [199141, 0, 199141, '0.7', 200000, 0],
+                [75000, 0, 75000, '0.7', 0, 525], [150000, 0, 150000, '0', 100000, 0]] as $case) {
+                $cases[] = [...$case, $recovery];
+            }
+        }
+
+        return $cases;
+    }
+
+    public function test_r1_missing_journal_recovery_uses_saved_historical_mdr(): void
+    {
+        $fixture = $this->fixture();
+        $payment = $this->qrisPayment($fixture['trx'], 2000);
+        $payment->forceFill(['status_pembayaran' => 'paid_by_customer', 'fee_mdr' => 14, 'mdr_amount' => 14, 'net_amount' => 1986])->save();
+        $fixture['trx']->update(['status_pembayaran' => 'paid']);
+        $before = $payment->refresh()->getRawOriginal();
+        app(PaymentService::class)->handleMidtransSettlement($payment, ['gross_amount' => '2000']);
+        $this->assertSame($before, $payment->fresh()->getRawOriginal());
+        $this->assertSame(14, (int) JurnalEntry::where('ref_id', $payment->id_pembayaran)->where('kode_akun', '521')->sum('nominal'));
+    }
+
     public function test_unposted_unpaid_transaction_remains_editable(): void
     {
         $fixture = $this->fixture();
@@ -898,10 +964,10 @@ class SalesTransactionPostingLockTest extends TestCase
         ]);
 
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
-        $this->assertSame(99300, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'D')->sum('nominal'));
-        $this->assertSame(700, (int) $entries->where('kode_akun', '521')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(100000, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(0, $entries->where('kode_akun', '521')->count());
         $this->assertSame('Dana QRIS dalam Settlement', $entries->firstWhere('kode_akun', '113')->keterangan);
-        $this->assertSame('Beban MDR QRIS', $entries->firstWhere('kode_akun', '521')->keterangan);
+        $this->assertNull($entries->firstWhere('kode_akun', '521'));
         $this->assertSame('Penjualan Obat', $entries->firstWhere('kode_akun', '411')->keterangan);
         $this->assertSame(100000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertSame(0, $entries->where('kode_akun', '112')->count());
@@ -937,8 +1003,8 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertSame('Pendapatan Jasa Konsultasi', $entries->firstWhere('kode_akun', '412')->keterangan);
         $this->assertSame('Utang Jasa Dokter', $entries->firstWhere('kode_akun', '212')->keterangan);
         $this->assertSame(0, $entries->where('kode_akun', '511')->count());
-        $this->assertSame(99300, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'D')->sum('nominal'));
-        $this->assertSame(700, (int) $entries->where('kode_akun', '521')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(100000, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(0, $entries->where('kode_akun', '521')->count());
     }
 
     public function test_qris_mixed_global_discount_allocates_before_consultation_split(): void
@@ -1014,8 +1080,8 @@ class SalesTransactionPostingLockTest extends TestCase
         $entries = JurnalEntry::where('ref_type', 'qris_payout')->where('ref_id', $payment->id_pembayaran)->get();
 
         $this->assertSame('settled_to_bank', $result->status_pembayaran);
-        $this->assertSame(99300, (int) $entries->where('kode_akun', '112')->where('posisi_dr_cr', 'D')->sum('nominal'));
-        $this->assertSame(99300, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame(100000, (int) $entries->where('kode_akun', '112')->where('posisi_dr_cr', 'D')->sum('nominal'));
+        $this->assertSame(100000, (int) $entries->where('kode_akun', '113')->where('posisi_dr_cr', 'K')->sum('nominal'));
         $this->assertSame(0, $entries->whereIn('kode_akun', ['411', '412', '212', '521'])->count());
         $this->assertSame('2027-02-04', $entries->first()->tgl_jurnal->toDateString());
         $this->assertSame('2027-02-04 09:10:11', $entries->first()->created_at->toDateTimeString());
@@ -1104,7 +1170,7 @@ class SalesTransactionPostingLockTest extends TestCase
         }
 
         $this->assertSame('paid_by_customer', $payment->refresh()->status_pembayaran);
-        $this->assertDatabaseCount('jurnal_entries', 3);
+        $this->assertDatabaseCount('jurnal_entries', 2);
         $this->assertDatabaseMissing('jurnal_entries', ['ref_type' => 'qris_payout', 'ref_id' => $payment->id_pembayaran]);
     }
 
@@ -1917,7 +1983,7 @@ class SalesTransactionPostingLockTest extends TestCase
         if ($method === 'cash') {
             $expectedDebits['111'] = $expectedPayment;
         } else {
-            $mdr = (int) round($expectedPayment * 0.007);
+            $mdr = $expectedPayment <= 100000 ? 0 : (int) round($expectedPayment * 0.007);
             $expectedDebits['113'] = $expectedPayment - $mdr;
             $expectedDebits['521'] = $mdr;
         }

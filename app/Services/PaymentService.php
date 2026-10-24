@@ -243,11 +243,13 @@ class PaymentService
             $hasJournal = \App\Models\JurnalEntry::where('ref_type', 'payment')
                 ->where('ref_id', $payment->id_pembayaran)->lockForUpdate()->first() !== null;
             if ($payment->status_pembayaran === 'settled_to_bank'
-                || ($payment->status_pembayaran === 'paid_by_customer' && $hasJournal)) {
+                || $payment->status_pembayaran === 'paid_by_customer') {
+                // Completed payments retain their saved MDR even if current settings change.
                 if (! $hasJournal) {
                     app(PaymentJournalService::class)->postQrisSettlement($payment);
                 }
                 $this->ensurePharmacyQueueIfEligible($trx);
+
                 return $payment->refresh();
             }
             if ($payment->metode_pembayaran !== 'qris'
@@ -533,12 +535,19 @@ class PaymentService
 
     private function computeMdr(int $grossAmount): int
     {
+        // grossAmount is the final payable amount after discount, not the subtotal.
+        $threshold = (int) Setting::get('qris_mdr_free_threshold', 100000);
+        if ($grossAmount <= $threshold) {
+            return 0;
+        }
+
         // The database setting is the single authoritative MDR source.
         $rate = (float) Setting::get('qris_mdr_percent', 0.007);
         if ($rate < 0) {
             $rate = 0;
         }
 
+        // Charge the whole amount above the threshold; retain existing Rupiah half-up rounding.
         return (int) round($grossAmount * $rate);
     }
 

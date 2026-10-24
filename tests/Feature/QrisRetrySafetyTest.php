@@ -109,8 +109,8 @@ class QrisRetrySafetyTest extends TestCase
         $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $new->id_pembayaran)->get();
         $this->assertSame(1200, $entries->where('kode_akun', '212')->sum('nominal'));
         $this->assertSame(800, $entries->where('kode_akun', '412')->sum('nominal'));
-        $this->assertSame(14, $entries->where('kode_akun', '521')->sum('nominal'));
-        $this->assertSame(1986, $entries->where('kode_akun', '113')->sum('nominal'));
+        $this->assertSame(0, $entries->where('kode_akun', '521')->count());
+        $this->assertSame(2000, $entries->where('kode_akun', '113')->sum('nominal'));
         $this->assertSame($entries->where('posisi_dr_cr', 'D')->sum('nominal'), $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
         $after = $this->snapshot();
         $this->settle($new);

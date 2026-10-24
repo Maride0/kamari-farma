@@ -38,6 +38,13 @@
                     />
                     <p class="mt-1 text-xs text-slate-500">Masukkan persentase MDR, misalnya 0.7 untuk 0,7%. Nilai disimpan sebagai rasio.</p>
                     </div>
+                    <div>
+                        <label for="qris_mdr_free_threshold" class="text-sm font-semibold text-slate-700">Batas transaksi bebas MDR</label>
+                        <input id="qris_mdr_free_threshold" type="number" name="qris_mdr_free_threshold" min="0" max="2147483647" step="1" required value="{{ old('qris_mdr_free_threshold', $qrisMdrFreeThreshold) }}" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700" />
+                        <p class="mt-1 text-xs text-slate-500">Batas tersimpan: Rp{{ number_format($qrisMdrFreeThreshold, 0, ',', '.') }}. Pembayaran setelah diskon sampai batas ini bebas MDR. Di atas batas, MDR dihitung dari seluruh pembayaran.</p>
+                        @error('qris_mdr_free_threshold') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
+                        @error('qris_mdr_percent') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
+                    </div>
                     <button type="submit" class="inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Simpan Pengaturan</button>
                 </form>
             </div>
