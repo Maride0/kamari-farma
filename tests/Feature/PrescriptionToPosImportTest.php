@@ -179,7 +179,7 @@ class PrescriptionToPosImportTest extends TestCase
             ->assertSee('TABLET');
     }
 
-    public function test_rejected_prescription_removal_preserves_same_row_on_reselection(): void
+    public function test_prescription_billing_removal_stays_excluded_on_reselection(): void
     {
         $fixture = $this->fixtureWithPrescription([4]);
         $transaction = $this->selectRme($fixture);
@@ -188,16 +188,41 @@ class PrescriptionToPosImportTest extends TestCase
 
         $this->actingAs($fixture['cashier']->user)
             ->post(route('kasir.pos.items.remove', [$transaction->id_transaksi, $detail->id_detail]))
-            ->assertRedirect()->assertSessionHasErrors('items');
+            ->assertRedirect()->assertSessionHasNoErrors();
 
-        $this->assertDatabaseHas('detail_transaksis', ['id_detail' => $detail->id_detail]);
+        $this->assertDatabaseMissing('detail_transaksis', ['id_detail' => $detail->id_detail]);
+        $this->assertDatabaseHas('pos_billing_exclusions', [
+            'id_transaksi' => $transaction->id_transaksi,
+            'source_type' => 'eresep_item',
+            'source_id' => (string) $fixture['prescriptionItems']->sole()->id,
+        ]);
 
         $this->actingAs($fixture['cashier']->user)
             ->post(route('kasir.pos.transaksi.create'), ['id_rme' => $fixture['rme']->id_rme])
             ->assertRedirect();
 
-        $this->assertSame($detail->id_detail, $this->prescriptionDetails($transaction)->sole()->id_detail);
+        $this->assertCount(0, $this->prescriptionDetails($transaction));
         $this->assertPrescriptionUnchanged($fixture['prescriptionItems']->sole(), $originalPrescription);
+    }
+
+    public function test_missing_nonexcluded_prescription_billing_row_self_repairs(): void
+    {
+        $fixture = $this->fixtureWithPrescription([4]);
+        $transaction = $this->selectRme($fixture);
+        $detail = $this->prescriptionDetails($transaction)->sole();
+        $detail->delete();
+
+        $this->actingAs($fixture['cashier']->user)
+            ->get(route('kasir.pos.index', ['trx' => $transaction->id_transaksi]))
+            ->assertOk();
+
+        $restored = $this->prescriptionDetails($transaction)->sole();
+        $this->assertNotSame($detail->id_detail, $restored->id_detail);
+        $this->assertSame($fixture['prescriptionItems']->sole()->id, $restored->eresep_item_id);
+        $this->assertDatabaseMissing('pos_billing_exclusions', [
+            'id_transaksi' => $transaction->id_transaksi,
+            'source_type' => 'eresep_item',
+        ]);
     }
 
     public function test_existing_transaction_with_prescription_marker_is_left_unchanged(): void

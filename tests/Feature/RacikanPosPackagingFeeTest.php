@@ -295,7 +295,7 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame(1, $this->trx->detailTransaksis()->where('racikan_component_type', 'packaging')->count());
     }
 
-    public function test_rejected_group_removal_preserves_all_rows_and_clinical_history(): void
+    public function test_group_removal_deletes_only_its_billing_rows_and_preserves_clinical_history(): void
     {
         $this->group('RAC-B');
         $ordinary = EResepItem::create(['id_eresep' => 'ER-R3', 'id_item' => 'OB-R3', 'qty' => 2]);
@@ -305,41 +305,40 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->import();
         $this->package();
         $this->package('RAC-B');
-        $feeBefore = $this->fee()->getAttributes();
-        $this->postJson($this->removeUrl(), [])->assertUnprocessable();
-        $this->assertSame($feeBefore, $this->fee()->getAttributes());
-        $this->assertSame(1, $this->trx->detailTransaksis()->whereHas('racikanIngredient', fn ($q) => $q->where('id_racikan', 'RAC-A'))->count());
-        $this->assertSame(1, $this->trx->detailTransaksis()->where('e_resep_racikan_id', 'RAC-A')->count());
+        $feeId = $this->fee()->id_detail;
+        $this->postJson($this->removeUrl(), [])->assertOk();
+        $this->assertDatabaseHas('detail_transaksis', ['id_detail' => $feeId]);
+        $this->assertSame(0, $this->trx->detailTransaksis()->whereHas('racikanIngredient', fn ($q) => $q->where('id_racikan', 'RAC-A'))->count());
+        $this->assertSame(0, $this->trx->detailTransaksis()->where('e_resep_racikan_id', 'RAC-A')->count());
         $this->assertSame(1, $this->trx->detailTransaksis()->whereHas('racikanIngredient', fn ($q) => $q->where('id_racikan', 'RAC-B'))->count());
         $this->assertNotNull($manual->fresh());
         $this->assertSame(1, $this->trx->detailTransaksis()->where('eresep_item_id', $ordinary->id)->count());
         $this->assertSame($clinical, $this->group->refresh()->getAttributes());
         $this->assertNotNull($this->ingredient->fresh());
-        $this->assertFalse($this->trx->racikanPosGroups()->where('e_resep_racikan_id', 'RAC-A')->sole()->is_removed);
+        $this->assertTrue($this->trx->racikanPosGroups()->where('e_resep_racikan_id', 'RAC-A')->sole()->is_removed);
     }
 
-    public function test_last_group_removal_is_rejected_and_retry_preserves_components(): void
+    public function test_last_group_removal_is_idempotent_and_retry_does_not_restore_components(): void
     {
         $this->import();
         $this->package();
-        $before = $this->trx->detailTransaksis()->get()->toArray();
-        $this->postJson($this->removeUrl(), [])->assertUnprocessable();
-        $this->postJson($this->removeUrl(), [])->assertUnprocessable();
+        $this->postJson($this->removeUrl(), [])->assertOk();
+        $this->postJson($this->removeUrl(), [])->assertOk();
         $this->assertSame(0, $this->import()['added']);
-        $this->assertSame($before, $this->trx->detailTransaksis()->get()->toArray());
+        $this->assertSame(0, $this->trx->detailTransaksis()->whereNotNull('racikan_component_type')->count());
         $this->assertSame(1000, $this->packaging->refresh()->stok);
         $this->assertSame(1000, $this->medicine->refresh()->stok);
     }
 
-    public function test_removal_is_rejected_while_other_group_still_unresolved(): void
+    public function test_removal_is_safe_while_other_group_is_still_unresolved(): void
     {
         $other = $this->group('RAC-B');
         $other->ingredients()->update(['satuan_snapshot' => 'mg']);
         $this->import();
-        $this->postJson($this->removeUrl(), [])->assertUnprocessable();
+        $this->postJson($this->removeUrl(), [])->assertOk();
         $this->import();
-        $this->assertSame(1, $this->trx->detailTransaksis()->where('e_resep_racikan_ingredient_id', $this->ingredient->id)->count());
-        $this->assertSame(1, $this->trx->detailTransaksis()->where('racikan_component_type', 'fee')->count());
+        $this->assertSame(0, $this->trx->detailTransaksis()->where('e_resep_racikan_ingredient_id', $this->ingredient->id)->count());
+        $this->assertSame(0, $this->trx->detailTransaksis()->where('racikan_component_type', 'fee')->count());
     }
 
     #[DataProvider('genericComponentMutations')]
@@ -582,15 +581,14 @@ class RacikanPosPackagingFeeTest extends TestCase
         $this->assertSame($beforeFee, $fee->itemUnits()->get()->toArray());
     }
 
-    public function test_group_removal_cannot_delete_any_ingredient(): void
+    public function test_group_removal_deletes_billing_ingredients_but_not_prescription_ingredients(): void
     {
         $second = EResepRacikanIngredient::create(['id_racikan' => 'RAC-A', 'id_item' => 'OB-R3',
             'qty' => 1, 'satuan_snapshot' => 'tablet', 'urutan' => 2]);
         $this->import();
         $this->package();
-        $before = $this->trx->detailTransaksis()->get()->toArray();
-        $this->postJson($this->removeUrl(), [])->assertUnprocessable();
-        $this->assertSame($before, $this->trx->detailTransaksis()->get()->toArray());
+        $this->postJson($this->removeUrl(), [])->assertOk();
+        $this->assertSame(0, $this->trx->detailTransaksis()->where('racikan_component_type', 'ingredient')->count());
         $this->assertNotNull($this->ingredient->fresh());
         $this->assertNotNull($second->fresh());
     }
@@ -657,15 +655,15 @@ class RacikanPosPackagingFeeTest extends TestCase
         }
     }
 
-    public function test_cashier_ui_groups_components_without_whole_group_removal(): void
+    public function test_cashier_ui_groups_components_with_total_and_whole_group_removal(): void
     {
         $this->import();
         $this->get(route('kasir.pos.index', ['trx' => 'TRX-R3']))->assertOk()->assertSee('Puyer RAC-A')
             ->assertSee('<tr class="hover:bg-slate-50" data-racikan-group>', false)
             ->assertDontSee('<tr class="bg-slate-50" data-racikan-group>', false)
             ->assertSee('RACIKAN: Puyer RAC-A')->assertSee('py-2 pl-8 pr-4', false)
-            ->assertDontSee('Pilih kemasan')->assertDontSee('Hapus racikan')
-            ->assertDontSee('action="'.$this->removeUrl().'"', false)
+            ->assertDontSee('Pilih kemasan')->assertSee('data-racikan-group-total', false)
+            ->assertSee('action="'.$this->removeUrl().'"', false)
             ->assertDontSee('Tidak memerlukan kemasan');
         $this->package();
         $this->get(route('kasir.pos.index', ['trx' => 'TRX-R3']))->assertOk()->assertSee('Kertas Perkamen')->assertSee('data-racikan-component="packaging"', false)->assertSee('data-racikan-component="fee"', false)->assertSee('JASA RACIK')->assertDontSee('1 kali per transaksi');

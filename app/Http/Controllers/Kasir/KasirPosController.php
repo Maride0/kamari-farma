@@ -9,6 +9,7 @@ use App\Models\EResepItem;
 use App\Models\Item;
 use App\Models\Kasir;
 use App\Models\Pembayaran;
+use App\Models\PosBillingExclusion;
 use App\Models\Rme;
 use App\Models\TransaksiPenjualan;
 use App\Services\ClinicalSaleClaimService;
@@ -123,9 +124,7 @@ class KasirPosController extends Controller
                         return;
                     }
                     $rme = $locked->id_rme ? Rme::find($locked->id_rme) : null;
-                    if ($rme?->status_rme === Rme::STATUS_FINAL
-                        && ($rme->layanan()->whereHas('materials')->exists()
-                            || $rme->eResep()->whereHas('racikans')->exists())) {
+                    if ($rme?->status_rme === Rme::STATUS_FINAL) {
                         $this->syncRmeCart($locked, $rme);
                     } else {
                         app(RmeMaterialImportService::class)->reconcile($locked);
@@ -208,6 +207,7 @@ class KasirPosController extends Controller
             'rmeMaterials' => $selected ? app(RmeMaterialImportService::class)->describe($selected) : collect(),
             'racikanIngredients' => $selected ? app(RacikanIngredientImportService::class)->describe($selected) : collect(),
             'racikanGroupStates' => $selected ? $selected->racikanPosGroups()->with('racikan')->get()->keyBy('e_resep_racikan_id') : collect(),
+            'racikanGroupTotals' => $selected ? app(RacikanPosComponentService::class)->groupTotals($selected) : collect(),
             'racikanPrescriptions' => $selected && ! $selected->id_eresep && ! $isLocked
                 ? EResep::with('pasien')->where('status_eresep', 'final')->whereHas('racikans')
                     ->tap(fn ($q) => app(ClinicalSaleClaimService::class)->availablePrescriptions($q))
@@ -817,8 +817,7 @@ class KasirPosController extends Controller
                     ->where('id_transaksi', $trx->id_transaksi)
                     ->first();
                 if ($detail) {
-                    $cartService->assertGenericDetailEditable($detail);
-                    $detail->delete();
+                    $cartService->removeBillingDetail($trx, $detail);
                 }
 
                 $this->refreshTotals($trx->refresh());
@@ -1232,6 +1231,9 @@ class KasirPosController extends Controller
         $jasaItem = $this->resolveJasaItem();
         $rme->loadMissing('layanan.item');
         $missingItems = [];
+        $excludedServiceIds = $trx->billingExclusions()
+            ->where('source_type', PosBillingExclusion::RME_SERVICE)
+            ->pluck('source_id')->map(fn ($id) => (int) $id);
 
         $hasConsultationService = $rme->layanan->contains(fn ($layanan) => $layanan->id_item === $jasaItem->id_item);
         $existingJasa = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
@@ -1282,6 +1284,9 @@ class KasirPosController extends Controller
             }
 
             $serviceIds[] = $layanan->id;
+            if ($excludedServiceIds->contains((int) $layanan->id)) {
+                continue;
+            }
             $detail = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
                 ->where('rme_layanan_id', $layanan->id)
                 ->lockForUpdate()
@@ -1348,10 +1353,6 @@ class KasirPosController extends Controller
 
             app(TransactionIdentityService::class)->inherit($trx, prescription: $eResep);
 
-            if ($trx->id_eresep !== null) {
-                return;
-            }
-
             $eResep = EResep::whereKey($eResep->id_eresep)
                 ->where('status_eresep', 'final')
                 ->lockForUpdate()
@@ -1361,9 +1362,20 @@ class KasirPosController extends Controller
                 ->where('id_eresep', $eResep->id_eresep)
                 ->lockForUpdate()
                 ->get();
+            $excludedItemIds = $trx->billingExclusions()
+                ->where('source_type', PosBillingExclusion::PRESCRIPTION_ITEM)
+                ->pluck('source_id')->map(fn ($id) => (int) $id);
             $cartService = app(PosCartService::class);
 
             foreach ($eResepItems as $eItem) {
+                $hasLegacyEquivalent = $eResepItems->where('id_item', $eItem->id_item)->count() === 1
+                    && $trx->detailTransaksis()->where('source', 'eresep')
+                        ->whereNull('eresep_item_id')->where('id_item', $eItem->id_item)->exists();
+                if ($excludedItemIds->contains((int) $eItem->id)
+                    || $trx->detailTransaksis()->where('eresep_item_id', $eItem->id)->exists()
+                    || $hasLegacyEquivalent) {
+                    continue;
+                }
                 $item = $eItem->item;
                 if (! $item) {
                     throw new \RuntimeException("Item resep {$eItem->id_item} tidak ditemukan.");

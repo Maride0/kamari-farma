@@ -1,5 +1,6 @@
 @php
     $clinicalReadOnly = app(\App\Services\Kasir\PosCartService::class)->isClinicalDetail($detail, $selected);
+    $billingRemovable = app(\App\Services\Kasir\PosCartService::class)->canRemoveBillingDetail($detail, $selected);
 @endphp
 <tr class="hover:bg-slate-50" @if ($detail->racikan_component_type) data-racikan-component="{{ $detail->racikan_component_type }}" @endif>
     <td class="{{ ($subordinate ?? false) ? 'py-2 pl-8 pr-4' : 'px-4 py-2' }}">
@@ -90,7 +91,7 @@
         <x-rupiah :amount="$detail->subtotal ?? 0" />
     </td>
     <td class="px-4 py-2 text-right whitespace-nowrap">
-        @if (! $clinicalReadOnly)
+        @if ($billingRemovable)
         <form
             method="POST"
             action="{{ route('kasir.pos.items.remove', [$selected->id_transaksi, $detail->id_detail]) }}"

@@ -9,6 +9,7 @@ use App\Models\EResepItem;
 use App\Models\Item;
 use App\Models\JurnalEntry;
 use App\Models\Pembayaran;
+use App\Models\PosBillingExclusion;
 use App\Models\TransaksiPenjualan;
 use App\Services\TransactionIdentityService;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,7 +19,11 @@ use RuntimeException;
 
 class PosCartService
 {
-    public const CLINICAL_READ_ONLY = 'Item dari RME/e-Resep tidak dapat diubah atau dihapus di kasir. Koreksi melalui alur klinis.';
+    public const CONSULTATION_ITEM_ID = 'JSA001';
+
+    public const CLINICAL_READ_ONLY = 'Jumlah dan satuan item dari RME/e-Resep tidak dapat diubah di kasir.';
+
+    public const CONSULTATION_REQUIRED = 'Biaya konsultasi wajib tetap ada pada transaksi kunjungan.';
 
     /**
      * Current taxonomy: obat/lainnya are physical retail goods; jasa (including
@@ -60,6 +65,78 @@ class PosCartService
         $trx ??= $detail->transaksiPenjualan;
 
         return $trx && ($trx->id_rme !== null || $trx->eResep?->id_rme !== null);
+    }
+
+    /** Consultation is the only clinical billing copy that a cashier cannot exclude. */
+    public function isConsultationDetail(DetailTransaksi $detail, ?TransaksiPenjualan $trx = null): bool
+    {
+        if ($detail->id_item === self::CONSULTATION_ITEM_ID) {
+            return true;
+        }
+
+        if ($detail->rme_layanan_id !== null || $detail->rme_layanan_material_id !== null
+            || $detail->eresep_item_id !== null || $detail->racikan_component_type !== null
+            || $detail->e_resep_racikan_id !== null || $detail->e_resep_racikan_ingredient_id !== null) {
+            return false;
+        }
+
+        $trx ??= $detail->transaksiPenjualan;
+
+        return $trx !== null && ($trx->id_rme !== null || $trx->eResep?->id_rme !== null)
+            && ($detail->item_type_snapshot === 'jasa'
+                || str_starts_with((string) $detail->id_item, 'JSA')
+                || ($detail->item && $this->isServiceItem($detail->item)));
+    }
+
+    /** Racikan components are removed through their group action, never line by line. */
+    public function canRemoveBillingDetail(DetailTransaksi $detail, ?TransaksiPenjualan $trx = null): bool
+    {
+        return ! $this->isConsultationDetail($detail, $trx)
+            && $detail->racikan_component_type === null
+            && $detail->e_resep_racikan_id === null
+            && $detail->e_resep_racikan_ingredient_id === null;
+    }
+
+    /** Delete only POS billing copies; clinical RME/e-prescription sources are never written here. */
+    public function removeBillingDetail(TransaksiPenjualan $trx, DetailTransaksi $detail): void
+    {
+        if ($detail->id_transaksi !== $trx->id_transaksi) {
+            throw new RuntimeException('Item transaksi tidak ditemukan.');
+        }
+        if ($this->isConsultationDetail($detail, $trx)) {
+            throw new RuntimeException(self::CONSULTATION_REQUIRED);
+        }
+        if (! $this->canRemoveBillingDetail($detail, $trx)) {
+            throw new RuntimeException('Komponen racikan hanya dapat dihapus sebagai satu kelompok racikan.');
+        }
+
+        $serviceId = $detail->rme_layanan_id ?: $detail->rmeLayananMaterial?->rme_layanan_id;
+        if ($serviceId !== null) {
+            PosBillingExclusion::firstOrCreate([
+                'id_transaksi' => $trx->id_transaksi,
+                'source_type' => PosBillingExclusion::RME_SERVICE,
+                'source_id' => (string) $serviceId,
+            ]);
+            $materialIds = \App\Models\RmeLayananMaterial::where('rme_layanan_id', $serviceId)->pluck('id');
+            $trx->detailTransaksis()
+                ->where(function ($query) use ($serviceId, $materialIds) {
+                    $query->where('rme_layanan_id', $serviceId)
+                        ->orWhereIn('rme_layanan_material_id', $materialIds);
+                })
+                ->delete();
+
+            return;
+        }
+
+        if ($detail->eresep_item_id !== null) {
+            PosBillingExclusion::firstOrCreate([
+                'id_transaksi' => $trx->id_transaksi,
+                'source_type' => PosBillingExclusion::PRESCRIPTION_ITEM,
+                'source_id' => (string) $detail->eresep_item_id,
+            ]);
+        }
+
+        $detail->delete();
     }
 
     private const MANUAL_UNITS = [
@@ -436,8 +513,7 @@ class PosCartService
             if (! $detail) {
                 return;
             }
-            $this->assertGenericDetailEditable($detail);
-            $detail->delete();
+            $this->removeBillingDetail($trx, $detail);
         });
     }
 

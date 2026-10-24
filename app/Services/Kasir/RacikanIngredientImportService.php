@@ -9,10 +9,10 @@ use App\Models\EResepRacikanIngredient;
 use App\Models\Item;
 use App\Models\ItemUnit;
 use App\Models\TransaksiPenjualan;
+use App\Services\RacikanDoseCalculator;
 use App\Services\TransactionIdentityService;
 use Brick\Math\BigDecimal;
 use Brick\Math\BigRational;
-use App\Services\RacikanDoseCalculator;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -79,11 +79,6 @@ class RacikanIngredientImportService
                 if ($trx->detailTransaksis()->where('e_resep_racikan_ingredient_id', $ingredient->id)->exists()) {
                     continue;
                 }
-                if ($state->ingredients_resolved_at !== null) {
-                    $unresolved[] = $ingredient->id;
-
-                    continue;
-                }
                 $item = $items->get($ingredient->id_item);
                 if (! $item || ! $item->is_active || $item->tipe_item !== 'obat' || $this->cart->isServiceItem($item)) {
                     throw new RuntimeException('Bahan racikan harus menunjuk Item obat aktif: '.$ingredient->id_item);
@@ -91,6 +86,12 @@ class RacikanIngredientImportService
                 $total = $this->totalUsage($ingredient);
                 $choice = $manual[$ingredient->id] ?? null;
                 $automatic = $this->automaticResolution($item, $ingredient, $total);
+                if ($state->ingredients_resolved_at !== null && $automatic === null && $choice === null) {
+                    $state->update(['ingredients_resolved_at' => null]);
+                    $unresolved[] = $ingredient->id;
+
+                    continue;
+                }
                 if ($choice !== null && $automatic !== null) {
                     throw ValidationException::withMessages(['racikan' => 'Bahan ini memiliki konversi terverifikasi; gunakan tagihan otomatis.']);
                 }
@@ -165,7 +166,7 @@ class RacikanIngredientImportService
 
         return EResepRacikanIngredient::with(['racikan', 'item.itemUnits.satuan'])
             ->whereHas('racikan', fn ($query) => $query->where('id_eresep', $trx->id_eresep))
-            ->orderBy('id')->get()->map(function ($ingredient) use ($trx, $details, $states) {
+            ->orderBy('id')->get()->map(function ($ingredient) use ($details, $states) {
                 $detail = $details->get($ingredient->id);
                 $item = $ingredient->item;
                 $total = $this->totalUsage($ingredient);
@@ -179,8 +180,7 @@ class RacikanIngredientImportService
                     'clinical_unit' => $ingredient->satuan_snapshot,
                     'clinical' => \App\View\RacikanPresentation::structured($ingredient),
                     'detail' => $detail,
-                    'removed' => (bool) $states->get($ingredient->id_racikan)?->is_removed
-                        || (! $detail && $trx->racikan_pos_resolved_at !== null),
+                    'removed' => (bool) $states->get($ingredient->id_racikan)?->is_removed,
                     'automatic' => ! $detail && $item && $item->is_active && $item->tipe_item === 'obat'
                         ? $this->automaticResolution($item, $ingredient, $total)
                         : null,
@@ -220,6 +220,7 @@ class RacikanIngredientImportService
             }
             $info = $this->cart->resolveUnitInfo($item, $ingredient->strength_denominator_snapshot);
             $info['unit'] = $ingredient->strength_denominator_snapshot;
+
             return [
                 'qty' => app(RacikanDoseCalculator::class)->billed($ingredient->dose_value, $ingredient->strength_value_snapshot, $ingredient->racikan->qty_hasil),
                 'unit' => $info,

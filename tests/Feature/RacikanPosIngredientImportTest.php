@@ -360,13 +360,27 @@ class RacikanPosIngredientImportTest extends TestCase
         $this->assertSame($before, $detail->refresh()->getAttributes());
     }
 
-    public function test_resolved_retry_preserves_rows_after_rejected_removal(): void
+    public function test_resolved_retry_preserves_intentional_group_removal(): void
     {
         $this->import();
-        $before = $this->trx->detailTransaksis()->get()->toArray();
-        $this->post(route('kasir.pos.racikan.remove', [$this->trx->id_transaksi, $this->group->id_racikan]))->assertRedirect()->assertSessionHasErrors('racikan');
+        $this->post(route('kasir.pos.racikan.remove', [$this->trx->id_transaksi, $this->group->id_racikan]))->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame(0, $this->import()['added']);
-        $this->assertSame($before, $this->trx->detailTransaksis()->get()->toArray());
+        $this->assertSame(0, $this->trx->detailTransaksis()->whereNotNull('racikan_component_type')->count());
+        $this->assertTrue($this->trx->racikanPosGroups()->sole()->is_removed);
+        $this->assertNotNull($this->trx->fresh()->racikan_pos_resolved_at);
+    }
+
+    public function test_missing_nonremoved_automatic_ingredient_self_repairs(): void
+    {
+        $this->import();
+        $detail = $this->detail();
+        $detail->delete();
+
+        $result = $this->import();
+
+        $this->assertSame(1, $result['added']);
+        $this->assertNotSame($detail->id_detail, $this->detail()->id_detail);
+        $this->assertFalse($this->trx->racikanPosGroups()->sole()->is_removed);
         $this->assertNotNull($this->trx->fresh()->racikan_pos_resolved_at);
     }
 

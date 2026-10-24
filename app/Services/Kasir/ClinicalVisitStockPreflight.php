@@ -5,6 +5,7 @@ namespace App\Services\Kasir;
 use App\Models\EResep;
 use App\Models\Item;
 use App\Models\ItemUnit;
+use App\Models\PosBillingExclusion;
 use App\Models\Rme;
 use App\Models\TransaksiPenjualan;
 use RuntimeException;
@@ -22,6 +23,12 @@ class ClinicalVisitStockPreflight
         $rx = $rx?->status_eresep === 'final' ? $rx : null;
         $details = $trx->detailTransaksis()->get();
         $materials = $rme->layanan->flatMap->materials;
+        if ($trx->id_rme === $rme->id_rme) {
+            $excludedServiceIds = $trx->billingExclusions()
+                ->where('source_type', PosBillingExclusion::RME_SERVICE)
+                ->pluck('source_id')->map(fn ($id) => (int) $id);
+            $materials = $materials->whereNotIn('rme_layanan_id', $excludedServiceIds);
+        }
         $ingredients = $rx?->racikans->flatMap->ingredients ?? collect();
         $ids = $details->pluck('id_item')->merge($materials->pluck('id_item'))
             ->merge($ingredients->pluck('id_item'))->merge($rx?->items->pluck('id_item') ?? [])

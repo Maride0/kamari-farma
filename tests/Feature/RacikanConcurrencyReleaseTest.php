@@ -150,27 +150,24 @@ class RacikanConcurrencyReleaseTest extends TestCase
         $this->postJson(route('kasir.pos.racikan.packaging', ['TRX-R3', 'RAC-A']), $choice)->assertUnprocessable()->assertJsonValidationErrors('racikan');
     }
 
-    public function test_rejected_removal_preserves_rows_through_packaging_and_import_retry(): void
+    public function test_group_removal_stays_removed_through_import_retry(): void
     {
         $this->purchase();
-        $choice = $this->choice();
-        $before = $this->trx->detailTransaksis()->get()->toArray();
-        $this->postJson(route('kasir.pos.racikan.remove', [$this->trx, 'RAC-A']))->assertUnprocessable();
+        $this->postJson(route('kasir.pos.racikan.remove', [$this->trx, 'RAC-A']))->assertOk();
         app(RacikanIngredientImportService::class)->import($this->trx, 'ER-R3');
         app(RacikanPosComponentService::class)->synchronize($this->trx);
-        $this->postJson(route('kasir.pos.racikan.packaging', ['TRX-R3', 'RAC-A']), $choice)->assertUnprocessable();
-        $this->assertSame($before, $this->trx->detailTransaksis()->get()->toArray());
-        $this->assertFalse($this->trx->racikanPosGroups()->sole()->is_removed);
+        $this->assertSame(0, $this->trx->detailTransaksis()->whereNotNull('racikan_component_type')->count());
+        $this->assertTrue($this->trx->racikanPosGroups()->sole()->is_removed);
     }
 
-    public function test_rejected_removal_keeps_both_groups_at_finalization(): void
+    public function test_removing_one_group_keeps_other_group_at_finalization(): void
     {
         $this->group('RAC-B');
         $this->purchase();
-        $this->postJson(route('kasir.pos.racikan.remove', [$this->trx, 'RAC-A']))->assertUnprocessable();
+        $this->postJson(route('kasir.pos.racikan.remove', [$this->trx, 'RAC-A']))->assertOk();
         app(TransaksiPostingService::class)->finalize($this->trx);
-        $this->assertSame(990, $this->medicine->refresh()->stok);
-        $this->assertSame(980, $this->packaging->refresh()->stok);
+        $this->assertSame(995, $this->medicine->refresh()->stok);
+        $this->assertSame(990, $this->packaging->refresh()->stok);
         $this->assertSame(1, $this->trx->detailTransaksis()->where('racikan_component_type', 'fee')->count());
     }
 

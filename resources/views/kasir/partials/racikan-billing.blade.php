@@ -5,8 +5,16 @@
     @endphp
     @continue($state?->is_removed)
     <tr class="hover:bg-slate-50" data-racikan-group>
-        <td colspan="5" class="px-4 py-2 text-sm font-semibold text-slate-800">RACIKAN: {{ $ingredients->first()['racikan_name'] }} <span class="ml-2 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">E-RESEP</span></td>
-        <td class="px-4 py-2 text-right whitespace-nowrap"></td>
+        <td colspan="4" class="px-4 py-2 text-sm font-semibold text-slate-800">RACIKAN: {{ $ingredients->first()['racikan_name'] }} <span class="ml-2 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">E-RESEP</span></td>
+        <td class="px-4 py-2 text-right text-sm font-semibold text-slate-800 tabular-nums whitespace-nowrap" data-racikan-group-total><x-rupiah :amount="$racikanGroupTotals->get($groupId, 0)" /></td>
+        <td class="px-4 py-2 text-right whitespace-nowrap">
+            @if (! $cartEditingDisabled)
+                <form method="POST" action="{{ route('kasir.pos.racikan.remove', [$selected->id_transaksi, $groupId]) }}">
+                    @csrf
+                    <button type="submit" class="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-100">Hapus</button>
+                </form>
+            @endif
+        </td>
     </tr>
     @foreach ($ingredients as $ingredient)
         @continue($ingredient['removed'] && ! $ingredient['detail'])

@@ -34,7 +34,9 @@ class RmeMaterialImportService
             }
             app(TransactionIdentityService::class)->inherit($trx, $rme);
             $trx->save();
+            $billedServiceIds = $trx->detailTransaksis()->whereNotNull('rme_layanan_id')->pluck('rme_layanan_id');
             $sources = RmeLayananMaterial::with('rmeLayanan')->whereHas('rmeLayanan', fn ($q) => $q->where('id_rme', $rmeId))
+                ->whereIn('rme_layanan_id', $billedServiceIds)
                 ->orderBy('id')->lockForUpdate()->get();
             foreach ($manual as $id => $choice) {
                 if (! ctype_digit((string) $id) || ! $sources->contains('id', (int) $id) || ! is_array($choice)
@@ -119,8 +121,11 @@ class RmeMaterialImportService
         }
         $details = $trx->detailTransaksis()->whereNotNull('rme_layanan_material_id')->get()->keyBy('rme_layanan_material_id');
 
+        $billedServiceIds = $trx->detailTransaksis()->whereNotNull('rme_layanan_id')->pluck('rme_layanan_id');
+
         return RmeLayananMaterial::with(['rmeLayanan', 'item.itemUnits.satuan'])
-            ->whereHas('rmeLayanan', fn ($q) => $q->where('id_rme', $trx->id_rme))->orderBy('id')->get()
+            ->whereHas('rmeLayanan', fn ($q) => $q->where('id_rme', $trx->id_rme))
+            ->whereIn('rme_layanan_id', $billedServiceIds)->orderBy('id')->get()
             ->map(fn ($source) => [
                 'id' => $source->id, 'service_id' => $source->rme_layanan_id, 'service_name' => $source->rmeLayanan->nama_layanan,
                 'name' => $source->nama_item_snapshot, 'clinical_qty' => (string) BigDecimal::of($source->qty)->stripTrailingZeros(),
@@ -132,7 +137,9 @@ class RmeMaterialImportService
     public function assertFinalizable(TransaksiPenjualan $trx): void
     {
         $details = $trx->detailTransaksis()->with(['rmeLayananMaterial.rmeLayanan.rme', 'item'])->whereNotNull('rme_layanan_material_id')->get();
-        $required = $trx->id_rme ? RmeLayananMaterial::whereHas('rmeLayanan', fn ($q) => $q->where('id_rme', $trx->id_rme))->pluck('id') : collect();
+        $billedServiceIds = $trx->detailTransaksis()->whereNotNull('rme_layanan_id')->pluck('rme_layanan_id');
+        $required = $trx->id_rme ? RmeLayananMaterial::whereHas('rmeLayanan', fn ($q) => $q->where('id_rme', $trx->id_rme))
+            ->whereIn('rme_layanan_id', $billedServiceIds)->pluck('id') : collect();
         if ($required->diff($details->pluck('rme_layanan_material_id'))->isNotEmpty()) {
             throw new RuntimeException('Resolusi tagihan material RME belum lengkap. Sinkronkan dan tetapkan jumlah tagihan terlebih dahulu.');
         }

@@ -155,9 +155,42 @@ class RacikanPosComponentService
     {
         DB::transaction(function () use ($transaction, $groupId) {
             $trx = $this->lockEditable($transaction);
-            $this->clinicalGroup($trx, $groupId);
-            throw new RuntimeException(PosCartService::CLINICAL_READ_ONLY);
+            $group = $this->clinicalGroup($trx, $groupId);
+            $state = $trx->racikanPosGroups()->where('e_resep_racikan_id', $group->id_racikan)
+                ->lockForUpdate()->firstOrFail();
+            $ingredientIds = $group->ingredients()->pluck('id');
+
+            $trx->detailTransaksis()->where(function ($query) use ($group, $ingredientIds) {
+                $query->whereIn('e_resep_racikan_ingredient_id', $ingredientIds)
+                    ->orWhere('e_resep_racikan_id', $group->id_racikan);
+            })->delete();
+            $state->update(['is_removed' => true]);
+            $this->synchronizeLocked($trx);
         });
+    }
+
+    /** Authoritative billing-row totals, with the shared fee represented once. */
+    public function groupTotals(TransaksiPenjualan $trx): Collection
+    {
+        $details = $trx->detailTransaksis()->with('racikanIngredient')->get();
+        $states = $trx->racikanPosGroups()->where('is_removed', false)
+            ->orderBy('id')->get();
+        $totals = $states->mapWithKeys(function ($state) use ($details) {
+            $ingredients = $details->filter(fn ($detail) => $detail->racikan_component_type === 'ingredient'
+                && $detail->racikanIngredient?->id_racikan === $state->e_resep_racikan_id);
+            $packaging = $details->filter(fn ($detail) => $detail->racikan_component_type === 'packaging'
+                && $detail->e_resep_racikan_id === $state->e_resep_racikan_id);
+
+            return [$state->e_resep_racikan_id => (int) $ingredients->sum('subtotal') + (int) $packaging->sum('subtotal')];
+        });
+
+        if ($states->isNotEmpty()) {
+            $first = $states->first()->e_resep_racikan_id;
+            $totals[$first] = (int) ($totals[$first] ?? 0)
+                + (int) $details->where('racikan_component_type', 'fee')->sum('subtotal');
+        }
+
+        return $totals;
     }
 
     public function assertFinalizable(TransaksiPenjualan $trx): void

@@ -302,7 +302,7 @@ class RmeMaterialPosImportTest extends TestCase
     }
 
     #[DataProvider('genericActions')]
-    public function test_generated_material_generic_edits_and_removal_are_rejected(string $route, array $payload): void
+    public function test_generated_material_generic_quantity_and_unit_edits_are_rejected(string $route, array $payload): void
     {
         $this->import();
         $before = $this->detail()->getAttributes();
@@ -312,7 +312,21 @@ class RmeMaterialPosImportTest extends TestCase
 
     public static function genericActions(): array
     {
-        return [['kasir.pos.items.qty', ['qty' => 9]], ['kasir.pos.items.unit', ['satuan' => 'PCS']], ['kasir.pos.items.remove', []]];
+        return [['kasir.pos.items.qty', ['qty' => 9]], ['kasir.pos.items.unit', ['satuan' => 'PCS']]];
+    }
+
+    public function test_removing_generated_material_also_removes_its_billed_parent_only(): void
+    {
+        $this->import();
+        $source = $this->material->fresh()->toArray();
+        $parent = $this->trx->detailTransaksis()->where('rme_layanan_id', $this->service->id)->sole();
+
+        $this->post(route('kasir.pos.items.remove', [$this->trx->id_transaksi, $this->detail()->id_detail]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseMissing('detail_transaksis', ['id_detail' => $parent->id_detail]);
+        $this->assertDatabaseMissing('detail_transaksis', ['rme_layanan_material_id' => $this->material->id]);
+        $this->assertEquals($source, $this->material->fresh()->toArray());
     }
 
     public function test_stale_transaction_import_and_manual_resolution_reject_finalized_cart(): void
