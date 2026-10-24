@@ -19,6 +19,8 @@
         @enderror
     </div>
 
+    @include('shared.coa.type-header-fields')
+
     <div>
         <label class="text-sm font-semibold text-gray-700">Nama Akun</label>
         <input
@@ -31,8 +33,6 @@
             <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
         @enderror
     </div>
-
-    @include('shared.coa.type-header-fields')
 
     <div>
         <label class="text-sm font-semibold text-gray-700">Status</label>

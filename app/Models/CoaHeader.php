@@ -12,26 +12,40 @@ class CoaHeader extends Model
 
     public const TYPE_OPTIONS = [
         'aset' => 'Aset',
-        'kewajiban' => 'Kewajiban (Liabilitas)',
+        'kewajiban' => 'Kewajiban',
         'ekuitas' => 'Ekuitas',
         'pendapatan' => 'Pendapatan',
         'beban' => 'Beban',
     ];
 
-    // Existing master header codes define the taxonomy; names are display labels.
-    public const TYPES_BY_CODE = [
-        '1' => 'aset', '2' => 'kewajiban', '3' => 'ekuitas',
-        '4' => 'pendapatan', '5' => 'beban',
+    // Subcategory codes are header identities, never posting account codes.
+    public const DEFINITIONS = [
+        '11' => ['name' => 'Kas', 'type' => 'aset', 'normal_balance' => 'D'],
+        '12' => ['name' => 'Piutang', 'type' => 'aset', 'normal_balance' => 'D'],
+        '13' => ['name' => 'Persediaan', 'type' => 'aset', 'normal_balance' => 'D'],
+        '21' => ['name' => 'Utang', 'type' => 'kewajiban', 'normal_balance' => 'K'],
+        '31' => ['name' => 'Modal', 'type' => 'ekuitas', 'normal_balance' => 'K'],
+        '41' => ['name' => 'Pendapatan Penjualan', 'type' => 'pendapatan', 'normal_balance' => 'K'],
+        '42' => ['name' => 'Pendapatan Jasa', 'type' => 'pendapatan', 'normal_balance' => 'K'],
+        '51' => ['name' => 'Beban Operasional', 'type' => 'beban', 'normal_balance' => 'D'],
+    ];
+
+    public const CANONICAL_HEADERS = [
+        '111' => '11', '112' => '11', '113' => '11',
+        '212' => '21', '213' => '21',
+        '411' => '41', '412' => '42', '413' => '42', '414' => '41',
+        '415' => '42', '416' => '41', '417' => '41', '418' => '42',
+        '511' => '51', '521' => '51',
     ];
 
     public static function codesForType(mixed $type): array
     {
-        return array_keys(array_filter(self::TYPES_BY_CODE, fn ($value) => $value === $type));
+        return array_keys(array_filter(self::DEFINITIONS, fn ($header) => $header['type'] === $type));
     }
 
     public function accountType(): ?string
     {
-        return self::TYPES_BY_CODE[$this->code] ?? null;
+        return self::DEFINITIONS[$this->code]['type'] ?? null;
     }
 
     protected $fillable = [

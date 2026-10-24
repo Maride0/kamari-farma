@@ -15,8 +15,8 @@ class Coa extends Model
     public const MASTER_SORTS = [
         'code_asc' => 'Kode akun: rendah → tinggi',
         'code_desc' => 'Kode akun: tinggi → rendah',
-        'type_asc' => 'Tipe akun: A–Z',
-        'type_desc' => 'Tipe akun: Z–A',
+        'type_asc' => 'Jenis akun: A–Z',
+        'type_desc' => 'Jenis akun: Z–A',
         'header_asc' => 'Header akun: A–Z',
         'header_desc' => 'Header akun: Z–A',
         'status_asc' => 'Status: Aktif → Nonaktif',

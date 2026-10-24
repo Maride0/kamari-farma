@@ -47,7 +47,7 @@ class CoaMasterCleanupTest extends TestCase
         $before = $account->fresh()->getAttributes();
         $this->put(route($prefix.'.coa.update', $account), [
             'nama_akun' => 'Tidak boleh tersimpan', 'tipe' => 'pendapatan', 'status' => 'aktif',
-            'header_id' => $headers->firstWhere('code', '1')->id,
+            'header_id' => $headers->firstWhere('code', '11')->id,
         ])->assertSessionHasErrors('header_id');
         $this->assertSame($before, $account->fresh()->getAttributes());
 
@@ -74,8 +74,10 @@ class CoaMasterCleanupTest extends TestCase
             $xpath = new \DOMXPath($dom);
             $this->assertSame((string) $header->id, $xpath->query('//select[@name="header_id"]/option[@selected]')->item(0)->getAttribute('value'));
             $enabled = $xpath->query('//select[@name="header_id"]/option[@value!="" and not(@disabled)]');
-            $this->assertSame(1, $enabled->length);
-            $this->assertSame((string) $header->id, $enabled->item(0)->getAttribute('value'));
+            $this->assertSame(count(CoaHeader::codesForType($header->accountType())), $enabled->length);
+            foreach ($enabled as $option) {
+                $this->assertSame($header->accountType(), $option->getAttribute('data-type'));
+            }
 
             $payload['nama_akun'] = 'Nama diperbarui '.$code;
             $this->put(route($prefix.'.coa.update', $code), $payload)->assertSessionHasNoErrors();
@@ -85,7 +87,7 @@ class CoaMasterCleanupTest extends TestCase
 
     public function test_old_valid_selection_is_preserved_after_validation_error(): void
     {
-        $header = CoaHeader::where('code', '4')->firstOrFail();
+        $header = CoaHeader::where('code', '41')->firstOrFail();
         $this->from(route('admin.coa.create'))->post(route('admin.coa.store'), [
             'kode_akun' => '499', 'nama_akun' => '', 'tipe' => 'pendapatan', 'status' => 'aktif', 'header_id' => $header->id,
         ])->assertSessionHasErrors('nama_akun');
@@ -105,7 +107,7 @@ class CoaMasterCleanupTest extends TestCase
         }
         $this->account('111', 'aset');
         $this->account('4999', 'pendapatan', 'nonaktif');
-        $header = CoaHeader::where('code', '4')->firstOrFail();
+        $header = CoaHeader::where('code', '41')->firstOrFail();
         $filters = ['q' => 'Akun', 'kode_akun' => '49', 'tipe' => 'pendapatan', 'header_id' => $header->id, 'status' => 'aktif', 'sort' => 'code_desc'];
         $expected = Coa::where('status', 'aktif')->where('tipe', 'pendapatan')->where('kode_akun', 'like', '49%')->orderByDesc('kode_akun')->pluck('kode_akun')->all();
         foreach ([1, 2] as $page) {
@@ -128,7 +130,7 @@ class CoaMasterCleanupTest extends TestCase
     {
         $headers = CoaHeader::orderBy('code')->get();
         for ($i = 0; $i < 24; $i++) {
-            $header = $headers[$i % 5];
+            $header = $headers[$i % $headers->count()];
             $this->account((string) (900 + $i), $header->accountType(), $i % 2 ? 'aktif' : 'nonaktif');
         }
         foreach (array_keys(Coa::MASTER_SORTS) as $sort) {
@@ -178,6 +180,7 @@ class CoaMasterCleanupTest extends TestCase
             $this->assertSame($name, $account->nama_akun);
             $this->assertSame('aktif', $account->status);
             $this->assertSame($account->tipe, $account->header->accountType());
+            $this->assertSame(CoaHeader::CANONICAL_HEADERS[$code], $account->header->code);
             $this->assertSame($account->header->name, $account->header_akun);
             $expected = $code === 414 || in_array($account->tipe, ['aset', 'beban'], true) ? 'D' : 'K';
             $this->assertSame($expected, $account->normalBalance());
@@ -188,6 +191,23 @@ class CoaMasterCleanupTest extends TestCase
             'nama_akun' => $discount->nama_akun, 'tipe' => $discount->tipe, 'status' => 'aktif', 'header_id' => $discount->header_id,
         ])->assertSessionHasNoErrors();
         $this->assertSame('D', $discount->fresh()->normalBalance());
+    }
+
+    public function test_dropdown_contains_the_exact_subcategories_and_supports_custom_revenue_names(): void
+    {
+        $expected = [
+            'aset' => ['Kas', 'Piutang', 'Persediaan'], 'kewajiban' => ['Utang'], 'ekuitas' => ['Modal'],
+            'pendapatan' => ['Pendapatan Penjualan', 'Pendapatan Jasa'], 'beban' => ['Beban Operasional'],
+        ];
+        foreach ($expected as $type => $names) {
+            $this->assertSame($names, CoaHeader::whereIn('code', CoaHeader::codesForType($type))->orderBy('code')->pluck('name')->all());
+        }
+        foreach (['41' => 'Penjualan Produk X', '42' => 'Pendapatan Konsultasi Spesialis'] as $code => $name) {
+            $header = CoaHeader::where('code', (string) $code)->firstOrFail();
+            $this->post(route('admin.coa.store'), ['kode_akun' => $code.'99', 'nama_akun' => $name,
+                'tipe' => 'pendapatan', 'status' => 'aktif', 'header_id' => $header->id])->assertSessionHasNoErrors();
+            $this->assertDatabaseHas('coas', ['nama_akun' => $name, 'header_id' => $header->id]);
+        }
     }
 
     private function account(string $code, string $type, string $status = 'aktif'): Coa

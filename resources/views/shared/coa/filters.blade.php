@@ -8,9 +8,9 @@
         <input id="coa-code-filter" name="kode_akun" value="{{ $filters['kode_akun'] ?? '' }}" maxlength="20" placeholder="Contoh: 41" class="mt-2 w-full rounded-lg border-slate-200 text-sm">
     </div>
     <div>
-        <label for="coa-type-filter" class="text-sm font-semibold text-slate-700">Tipe Akun</label>
+        <label for="coa-type-filter" class="text-sm font-semibold text-slate-700">Jenis Akun</label>
         <select id="coa-type-filter" name="tipe" class="mt-2 w-full rounded-lg border-slate-200 text-sm">
-            <option value="">Semua tipe</option>
+            <option value="">Semua jenis</option>
             @foreach ($tipeOptions as $value => $label)<option value="{{ $value }}" @selected(($filters['tipe'] ?? '') === $value)>{{ $label }}</option>@endforeach
         </select>
     </div>

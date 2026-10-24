@@ -52,8 +52,8 @@ class CoaStoreRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'header_id.required' => 'Pilih Header Akun sesuai Tipe Akun.',
-            'header_id.exists' => 'Header Akun tidak tersedia atau tidak sesuai dengan Tipe Akun yang dipilih.',
+            'header_id.required' => 'Pilih Header Akun sesuai Jenis Akun.',
+            'header_id.exists' => 'Header Akun tidak tersedia atau tidak sesuai dengan Jenis Akun yang dipilih.',
         ];
     }
 }

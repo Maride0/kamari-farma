@@ -17,10 +17,14 @@ class RacikanPosMasterSeeder extends Seeder
     public function run(): void
     {
         DB::transaction(function () {
-            $header = CoaHeader::firstOrCreate(['code' => '4'], ['name' => 'Pendapatan', 'normal_balance' => 'K']);
             foreach (['415' => 'Pendapatan Jasa Racik', '416' => 'Penjualan Bahan Kemasan'] as $code => $name) {
+                $headerCode = CoaHeader::CANONICAL_HEADERS[$code];
+                $definition = CoaHeader::DEFINITIONS[$headerCode];
+                $header = CoaHeader::firstOrCreate(['code' => $headerCode], [
+                    'name' => $definition['name'], 'normal_balance' => $definition['normal_balance'],
+                ]);
                 $account = Coa::firstOrCreate(['kode_akun' => (string) $code], [
-                    'nama_akun' => $name, 'tipe' => 'pendapatan', 'header_akun' => 'Pendapatan', 'header_id' => $header->id,
+                    'nama_akun' => $name, 'tipe' => 'pendapatan', 'header_akun' => $header->name, 'header_id' => $header->id,
                 ]);
                 if ($account->nama_akun !== $name || $account->tipe !== 'pendapatan') {
                     throw new RuntimeException('Kode akun racikan sudah digunakan untuk akun lain: '.$code);

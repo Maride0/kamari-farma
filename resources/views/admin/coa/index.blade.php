@@ -24,7 +24,7 @@
                             <tr>
                                 <th class="px-4 py-3">Kode Akun</th>
                                 <th class="px-4 py-3">Nama Akun</th>
-                                <th class="px-4 py-3">Tipe Akun</th>
+                                <th class="px-4 py-3">Jenis Akun</th>
                                 <th class="px-4 py-3">Header Akun</th>
                                 <th class="px-4 py-3">Status</th>
                                 <th class="px-4 py-3 text-right">Aksi</th>
