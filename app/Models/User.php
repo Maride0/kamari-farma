@@ -11,8 +11,11 @@ use Illuminate\Notifications\Notifiable;
 class User extends Authenticatable
 {
     public const ROLE_ADMIN = 'admin';
+
     public const ROLE_KASIR = 'kasir';
+
     public const ROLE_DOKTER = 'dokter';
+
     public const ROLE_APOTEKER = 'apoteker';
 
     /** @use HasFactory<\Database\Factories\UserFactory> */
@@ -57,14 +60,32 @@ class User extends Authenticatable
 
     protected static function booted(): void
     {
-        // Deleting a user cascades to its doctor without firing doctor model events.
-        static::deleting(function (User $user) {
-            $user->dokter()->first()?->assertUnreferenced();
-        });
+        // User cascades bypass child model events, so validate both role profiles here.
+        static::deleting(fn (User $user) => $user->assertUnreferenced());
+    }
+
+    public function assertUnreferenced(): void
+    {
+        $this->dokter()->first()?->assertUnreferenced();
+
+        if ($this->kasir?->transaksiPenjualans()->exists()
+            || DoctorFeeSettlement::where('created_by', $this->id)->exists()
+            || CoaOpeningBalance::where('created_by', $this->id)->orWhere('updated_by', $this->id)->exists()
+            || PrescriptionPickupQueue::where('preparing_by', $this->id)
+                ->orWhere('completed_by', $this->id)->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'user' => 'Pengguna memiliki riwayat operasional atau akuntansi dan tidak dapat dihapus. Nonaktifkan pengguna jika aksesnya harus dihentikan.',
+            ]);
+        }
     }
 
     public function dokter(): HasOne
     {
         return $this->hasOne(Dokter::class, 'user_id', 'id');
+    }
+
+    public function kasir(): HasOne
+    {
+        return $this->hasOne(Kasir::class, 'user_id', 'id');
     }
 }

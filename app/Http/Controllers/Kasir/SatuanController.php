@@ -3,9 +3,8 @@
 namespace App\Http\Controllers\Kasir;
 
 use App\Http\Controllers\Controller;
-use App\Models\ItemUnit;
 use App\Models\Satuan;
-use Illuminate\Database\QueryException;
+use App\Services\MasterDataDeletionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -36,7 +35,7 @@ class SatuanController extends Controller
 
     public function create(): View
     {
-        return view('kasir.satuan.form', ['satuan' => new Satuan()]);
+        return view('kasir.satuan.form', ['satuan' => new Satuan]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -56,10 +55,11 @@ class SatuanController extends Controller
         return view('kasir.satuan.form', compact('satuan'));
     }
 
-    public function update(Request $request, Satuan $satuan): RedirectResponse
+    public function update(Request $request, Satuan $satuan, MasterDataDeletionService $deletions): RedirectResponse
     {
         $validated = $this->validatePayload($request, $satuan->id);
         $validated['kode'] = strtolower($validated['kode']);
+        $deletions->assertSatuanCodeEditable($satuan, $validated['kode']);
 
         $satuan->update($validated);
 
@@ -68,20 +68,12 @@ class SatuanController extends Controller
             ->with('success', 'Satuan berhasil diperbarui.');
     }
 
-    public function destroy(Satuan $satuan): RedirectResponse
+    public function destroy(Satuan $satuan, MasterDataDeletionService $deletions): RedirectResponse
     {
-        if (ItemUnit::where('satuan_id', $satuan->id)->exists()) {
+        if (! $deletions->deleteSatuan($satuan)) {
             return redirect()
                 ->back()
-                ->with('error', 'Satuan masih digunakan pada item. Hapus unit di item terlebih dahulu.');
-        }
-
-        try {
-            $satuan->delete();
-        } catch (QueryException $exception) {
-            return redirect()
-                ->back()
-                ->with('error', 'Satuan tidak bisa dihapus.');
+                ->with('error', 'Satuan sudah digunakan pada item dan tidak dapat dihapus.');
         }
 
         return redirect()

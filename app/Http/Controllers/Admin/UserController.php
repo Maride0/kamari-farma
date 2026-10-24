@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -46,7 +47,7 @@ class UserController extends Controller
 
     public function create(): View
     {
-        return view('admin.users.form', ['user' => new User()]);
+        return view('admin.users.form', ['user' => new User]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -120,7 +121,12 @@ class UserController extends Controller
                 ->with('error', 'Akun sendiri tidak bisa dihapus.');
         }
 
-        $user->delete();
+        $user->assertUnreferenced();
+        try {
+            $user->delete();
+        } catch (QueryException) {
+            return redirect()->back()->with('error', 'Pengguna sudah memiliki riwayat dan tidak dapat dihapus. Nonaktifkan pengguna jika aksesnya harus dihentikan.');
+        }
 
         return redirect()
             ->back()

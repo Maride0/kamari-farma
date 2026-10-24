@@ -11,15 +11,13 @@ use App\Models\Satuan;
 use App\Services\Kasir\ItemService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class ItemController extends Controller
 {
-    public function __construct(private readonly ItemService $itemService)
-    {
-    }
+    public function __construct(private readonly ItemService $itemService) {}
 
     public function index(Request $request): View
     {
@@ -48,7 +46,9 @@ class ItemController extends Controller
         $sort = $request->string('sort')->toString();
         $sorting = ['price_asc' => ['harga_default', 'asc'], 'price_desc' => ['harga_default', 'desc'],
             'stock_asc' => ['stok', 'asc'], 'stock_desc' => ['stok', 'desc']];
-        if (isset($sorting[$sort])) $query->orderBy(...$sorting[$sort]);
+        if (isset($sorting[$sort])) {
+            $query->orderBy(...$sorting[$sort]);
+        }
         $items = $query
             ->orderBy('nama_item')->orderBy('id_item')
             ->paginate(10)
@@ -238,11 +238,13 @@ class ItemController extends Controller
 
     public function destroy(Item $item): RedirectResponse
     {
-        $item->delete();
+        $deleted = $this->itemService->deleteOrArchive($item);
 
         return redirect()
             ->back()
-            ->with('success', 'Item berhasil dihapus.');
+            ->with('success', $deleted
+                ? 'Item berhasil dihapus.'
+                : 'Item sudah digunakan atau diperlukan sistem, sehingga dinonaktifkan.');
     }
 
     public function toggle(Item $item): RedirectResponse
@@ -257,18 +259,18 @@ class ItemController extends Controller
 
     public function bulkDelete(Request $request): RedirectResponse
     {
-        $ids = $request->input('ids', []);
-        if (empty($ids)) {
-            return redirect()
-                ->back()
-                ->with('error', 'Tidak ada item yang dipilih.');
-        }
+        $validated = $request->validate([
+            'items' => ['required', 'array'],
+            'items.*' => ['string', 'distinct', Rule::exists('items', 'id_item')],
+        ]);
 
-        Item::whereIn('id_item', $ids)->delete();
+        [$deleted, $deactivated] = $this->itemService->bulkDeleteOrArchive(
+            Item::whereIn('id_item', $validated['items'])->get()
+        );
 
         return redirect()
             ->back()
-            ->with('success', 'Item terpilih berhasil dihapus.');
+            ->with('success', "{$deleted} item berhasil dihapus. {$deactivated} item tidak dapat dihapus dan telah dinonaktifkan.");
     }
 
     public function bulkToggle(Request $request): RedirectResponse
@@ -347,6 +349,7 @@ class ItemController extends Controller
                     ->withInput()
                     ->throwResponse();
             }
+
             return $validated;
         }
 
@@ -359,6 +362,7 @@ class ItemController extends Controller
                     ->withInput()
                     ->throwResponse();
             }
+
             return $validated;
         }
 

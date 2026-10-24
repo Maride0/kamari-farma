@@ -5,8 +5,8 @@ namespace Tests\Feature;
 use App\Models\Dokter;
 use App\Models\Pasien;
 use App\Models\Rme;
-use App\Models\VisitRegistration;
 use App\Models\User;
+use App\Models\VisitRegistration;
 use App\Services\DoctorScheduleService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -429,15 +429,21 @@ class DoctorScheduleRegistrationTest extends TestCase
         $this->assertSame($before, $rme->refresh()->getAttributes());
     }
 
-    public function test_schedule_foreign_key_and_historical_doctor_protection_remain_intact(): void
+    public function test_registered_schedule_and_historical_doctor_cannot_be_deleted(): void
     {
         $doctor = $this->doctor();
         $schedule = $this->schedule($doctor);
         $this->actingAs($this->user('kasir'));
         $this->register($doctor)->assertSessionHasNoErrors();
         $this->actingAs($this->user('admin'))->delete(route('admin.dokter.destroy', $doctor))->assertSessionHasErrors('dokter');
-        app(DoctorScheduleService::class)->remove($doctor, $schedule->id);
+        try {
+            app(DoctorScheduleService::class)->remove($doctor, $schedule->id);
+            $this->fail('Registered schedule was deleted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('schedule', $exception->errors());
+        }
         $this->delete(route('admin.dokter.destroy', $doctor))->assertSessionHasErrors('dokter');
+        $this->assertDatabaseHas('doctor_practice_schedules', ['id' => $schedule->id]);
         $this->assertDatabaseHas('dokters', ['id_dokter' => $doctor->id_dokter]);
         $this->assertDatabaseHas('rmes', ['id_dokter' => $doctor->id_dokter]);
     }

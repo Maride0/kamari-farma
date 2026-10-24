@@ -36,7 +36,7 @@ class DoctorScheduleService
             // Serialize all schedule edits and registrations for this doctor, including empty weeks.
             $doctor = Dokter::whereKey($doctor->id_dokter)->lockForUpdate()->firstOrFail();
             $schedule = $scheduleId === null
-                ? new DoctorPracticeSchedule()
+                ? new DoctorPracticeSchedule
                 : $doctor->practiceSchedules()->whereKey($scheduleId)->firstOrFail();
             $schedule->fill($data);
             [$start, $end] = $this->weekRange($schedule);
@@ -63,7 +63,13 @@ class DoctorScheduleService
     {
         DB::transaction(function () use ($doctor, $scheduleId) {
             $doctor = Dokter::whereKey($doctor->id_dokter)->lockForUpdate()->firstOrFail();
-            $doctor->practiceSchedules()->whereKey($scheduleId)->firstOrFail()->delete();
+            $schedule = $doctor->practiceSchedules()->whereKey($scheduleId)->firstOrFail();
+            if ($schedule->visitRegistrations()->exists()) {
+                throw ValidationException::withMessages([
+                    'schedule' => 'Jadwal praktik sudah memiliki riwayat pendaftaran dan tidak dapat dihapus.',
+                ]);
+            }
+            $schedule->delete();
         });
     }
 

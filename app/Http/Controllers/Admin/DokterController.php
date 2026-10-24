@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Dokter;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -49,7 +50,7 @@ class DokterController extends Controller
             ->get();
 
         return view('admin.dokter.form', [
-            'dokter' => new Dokter(),
+            'dokter' => new Dokter,
             'users' => $users,
             'defaultFeePercent' => config('kamari.dokter_fee_percent', 0.5) * 100,
         ]);
@@ -103,7 +104,12 @@ class DokterController extends Controller
 
     public function destroy(Dokter $dokter): RedirectResponse
     {
-        $dokter->delete();
+        $dokter->assertUnreferenced();
+        try {
+            $dokter->delete();
+        } catch (QueryException) {
+            return redirect()->back()->with('error', 'Dokter sudah memiliki riwayat dan tidak dapat dihapus. Nonaktifkan akun pengguna dokter jika aksesnya harus dihentikan.');
+        }
 
         return redirect()
             ->back()

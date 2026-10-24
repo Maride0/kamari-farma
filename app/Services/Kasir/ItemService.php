@@ -3,8 +3,12 @@
 namespace App\Services\Kasir;
 
 use App\Models\Coa;
+use App\Models\EResepItem;
+use App\Models\EResepRacikanIngredient;
 use App\Models\Item;
 use App\Models\ItemUnit;
+use App\Models\RmeLayanan;
+use App\Models\RmeLayananMaterial;
 use App\Models\Satuan;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -44,15 +48,23 @@ class ItemService
 
     public function deleteOrArchive(Item $item): bool
     {
-        if (! $item->detailTransaksis()->exists()) {
-            try {
-                return (bool) $item->delete();
-            } catch (QueryException $exception) {
-                return $this->archiveItem($item);
-            }
-        }
+        try {
+            return DB::transaction(function () use ($item): bool {
+                $locked = Item::whereKey($item->id_item)->lockForUpdate()->first();
+                if (! $locked) {
+                    return true;
+                }
+                if ($this->hasHistoricalReferences($locked) || $this->isRequiredSystemItem($locked)) {
+                    return $this->archiveItem($locked);
+                }
 
-        return $this->archiveItem($item);
+                return (bool) $locked->delete();
+            });
+        } catch (QueryException) {
+            $item = Item::find($item->id_item);
+
+            return $item ? $this->archiveItem($item) : true;
+        }
     }
 
     public function bulkDeleteOrArchive(iterable $items): array
@@ -70,6 +82,24 @@ class ItemService
         }
 
         return [$deletedCount, $archivedCount];
+    }
+
+    public function hasHistoricalReferences(Item $item): bool
+    {
+        return $item->detailTransaksis()->exists()
+            || EResepItem::where('id_item', $item->id_item)->exists()
+            || EResepRacikanIngredient::where('id_item', $item->id_item)->exists()
+            || RmeLayanan::where('id_item', $item->id_item)->exists()
+            || RmeLayananMaterial::where('id_item', $item->id_item)->exists();
+    }
+
+    private function isRequiredSystemItem(Item $item): bool
+    {
+        return in_array($item->id_item, [
+            'JSA001', 'JSA002', 'JSA003', 'JSA004', 'JSA005', 'JSA006', 'JSA007',
+            RacikanPosComponentService::FEE_ITEM_ID,
+            RacikanPosComponentService::PACKAGING_ITEM_ID,
+        ], true);
     }
 
     public function bulkToggle(iterable $items, bool $isActive): int
@@ -102,7 +132,7 @@ class ItemService
             default => 'ITM',
         };
 
-        $existingIds = Item::where('id_item', 'like', $prefix . '%')
+        $existingIds = Item::where('id_item', 'like', $prefix.'%')
             ->pluck('id_item');
 
         $max = 0;
@@ -114,7 +144,7 @@ class ItemService
         }
 
         $next = $max + 1;
-        $candidate = $prefix . str_pad((string) $next, 3, '0', STR_PAD_LEFT);
+        $candidate = $prefix.str_pad((string) $next, 3, '0', STR_PAD_LEFT);
 
         return $candidate;
     }
@@ -123,7 +153,7 @@ class ItemService
     {
         $item->is_active = false;
         if (! str_starts_with($item->nama_item, '[ARSIP] ')) {
-            $item->nama_item = '[ARSIP] ' . $item->nama_item;
+            $item->nama_item = '[ARSIP] '.$item->nama_item;
         }
         $item->save();
 

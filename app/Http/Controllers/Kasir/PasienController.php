@@ -5,15 +5,17 @@ namespace App\Http\Controllers\Kasir;
 use App\Http\Controllers\Controller;
 use App\Models\Pasien;
 use App\Services\Kasir\PasienService;
+use App\Services\MasterDataDeletionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class PasienController extends Controller
 {
-    public function __construct(private readonly PasienService $pasienService)
-    {
-    }
+    public function __construct(
+        private readonly PasienService $pasienService,
+        private readonly MasterDataDeletionService $deletionService,
+    ) {}
 
     public function index(Request $request): View
     {
@@ -77,7 +79,7 @@ class PasienController extends Controller
             'tgl_lahir' => ['required', 'date'],
             'jenis_kelamin' => ['required', 'in:L,P'],
             'alamat' => ['nullable', 'string', 'max:255'],
-            'no_telp' => ['required', 'string', 'max:20', 'unique:pasiens,no_telp,' . $pasien->id_pasien . ',id_pasien'],
+            'no_telp' => ['required', 'string', 'max:20', 'unique:pasiens,no_telp,'.$pasien->id_pasien.',id_pasien'],
         ], [
             'no_telp.required' => 'No telepon wajib diisi.',
             'no_telp.unique' => 'No telepon sudah terdaftar.',
@@ -97,30 +99,22 @@ class PasienController extends Controller
             'ids.*' => ['string', 'exists:pasiens,id_pasien'],
         ]);
 
-        $pasiens = Pasien::with(['rmes', 'eReseps', 'transaksiPenjualans'])
-            ->whereIn('id_pasien', $payload['ids'])
-            ->get();
+        $pasiens = Pasien::whereIn('id_pasien', array_unique($payload['ids']))->get();
 
         $deleted = 0;
-        $skipped = [];
+        $protected = 0;
 
         foreach ($pasiens as $pasien) {
-            $hasRelations = $pasien->rmes->isNotEmpty()
-                || $pasien->eReseps->isNotEmpty()
-                || $pasien->transaksiPenjualans->isNotEmpty();
-
-            if ($hasRelations) {
-                $skipped[] = $pasien->nama_pasien ?? $pasien->id_pasien;
-                continue;
+            if ($this->deletionService->deletePatient($pasien)) {
+                $deleted++;
+            } else {
+                $protected++;
             }
-
-            $pasien->delete();
-            $deleted++;
         }
 
-        $message = "Pasien terhapus: {$deleted}.";
-        if ($skipped !== []) {
-            $message .= ' Dilewati karena sudah dipakai: ' . implode(', ', $skipped) . '.';
+        $message = "{$deleted} data berhasil dihapus.";
+        if ($protected > 0) {
+            $message .= " {$protected} data tidak dapat dihapus karena sudah memiliki riwayat.";
         }
 
         return redirect()

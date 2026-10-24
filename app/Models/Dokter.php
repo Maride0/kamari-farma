@@ -13,7 +13,9 @@ class Dokter extends Model
     use HasFactory;
 
     protected $primaryKey = 'id_dokter';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [
@@ -39,7 +41,8 @@ class Dokter extends Model
 
     public function assertUnreferenced(): void
     {
-        if ($this->rmes()->exists() || $this->transaksiPenjualans()->exists()
+        if ($this->visitRegistrations()->exists() || $this->rmes()->exists() || $this->transaksiPenjualans()->exists()
+            || DoctorFeeSettlement::where('doctor_id', $this->id_dokter)->exists()
             || JurnalEntry::whereIn('ref_type', ['doctor_fee', 'doctor_fee_settlement'])
                 ->where('assignment', 'doctor_id:'.$this->id_dokter)->exists()) {
             throw ValidationException::withMessages([

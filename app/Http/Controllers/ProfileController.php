@@ -3,12 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
-use Illuminate\View\View;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 
 class ProfileController extends Controller
 {
@@ -50,14 +51,21 @@ class ProfileController extends Controller
         $user = $request->user();
 
         try {
-            $user->dokter()->first()?->assertUnreferenced();
+            $user->assertUnreferenced();
         } catch (ValidationException $exception) {
             throw $exception->errorBag('userDeletion');
         }
 
         Auth::logout();
 
-        $user->delete();
+        try {
+            $user->delete();
+        } catch (QueryException) {
+            Auth::login($user);
+            throw ValidationException::withMessages([
+                'user' => 'Akun memiliki riwayat dan tidak dapat dihapus.',
+            ])->errorBag('userDeletion');
+        }
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

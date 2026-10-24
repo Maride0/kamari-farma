@@ -11,15 +11,13 @@ use App\Models\Satuan;
 use App\Services\Kasir\ItemService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class ItemController extends Controller
 {
-    public function __construct(private readonly ItemService $itemService)
-    {
-    }
+    public function __construct(private readonly ItemService $itemService) {}
 
     public function index(Request $request): View
     {
@@ -321,14 +319,14 @@ class ItemController extends Controller
 
         return redirect()
             ->back()
-            ->with('success', $deleted ? 'Item dihapus.' : 'Item sudah dipakai transaksi, jadi diarsipkan.');
+            ->with('success', $deleted ? 'Item dihapus.' : 'Item sudah digunakan atau diperlukan sistem, sehingga dinonaktifkan.');
     }
 
     public function bulkDelete(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'items' => ['required', 'array'],
-            'items.*' => ['string', Rule::exists('items', 'id_item')],
+            'items.*' => ['string', 'distinct', Rule::exists('items', 'id_item')],
         ]);
 
         $items = Item::whereIn('id_item', $validated['items'])->get();
@@ -357,5 +355,4 @@ class ItemController extends Controller
             ->back()
             ->with('success', "Berhasil {$label} {$count} item.");
     }
-
 }

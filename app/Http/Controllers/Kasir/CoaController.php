@@ -7,7 +7,7 @@ use App\Http\Requests\Kasir\CoaStoreRequest;
 use App\Http\Requests\Kasir\CoaUpdateRequest;
 use App\Models\Coa;
 use App\Models\CoaHeader;
-use Illuminate\Database\QueryException;
+use App\Services\MasterDataDeletionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -107,14 +107,12 @@ class CoaController extends Controller
             ->with('success', 'COA berhasil diperbarui.');
     }
 
-    public function destroy(Coa $coa): RedirectResponse
+    public function destroy(Coa $coa, MasterDataDeletionService $deletions): RedirectResponse
     {
-        try {
-            $coa->delete();
-        } catch (QueryException $exception) {
+        if (! $deletions->deleteCoa($coa)) {
             return redirect()
                 ->back()
-                ->with('error', 'COA is in use and cannot be deleted.');
+                ->with('error', 'COA digunakan oleh pemetaan atau riwayat akuntansi dan tidak dapat dihapus. Nonaktifkan jika tidak lagi digunakan.');
         }
 
         return redirect()
