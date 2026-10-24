@@ -40,8 +40,8 @@ class RacikanFeeMasterIdentityTest extends TestCase
         $this->assertSame(10000, $fee->harga_default);
         $this->assertSame('415', $fee->kode_akun_pendapatan);
         $this->assertSame(0, $fee->stok);
-        $this->assertNull($fee->satuan);
-        $this->assertSame('unit', $fee->sellingUnit()->satuan->kode);
+        $this->assertSame('jasa', $fee->satuan);
+        $this->assertSame('jasa', $fee->sellingUnit()->satuan->kode);
         $this->assertNull(Item::find('JSA_RACIK'));
         $this->assertNull(Item::find('JSA001'));
         $fee->update(['harga_default' => 12500]);

@@ -9,7 +9,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Item extends Model
 {
     protected $primaryKey = 'id_item';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [
@@ -42,7 +44,9 @@ class Item extends Model
             if (! $item->exists || $item->isDirty(array_merge($fields, ['tipe_item', 'is_active']))) {
                 $values = app(\App\Services\MedicineStrengthService::class)->validate($item);
                 // Legacy inserts need not explicitly write the nullable/default columns.
-                if (array_intersect($fields, array_keys($item->getAttributes()))) $item->forceFill($values);
+                if (array_intersect($fields, array_keys($item->getAttributes()))) {
+                    $item->forceFill($values);
+                }
             }
         });
     }
@@ -85,6 +89,17 @@ class Item extends Model
             ->filter(fn (ItemUnit $unit) => (bool) $unit->is_default)
             ->sortBy('id')
             ->first();
+    }
+
+    /** Current master unit used for new billing snapshots. */
+    public function sellingUnitCode(): ?string
+    {
+        $code = trim((string) ($this->sellingUnit()?->satuan?->kode ?? ''));
+        if ($code === '') {
+            $code = trim((string) $this->satuan);
+        }
+
+        return $code !== '' ? strtolower($code) : null;
     }
 
     public function prescriptionUnitCode(): ?string

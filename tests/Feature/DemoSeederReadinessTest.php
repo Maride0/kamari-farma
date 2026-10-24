@@ -13,7 +13,6 @@ use App\Models\Satuan;
 use App\Models\Setting;
 use App\Models\TransaksiPenjualan;
 use App\Models\User;
-use App\Services\DoctorScheduleService;
 use App\Services\EResepService;
 use App\Services\Kasir\RacikanIngredientImportService;
 use App\Services\PrescriptionPrintPresenter;
@@ -119,7 +118,7 @@ class DemoSeederReadinessTest extends TestCase
     {
         $this->assertDatabaseCount('items', 55);
         $this->assertDatabaseCount('item_units', 73);
-        $this->assertDatabaseCount('satuans', 14);
+        $this->assertDatabaseCount('satuans', 15);
         $this->assertDatabaseCount('icd10_codes', 50);
         foreach ([
             'visit_registrations', 'rmes', 'rme_layanans', 'rme_layanan_materials', 'e_reseps', 'e_resep_items',
@@ -177,7 +176,9 @@ class DemoSeederReadinessTest extends TestCase
             $this->assertSame($account, $item->kode_akun_pendapatan);
             $this->assertSame('jasa', $item->tipe_item);
             $this->assertSame(0, $item->stok);
-            $this->assertSame('unit', $item->sellingUnit()->satuan->kode);
+            $expectedUnit = $id === 'JSA010' ? 'jasa' : 'layanan';
+            $this->assertSame($expectedUnit, $item->satuan);
+            $this->assertSame($expectedUnit, $item->sellingUnit()->satuan->kode);
         }
         foreach (['ITM001' => ['Masker Nebulizer Dewasa', 'pcs', 15000, '417'],
             'ITM002' => ['Spuit 3 mL', 'pcs', 3000, '417'], 'ITM003' => ['Kasa Steril', 'pcs', 3000, '417'],
@@ -237,7 +238,9 @@ class DemoSeederReadinessTest extends TestCase
             'kasir@gmail.com' => ['kasir.pos.index'], 'dokter@gmail.com' => ['dokter.ui.dashboard', 'dokter.ui.antrian.index'],
             'apoteker@gmail.com' => ['apoteker.queue.index']] as $email => $routes) {
             $this->actingAs(User::where('email', $email)->sole());
-            foreach ($routes as $route) $this->get(route($route))->assertOk();
+            foreach ($routes as $route) {
+                $this->get(route($route))->assertOk();
+            }
         }
         $this->assertDatabaseCount('transaksi_penjualans', 0);
         $this->assertDatabaseCount('kasirs', 1);

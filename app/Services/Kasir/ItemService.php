@@ -195,6 +195,16 @@ class ItemService
         }
     }
 
+    public function serviceUnitCode(Item $item): string
+    {
+        return $item->id_item === RacikanPosComponentService::FEE_ITEM_ID ? 'jasa' : 'layanan';
+    }
+
+    public function syncServiceUnit(Item $item): void
+    {
+        $this->syncItemUnitsFromEquivalence($item, $this->serviceUnitCode($item), []);
+    }
+
     public function syncItemUnitsFromEquivalence(Item $item, string $utama, array $rows): void
     {
         DB::transaction(function () use ($item, $utama, $rows) {

@@ -33,6 +33,11 @@ class ItemUnitSeeder extends Seeder
                 if ($this->syncApprovedMedicineUnits($item)) {
                     continue;
                 }
+                if ($item->tipe_item === 'jasa') {
+                    $this->syncServiceUnit($item);
+
+                    continue;
+                }
                 // Racikan masters use explicitly configured units, not legacy
                 // name inference. Preserve them on subsequent database seeding.
                 $racikanMaster = in_array($item->id_item, [\App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID, \App\Services\Kasir\RacikanPosComponentService::PACKAGING_ITEM_ID], true)
@@ -116,10 +121,24 @@ class ItemUnitSeeder extends Seeder
         return true;
     }
 
+    private function syncServiceUnit(Item $item): void
+    {
+        $code = $item->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID ? 'jasa' : 'layanan';
+        $satuan = Satuan::firstOrCreate(['kode' => $code], ['nama' => ucfirst($code)]);
+        $unit = ItemUnit::updateOrCreate(
+            ['id_item' => $item->id_item, 'satuan_id' => $satuan->id],
+            ['factor_to_base' => 1, 'is_default' => true],
+        );
+        $item->itemUnits()->where('id', '!=', $unit->id)->delete();
+        if ($item->satuan !== $code) {
+            $item->update(['satuan' => $code]);
+        }
+    }
+
     private function resolveClinicalBaseUnit(Item $item): string
     {
         if ($item->tipe_item === 'jasa') {
-            return 'unit';
+            return $item->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID ? 'jasa' : 'layanan';
         }
 
         $unit = $this->normalizeUnit($item->satuan);

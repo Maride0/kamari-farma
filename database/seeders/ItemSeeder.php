@@ -4,8 +4,8 @@ namespace Database\Seeders;
 
 use App\Models\Coa;
 use App\Models\Item;
-use App\Services\MedicalTreatmentRevenueService;
 use App\Services\LaboratoryRevenueService;
+use App\Services\MedicalTreatmentRevenueService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
@@ -145,7 +145,9 @@ class ItemSeeder extends Seeder
             $payload = [
                 'nama_item' => $item['nama'],
                 'tipe_item' => $tipe,
-                'satuan' => $item['satuan'] ?? $approvedDefaultUnits[$idItem] ?? $this->inferSatuan($item['nama']),
+                'satuan' => $item['satuan'] ?? ($tipe === 'jasa'
+                    ? 'layanan'
+                    : ($approvedDefaultUnits[$idItem] ?? $this->inferSatuan($item['nama']))),
                 'harga_default' => (int) $item['harga'],
                 'kode_akun_pendapatan' => $kodeAkun,
                 'is_active' => true,
@@ -185,7 +187,7 @@ class ItemSeeder extends Seeder
             default => 'OBT',
         };
 
-        return $prefix . str_pad((string) $index, 3, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) $index, 3, '0', STR_PAD_LEFT);
     }
 
     private function inferSatuan(string $name): ?string

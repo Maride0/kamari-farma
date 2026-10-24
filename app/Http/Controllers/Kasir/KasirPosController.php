@@ -1224,7 +1224,8 @@ class KasirPosController extends Controller
 
     private function syncRmeCart(TransaksiPenjualan $trx, Rme $rme): array
     {
-        app(PosCartService::class)->assertEditable($trx);
+        $cart = app(PosCartService::class);
+        $cart->assertEditable($trx);
         app(TransactionIdentityService::class)->inherit($trx, $rme, $rme->eResep()->first());
         app(\App\Services\Kasir\ClinicalVisitStockPreflight::class)->check($trx, $rme);
         $trx->save();
@@ -1243,11 +1244,12 @@ class KasirPosController extends Controller
             ->first();
 
         if (! $hasConsultationService && ! $existingJasa) {
+            $unitInfo = $cart->defaultUnitInfo($jasaItem);
             DetailTransaksi::create([
                 'id_transaksi' => $trx->id_transaksi,
                 'id_item' => $jasaItem->id_item,
                 'nama_item_snapshot' => $jasaItem->nama_item,
-                'satuan_snapshot' => $jasaItem->satuan,
+                'satuan_snapshot' => $unitInfo['unit'],
                 'qty' => 1,
                 'harga_satuan' => (int) $jasaItem->harga_default,
                 'subtotal' => (int) $jasaItem->harga_default,
@@ -1283,6 +1285,8 @@ class KasirPosController extends Controller
                 continue;
             }
 
+            $unitInfo = $cart->defaultUnitInfo($item);
+
             $serviceIds[] = $layanan->id;
             if ($excludedServiceIds->contains((int) $layanan->id)) {
                 continue;
@@ -1296,7 +1300,7 @@ class KasirPosController extends Controller
                 'id_item' => $layanan->id_item,
                 'rme_layanan_id' => $layanan->id,
                 'nama_item_snapshot' => $layanan->nama_layanan,
-                'satuan_snapshot' => $item->satuan ?? 'layanan',
+                'satuan_snapshot' => $unitInfo['unit'],
                 'qty' => $qty,
                 'harga_satuan' => $tarif,
                 'subtotal' => $qty * $tarif,

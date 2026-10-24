@@ -209,7 +209,7 @@ class ItemController extends Controller
     private function syncUnitsFromPayload(Item $item, array $payload, ?string $tipeItem): void
     {
         $isJasa = $tipeItem === 'jasa';
-        $utama = $isJasa ? 'unit' : ($payload['satuan_utama'] ?? 'unit');
+        $utama = $isJasa ? $this->itemService->serviceUnitCode($item) : ($payload['satuan_utama'] ?? 'unit');
         $rows = $payload['satuan_lainnya'] ?? [];
 
         $this->itemService->syncItemUnitsFromEquivalence($item, $utama, $rows);

@@ -8,6 +8,8 @@
     $containerUnits = ['botol', 'tube'];
     $isJasa = old('tipe_item', $item?->tipe_item) === 'jasa';
     $defaultUnit = $item?->sellingUnit();
+    $serviceUnitCode = $item?->sellingUnitCode()
+        ?? ($item?->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID ? 'jasa' : 'layanan');
     $utamaSelected = old('satuan_utama', $defaultUnit?->satuan?->kode ?? $item?->satuan ?? 'unit');
     $baseUnit = $item?->baseUnit();
     $stockUnitCode = $baseUnit?->satuan?->kode ?? ($item?->satuan ?? null);
@@ -88,9 +90,10 @@
 
         @if ($isJasa)
             <div class="mt-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600">
-                Item jasa tidak memiliki kemasan/satuan obat.
+                <span class="font-semibold text-gray-700">Satuan layanan: {{ strtoupper($serviceUnitCode) }}</span>
+                <span class="mt-1 block">Satuan ini menjadi sumber tagihan POS baru; item jasa tidak memakai konversi kemasan atau stok.</span>
             </div>
-            <input type="hidden" name="satuan_utama" value="unit" />
+            <input type="hidden" name="satuan_utama" value="{{ $serviceUnitCode }}" />
         @else
             <div class="mt-4 grid gap-4 lg:grid-cols-2">
                 <div>

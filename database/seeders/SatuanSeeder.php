@@ -24,6 +24,7 @@ class SatuanSeeder extends Seeder
             ['kode' => 'pasang', 'nama' => 'Pasang'],
             ['kode' => 'lembar', 'nama' => 'Lembar'],
             ['kode' => 'layanan', 'nama' => 'Layanan'],
+            ['kode' => 'jasa', 'nama' => 'Jasa'],
         ];
 
         foreach ($units as $unit) {

@@ -120,6 +120,7 @@ class ItemController extends Controller
                 unset($validated['stok'], $validated['satuan']);
                 $validated['kode_akun_pendapatan'] = '415';
                 $this->itemService->update($item, $validated, $request->boolean('is_active'));
+                $this->itemService->syncServiceUnit($item->refresh());
 
                 return redirect()->route('admin.items.index')->with('success', 'Harga Jasa Racik berhasil diperbarui.');
             }
@@ -127,6 +128,7 @@ class ItemController extends Controller
                 // A price edit must not rebuild an existing service's unit configuration.
                 unset($validated['stok'], $validated['satuan']);
                 $this->itemService->update($item, $validated, $request->boolean('is_active'));
+                $this->itemService->syncServiceUnit($item->refresh());
 
                 return redirect()->route('admin.items.index')->with('success', 'Item berhasil diperbarui.');
             }
@@ -300,7 +302,7 @@ class ItemController extends Controller
     private function syncUnitsFromPayload(Item $item, array $payload, ?string $tipeItem): void
     {
         $isJasa = $tipeItem === 'jasa';
-        $utama = $isJasa ? 'unit' : ($payload['satuan_utama'] ?? 'unit');
+        $utama = $isJasa ? $this->itemService->serviceUnitCode($item) : ($payload['satuan_utama'] ?? 'unit');
         $rows = $payload['satuan_lainnya'] ?? [];
 
         $this->itemService->syncItemUnitsFromEquivalence($item, $utama, $rows);

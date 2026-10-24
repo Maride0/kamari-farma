@@ -39,7 +39,7 @@ class AdminRacikanItemMasterTest extends TestCase
         $this->get(route('admin.items.index', ['tipe_item' => 'jasa', 'q' => 'JSA010']))->assertOk()->assertSee('JSA010');
         $this->get(route('admin.items.edit', 'JSA010'))->assertOk()->assertSee('name="harga_default"', false)
             ->assertSee('Item jasa tidak menggunakan stok')
-            ->assertDontSee('name="stok"', false)->assertSee('Item jasa tidak memiliki kemasan/satuan obat.');
+            ->assertDontSee('name="stok"', false)->assertSee('Satuan layanan: JASA');
     }
 
     public function test_normal_filters_and_search_have_no_dedicated_fee_shortcut(): void
@@ -59,8 +59,8 @@ class AdminRacikanItemMasterTest extends TestCase
         $this->assertSame(7500, $fee->harga_default);
         $this->assertSame('jasa', $fee->tipe_item);
         $this->assertSame('415', $fee->kode_akun_pendapatan);
-        $this->assertNull($fee->satuan);
-        $this->assertSame('unit', $fee->sellingUnit()->satuan->kode);
+        $this->assertSame('jasa', $fee->satuan);
+        $this->assertSame('jasa', $fee->sellingUnit()->satuan->kode);
         $this->assertSame(0, $fee->stok);
         $this->assertSame($units, $fee->itemUnits()->get()->toArray());
     }

@@ -151,7 +151,7 @@
                                     <td class="px-4 py-3 font-mono text-xs text-slate-500">{{ $item->id_item }}</td>
                                     <td class="px-4 py-3 font-semibold text-slate-900">{{ $item->nama_item }}</td>
                                     <td class="px-4 py-3 capitalize">{{ $item->tipe_item }}</td>
-                                    <td class="px-4 py-3">{{ $item->tipe_item === 'jasa' ? '-' : ($item->satuan ?? '-') }}</td>
+                                    <td class="px-4 py-3">{{ $item->sellingUnitCode() ?? '-' }}</td>
                                     <td class="px-4 py-3">Rp {{ number_format($item->harga_default, 0, ',', '.') }}</td>
                                     <td class="px-4 py-3">@if ($item->tipe_item === 'jasa') - @else {{ $item->stok ?? 0 }} {{ $item->baseUnit()?->satuan?->kode ?? 'unit' }} @endif</td>
                                     <td class="px-4 py-3">

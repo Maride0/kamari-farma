@@ -526,7 +526,7 @@ class PosCartService
     {
         if ($this->isServiceItem($item)) {
             return [
-                'unit' => $this->normalizeUnit($unit ?: $item->satuan ?: 'item'),
+                'unit' => $item->sellingUnitCode() ?: $this->normalizeUnit($unit ?: 'layanan'),
                 'unit_price' => (int) $item->harga_default,
                 'factor_to_base' => 1,
             ];
@@ -568,7 +568,7 @@ class PosCartService
     {
         if ($this->isServiceItem($item)) {
             return [
-                'unit' => $this->normalizeUnit($item->satuan ?: 'item'),
+                'unit' => $item->sellingUnitCode() ?: 'layanan',
                 'unit_price' => (int) $item->harga_default,
                 'factor_to_base' => 1,
             ];

@@ -34,13 +34,13 @@ class RacikanPosMasterSeeder extends Seeder
                 throw new RuntimeException('Jalankan migrasi normalisasi Jasa Racik sebelum seeding master.');
             }
             $fee = Item::firstOrCreate(['id_item' => RacikanPosComponentService::FEE_ITEM_ID], [
-                'nama_item' => 'JASA RACIK', 'tipe_item' => 'jasa', 'satuan' => null,
+                'nama_item' => 'JASA RACIK', 'tipe_item' => 'jasa', 'satuan' => 'jasa',
                 'harga_default' => 10000, 'stok' => 0, 'kode_akun_pendapatan' => '415', 'is_active' => true,
             ]);
             if ($fee->tipe_item !== 'jasa' || strtoupper(trim($fee->nama_item)) !== 'JASA RACIK') {
                 throw new RuntimeException('Identitas Jasa Racik sudah digunakan untuk Item lain.');
             }
-            $this->createUnitForNewItem($fee, 'unit');
+            $this->createUnitForNewItem($fee, 'jasa');
 
             if (Item::whereKey('ITM_PERKAMEN')->exists()) {
                 throw new RuntimeException('Jalankan migrasi normalisasi kemasan sebelum seeding master.');

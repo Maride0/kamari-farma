@@ -145,7 +145,7 @@
                                     <td class="px-4 py-3 font-mono text-xs text-gray-500">{{ $item->id_item }}</td>
                                     <td class="px-4 py-3 font-semibold text-gray-900">{{ $item->nama_item }}</td>
                                     <td class="px-4 py-3 capitalize">{{ $item->tipe_item }}</td>
-                                    <td class="px-4 py-3">{{ $item->satuan ?? '-' }}</td>
+                                    <td class="px-4 py-3">{{ $item->sellingUnitCode() ?? '-' }}</td>
                                     <td class="px-4 py-3">Rp {{ number_format($item->harga_default, 0, ',', '.') }}</td>
                                     <td class="px-4 py-3">{{ $item->stok ?? 0 }} {{ $item->baseUnit()?->satuan?->kode ?? 'unit' }}</td>
                                     <td class="px-4 py-3">

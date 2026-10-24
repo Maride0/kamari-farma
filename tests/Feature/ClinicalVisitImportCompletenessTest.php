@@ -90,6 +90,15 @@ class ClinicalVisitImportCompletenessTest extends TestCase
         $this->assertSame(7, $rows->where('racikan_component_type', 'ingredient')->firstWhere('id_item', 'OBT036')->qty);
         $this->assertSame(10, $rows->firstWhere('racikan_component_type', 'packaging')->qty);
         $this->assertSame(1, $rows->where('racikan_component_type', 'fee')->count());
+        foreach (['JSA001' => 'layanan', 'JSA002' => 'layanan'] as $id => $unit) {
+            $this->assertSame($unit, $rows->firstWhere('id_item', $id)->satuan_snapshot);
+            $this->assertSame($unit, Item::findOrFail($id)->sellingUnitCode());
+        }
+        $lab = Item::where('tipe_item', 'jasa')->where('kode_akun_pendapatan', '413')->firstOrFail();
+        $this->assertSame($lab->sellingUnitCode(), $rows->firstWhere('id_item', $lab->id_item)->satuan_snapshot);
+        $this->assertSame('tablet', $rows->whereNull('racikan_component_type')->firstWhere('id_item', 'OBT039')->satuan_snapshot);
+        $this->assertSame('lembar', $rows->firstWhere('racikan_component_type', 'packaging')->satuan_snapshot);
+        $this->assertSame('jasa', $rows->firstWhere('racikan_component_type', 'fee')->satuan_snapshot);
         foreach (['ITM001' => 'pcs', 'ITM004' => 'pasang'] as $id => $unit) {
             $line = $rows->firstWhere('id_item', $id);
             $this->assertSame($unit, strtolower($line->satuan_snapshot));
@@ -101,6 +110,21 @@ class ClinicalVisitImportCompletenessTest extends TestCase
         $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk()->assertDontSee('Sinkronkan layanan induk');
         $this->assertSame($ids, $this->trx->detailTransaksis()->get()->modelKeys());
         $this->assertSame($stock, Item::pluck('stok', 'id_item')->all());
+    }
+
+    public function test_final_transaction_unit_snapshot_does_not_follow_later_master_changes(): void
+    {
+        $this->select()->assertSessionHasNoErrors();
+        $detail = $this->trx->detailTransaksis()->where('id_item', 'JSA002')->firstOrFail();
+        $before = $detail->getAttributes();
+        $this->trx->forceFill(['finalized_at' => now()])->save();
+
+        $item = Item::findOrFail('JSA002');
+        $unit = \App\Models\Satuan::where('kode', 'unit')->firstOrFail();
+        $item->itemUnits()->update(['satuan_id' => $unit->id]);
+        $item->update(['satuan' => 'unit']);
+
+        $this->assertSame($before, $detail->fresh()->getAttributes());
     }
 
     public function test_multi_item_shortage_lists_all_demands_before_any_detail_insert_and_rolls_back_binding(): void
@@ -231,7 +255,7 @@ class ClinicalVisitImportCompletenessTest extends TestCase
         $other->no_transaksi = 'A2-OTHER';
         $other->save();
         $before = $this->state();
-        $this->post(route('kasir.pos.transaksi.create'),['selected_transaksi_id' => $other->id_transaksi, 'id_rme' => $this->rme->id_rme])->assertSessionHasErrors('transaksi');
-        $this->assertSame($before,$this->state());
+        $this->post(route('kasir.pos.transaksi.create'), ['selected_transaksi_id' => $other->id_transaksi, 'id_rme' => $this->rme->id_rme])->assertSessionHasErrors('transaksi');
+        $this->assertSame($before, $this->state());
     }
 }
