@@ -148,7 +148,7 @@ class DoctorHonorReconciliationTest extends TestCase
         $this->event($this->doctor, '2026-10-02', 60000);
         $this->settlement($this->doctor, '2026-10', 60000);
         $response = $this->report()->assertOk();
-        $response->assertSee('data-can-pay="false"', false)->assertSee('Lihat Rekonsiliasi');
+        $response->assertSee('data-can-pay="false"', false)->assertSee('Lihat Rincian');
         $this->assertStringContainsString('Tidak ada sisa utang honor', $this->cardMarkup($response->getContent()));
         $card = $response->viewData('reconciliations')[$this->doctor->id_dokter];
         $this->assertSame(0, $card['sisa_honor']);

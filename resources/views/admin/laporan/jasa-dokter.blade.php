@@ -103,7 +103,7 @@
                                             data-dokter-name="{{ $trx->dokter?->user?->name ?? '-' }}"
                                             class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                                         >
-                                            {{ $trx->sisa_honor > 0 && ! $trx->settlement_blocked ? 'Bayar Honor Bulan Ini' : 'Lihat Rekonsiliasi' }}
+                                            {{ $trx->sisa_honor > 0 && ! $trx->settlement_blocked ? 'Bayar Honor Bulan Ini' : 'Lihat Rincian' }}
                                         </button>
                                         <template id="honor-card-{{ $loop->index }}">
                                             @include('admin.laporan.partials.doctor-honor-reconciliation', ['card' => $reconciliations[$trx->dokter_id]])
@@ -137,8 +137,8 @@
     aria-modal="true"
 >
     <div class="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
-        <div class="text-sm font-semibold text-slate-800">Rekonsiliasi Honor Dokter</div>
-        <div class="mt-1 text-xs text-slate-500">Pencairan penuh honor bulan yang dipilih setelah pembayaran pasien berhasil.</div>
+        <div class="text-sm font-semibold text-slate-800">Rincian Honor Dokter</div>
+        <div class="mt-1 text-xs text-slate-500">Menampilkan rincian transaksi yang menjadi dasar perhitungan honor dokter pada periode yang dipilih.</div>
         <form method="POST" action="{{ route('admin.laporan.jasa-dokter.cairkan') }}" class="mt-4 space-y-3">
             @csrf
             <input type="hidden" name="doctor_id" value="" />
