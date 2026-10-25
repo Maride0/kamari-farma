@@ -47,9 +47,12 @@ class TransactionIdentityService
     {
         $details = $trx->detailTransaksis()->with(['item', 'akunPendapatan', 'eResepItem'])->get();
         // Clinical provenance/type determines identity requirements, never a revenue-account label.
-        $consultation = $details->contains(fn ($detail) =>
-            (($detail->racikan_component_type ? $detail->item_type_snapshot : $detail->item?->tipe_item) === 'jasa'
-                && ! ($detail->racikan_component_type === 'fee' && $detail->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID))
+        $consultation = $details->contains(fn ($detail) => (($detail->racikan_component_type ? $detail->item_type_snapshot : $detail->item?->tipe_item) === 'jasa'
+                && ! ($detail->racikan_component_type === 'fee' && $detail->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID)
+                && ! ($detail->source === 'manual' && $detail->item?->manual_pos_allowed
+                    && ! in_array($detail->id_item, ['JSA001', \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID], true)
+                    && $detail->rme_layanan_id === null && $detail->rme_layanan_material_id === null
+                    && $detail->eresep_item_id === null))
             || $detail->rme_layanan_id !== null || $detail->rme_layanan_material_id !== null
         );
         $this->assertConsistent($trx, $consultation);

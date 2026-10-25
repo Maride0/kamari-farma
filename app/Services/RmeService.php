@@ -81,7 +81,7 @@ class RmeService
             $rme->save();
 
             if ($layananRows !== null) {
-                $this->syncLayanan($rme, $layananRows);
+                $this->syncLayanan($rme, $dokter, $layananRows);
             }
 
             return $rme->refresh();
@@ -305,7 +305,7 @@ class RmeService
         $registration->save();
     }
 
-    private function syncLayanan(Rme $rme, array $rows): void
+    private function syncLayanan(Rme $rme, Dokter $dokter, array $rows): void
     {
         $existing = $rme->layanan()->get()->keyBy('id');
         $keptIds = [];
@@ -331,6 +331,9 @@ class RmeService
                 }
                 $record->fill($payload);
                 $record->save();
+                if (! empty($row['has_materials'])) {
+                    app(RmeLayananMaterialService::class)->replaceMaterials($record, $dokter, $row['materials'] ?? []);
+                }
                 $keptIds[] = $record->id;
 
                 continue;
@@ -338,6 +341,9 @@ class RmeService
 
             $record = new RmeLayanan($payload + ['id_rme' => $rme->id_rme]);
             $record->save();
+            if (! empty($row['has_materials'])) {
+                app(RmeLayananMaterialService::class)->replaceMaterials($record, $dokter, $row['materials'] ?? []);
+            }
             $keptIds[] = $record->id;
         }
 

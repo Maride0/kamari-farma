@@ -151,6 +151,7 @@ class ItemSeeder extends Seeder
                 'harga_default' => (int) $item['harga'],
                 'kode_akun_pendapatan' => $kodeAkun,
                 'is_active' => true,
+                'manual_pos_allowed' => in_array($idItem, ['JSA005', 'JSA006', 'JSA007'], true),
             ];
 
             if ($hasStokColumn) {

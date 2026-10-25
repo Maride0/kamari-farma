@@ -23,6 +23,7 @@ class Item extends Model
         'stok',
         'kode_akun_pendapatan',
         'is_active',
+        'manual_pos_allowed',
         'strength_value',
         'strength_unit',
         'strength_denominator_unit',
@@ -31,6 +32,7 @@ class Item extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'manual_pos_allowed' => 'boolean',
         'strength_value' => 'decimal:6',
         'dose_calculation_enabled' => 'boolean',
         'harga_default' => 'integer',

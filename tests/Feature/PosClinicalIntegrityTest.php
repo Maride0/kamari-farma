@@ -55,10 +55,14 @@ class PosClinicalIntegrityTest extends TestCase
         foreach (['ITM001', 'ITM002', 'ITM003', 'ITM004', 'ITM005'] as $id) {
             $this->assertContains($id, $ids);
         }
-        foreach (['JSA001', 'JSA002', 'JSA005', 'JSA008', 'JSA010', 'CUSTOM-SERVICE', 'JSA-LEGACY', 'OBT001'] as $id) {
+        foreach (['JSA001', 'JSA002', 'JSA003', 'JSA004', 'JSA008', 'JSA009', 'JSA010', 'CUSTOM-SERVICE', 'JSA-LEGACY', 'OBT001'] as $id) {
             $this->assertNotContains($id, $ids);
         }
-        $this->getJson(route('kasir.pos.items.search', ['q' => 'LAB: CEK']))->assertOk()->assertJsonPath('items', []);
+        foreach (['JSA005', 'JSA006', 'JSA007'] as $id) {
+            $this->assertContains($id, $ids);
+        }
+        $this->getJson(route('kasir.pos.items.search', ['q' => 'LAB: CEK']))->assertOk()
+            ->assertJsonCount(3, 'items');
         $this->assertCount(count(array_unique($ids)), $ids);
     }
 
@@ -80,13 +84,87 @@ class PosClinicalIntegrityTest extends TestCase
     public static function clinicalServices(): array
     {
         $cases = [];
-        foreach (['JSA001', 'JSA002', 'JSA005', 'JSA008', 'JSA010'] as $id) {
+        foreach (['JSA001', 'JSA002', 'JSA003', 'JSA004', 'JSA008', 'JSA009', 'JSA010'] as $id) {
             foreach ([false, true] as $clinical) {
                 $cases[] = [$id, $clinical];
             }
         }
 
         return $cases;
+    }
+
+    public function test_manual_laboratory_services_post_to_413_without_rme_or_doctor_honor(): void
+    {
+        foreach (['JSA005', 'JSA006', 'JSA007'] as $id) {
+            $this->post(route('kasir.pos.items.add', $this->trx), ['id_item' => $id])->assertSessionHasNoErrors();
+        }
+
+        $this->assertNull($this->trx->fresh()->id_rme);
+        $this->assertNull($this->trx->fresh()->id_dokter);
+        $this->assertNull($this->trx->fresh()->id_eresep);
+        $this->assertSame(0, DB::table('rmes')->count());
+        $this->assertSame(0, DB::table('e_reseps')->count());
+
+        $payment = app(PaymentService::class)->payCash($this->trx->id_transaksi, 1000000);
+        $entries = JurnalEntry::where('ref_type', 'payment')->where('ref_id', $payment->id_pembayaran)->get();
+
+        $this->assertSame(80000, (int) $entries->where('kode_akun', '413')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertFalse($entries->contains(fn ($entry) => $entry->kode_akun === '212'));
+        $this->assertFalse($entries->contains(fn ($entry) => $entry->kode_akun === '412' && $entry->posisi_dr_cr === 'K'));
+    }
+
+    public function test_inactive_manual_laboratory_service_is_rejected_even_with_flag_enabled(): void
+    {
+        Item::findOrFail('JSA005')->update(['is_active' => false, 'manual_pos_allowed' => true]);
+
+        $this->postJson(route('kasir.pos.items.add', $this->trx), ['id_item' => 'JSA005'])
+            ->assertUnprocessable();
+        $this->assertDatabaseMissing('detail_transaksis', ['id_transaksi' => $this->trx->id_transaksi, 'id_item' => 'JSA005']);
+    }
+
+    public function test_seeded_manual_service_flags_are_default_off_except_the_three_approved_labs(): void
+    {
+        foreach (['JSA005', 'JSA006', 'JSA007'] as $id) {
+            $this->assertTrue(Item::findOrFail($id)->manual_pos_allowed);
+        }
+        foreach (['JSA001', 'JSA002', 'JSA003', 'JSA004', 'JSA008', 'JSA009', 'JSA010'] as $id) {
+            $this->assertFalse(Item::findOrFail($id)->manual_pos_allowed);
+        }
+
+        $custom = app(\App\Services\Kasir\ItemService::class)->create([
+            'nama_item' => 'Jasa baru', 'tipe_item' => 'jasa', 'harga_default' => 1000,
+        ], true, true);
+        $this->assertFalse($custom->manual_pos_allowed);
+
+        $admin = \App\Models\User::factory()->create(['role' => 'admin', 'status' => 'active']);
+        $this->actingAs($admin)->get(route('admin.items.edit', 'JSA005'))->assertOk()
+            ->assertSee('Boleh dijual langsung di POS tanpa RME');
+        foreach (['JSA001', 'JSA010'] as $id) {
+            $this->get(route('admin.items.edit', $id))->assertOk()
+                ->assertSee('tidak tersedia untuk konsultasi atau Jasa Racik');
+        }
+    }
+
+    public function test_pos_does_not_render_the_unfinished_package_entry_point(): void
+    {
+        $html = $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk()->getContent();
+        $this->assertStringNotContainsString('Paket barang', $html);
+        $this->assertStringContainsString('Cari', $html);
+    }
+
+    public function test_master_backend_rejects_enabling_consultation_or_racikan_for_manual_pos(): void
+    {
+        foreach (['JSA001', 'JSA010'] as $id) {
+            try {
+                app(\App\Services\Kasir\ItemService::class)->update(Item::findOrFail($id), [
+                    'tipe_item' => 'jasa', 'manual_pos_allowed' => true,
+                ], true);
+                $this->fail('Protected service should reject manual POS eligibility.');
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                $this->assertArrayHasKey('manual_pos_allowed', $exception->errors());
+            }
+            $this->assertFalse(Item::findOrFail($id)->manual_pos_allowed);
+        }
     }
 
     public function test_retail_goods_can_be_added_edited_and_removed_without_rme(): void

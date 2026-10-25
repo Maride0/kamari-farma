@@ -21,20 +21,27 @@ class PosCartService
 {
     public const CONSULTATION_ITEM_ID = 'JSA001';
 
+    private const MANUAL_SERVICE_BLOCKLIST = ['JSA001', 'JSA010'];
+
     public const CLINICAL_READ_ONLY = 'Jumlah dan satuan item dari RME/e-Resep tidak dapat diubah di kasir.';
 
     public const CONSULTATION_REQUIRED = 'Biaya konsultasi wajib tetap ada pada transaksi kunjungan.';
 
-    /**
-     * Current taxonomy: obat/lainnya are physical retail goods; jasa (including
-     * legacy JSA identities) belongs to the visit/prescription workflow.
-     * Keep this query shared by the picker and crafted-request validation.
-     */
+    /** Keep the picker and crafted-request eligibility rule identical. */
     public function manualItemsQuery(): Builder
     {
         return Item::query()->where('is_active', true)
-            ->whereIn('tipe_item', ['obat', 'lainnya'])
-            ->where('id_item', 'not like', 'JSA%');
+            ->where(function (Builder $query) {
+                $query->where(function (Builder $retail) {
+                    $retail->whereIn('tipe_item', ['obat', 'lainnya'])
+                        ->where('id_item', 'not like', 'JSA%');
+                })
+                    ->orWhere(function (Builder $services) {
+                        $services->where('tipe_item', 'jasa')
+                            ->where('manual_pos_allowed', true)
+                            ->whereNotIn('id_item', self::MANUAL_SERVICE_BLOCKLIST);
+                    });
+            });
     }
 
     public function assertManualItemEligible(Item $item): void

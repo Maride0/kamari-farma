@@ -18,7 +18,7 @@ class RmeLayananMaterialService
     public function replaceMaterials(RmeLayanan $layanan, Dokter $dokter, array $rows): array
     {
         return DB::transaction(function () use ($layanan, $dokter, $rows) {
-            $layanan = $this->lockEditableService($layanan, $dokter);
+            $layanan = $this->lockEditableService((int) $layanan->getKey(), $dokter);
             $normalized = $this->normalizeRows($rows);
 
             $itemIds = array_values(array_unique(array_column($normalized, 'id_item')));
@@ -80,21 +80,23 @@ class RmeLayananMaterialService
     public function delete(RmeLayananMaterial $material, Dokter $dokter): void
     {
         DB::transaction(function () use ($material, $dokter) {
-            $material = RmeLayananMaterial::whereKey($material->getKey())
+            $reference = RmeLayananMaterial::whereKey($material->getKey())->firstOrFail();
+            $layanan = $this->lockEditableService($reference->rme_layanan_id, $dokter);
+            $material = RmeLayananMaterial::whereKey($reference->getKey())
+                ->where('rme_layanan_id', $layanan->id)
                 ->lockForUpdate()
                 ->firstOrFail();
-            $layanan = $material->rmeLayanan()->firstOrFail();
-            $this->lockEditableService($layanan, $dokter);
             $material->delete();
         });
     }
 
-    private function lockEditableService(RmeLayanan $layanan, Dokter $dokter): RmeLayanan
+    private function lockEditableService(int $serviceId, Dokter $dokter): RmeLayanan
     {
-        $locked = RmeLayanan::whereKey($layanan->getKey())->lockForUpdate()->firstOrFail();
-        $rme = $locked->rme()->lockForUpdate()->first();
+        $reference = RmeLayanan::whereKey($serviceId)->firstOrFail();
+        $rme = \App\Models\Rme::whereKey($reference->id_rme)->lockForUpdate()->first();
+        $locked = RmeLayanan::whereKey($serviceId)->lockForUpdate()->firstOrFail();
 
-        if (! $rme || $rme->status_rme !== \App\Models\Rme::STATUS_CLAIMED) {
+        if (! $rme || $locked->id_rme !== $rme->id_rme || $rme->status_rme !== \App\Models\Rme::STATUS_CLAIMED) {
             throw ValidationException::withMessages([
                 'materials' => 'Material hanya dapat diubah saat pemeriksaan sedang berlangsung.',
             ]);

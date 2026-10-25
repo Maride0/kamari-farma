@@ -479,7 +479,6 @@
 
                     <div class="mt-4 flex items-center gap-2 text-xs font-semibold text-slate-600">
                         <button class="rounded-full bg-teal-50 px-3 py-1 text-teal-700">Barang</button>
-                        <button class="rounded-full border border-slate-200 px-3 py-1 text-slate-400" disabled>Paket barang</button>
                     </div>
 
                     <div class="mt-4 space-y-3" id="product-results">

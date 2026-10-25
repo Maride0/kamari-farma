@@ -20,6 +20,7 @@ class ItemStoreRequest extends FormRequest
             'harga_default' => ['required', 'integer', 'min:0'],
             'stok' => ['nullable', 'integer', 'min:0'],
             'is_active' => ['sometimes', 'boolean'],
+            'manual_pos_allowed' => ['sometimes', 'boolean'],
         ];
     }
 

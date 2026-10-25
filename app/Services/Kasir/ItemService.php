@@ -23,6 +23,11 @@ class ItemService
         $validated['id_item'] = $this->generateIdItem($validated['tipe_item'] ?? null);
         $validated['kode_akun_pendapatan'] = $this->resolveKodeAkunPendapatan($validated['tipe_item'] ?? null);
         $validated['is_active'] = $isActiveProvided ? $isActiveValue : true;
+        $validated['manual_pos_allowed'] = $this->manualPosAllowed(
+            $validated['id_item'],
+            $validated['tipe_item'] ?? null,
+            (bool) ($validated['manual_pos_allowed'] ?? false),
+        );
 
         return Item::create($validated);
     }
@@ -30,6 +35,13 @@ class ItemService
     public function update(Item $item, array $validated, bool $isActiveValue): Item
     {
         $validated['is_active'] = $isActiveValue;
+        if (array_key_exists('tipe_item', $validated) || array_key_exists('manual_pos_allowed', $validated)) {
+            $validated['manual_pos_allowed'] = $this->manualPosAllowed(
+                $item->id_item,
+                $validated['tipe_item'] ?? $item->tipe_item,
+                (bool) ($validated['manual_pos_allowed'] ?? false),
+            );
+        }
 
         if (isset($validated['tipe_item']) && $validated['tipe_item'] !== $item->tipe_item) {
             $validated['kode_akun_pendapatan'] = $this->resolveKodeAkunPendapatan($validated['tipe_item'] ?? null);
@@ -38,6 +50,21 @@ class ItemService
         $item->update($validated);
 
         return $item;
+    }
+
+    private function manualPosAllowed(string $itemId, ?string $type, bool $requested): bool
+    {
+        if (! $requested || $type !== 'jasa') {
+            return false;
+        }
+
+        if (in_array($itemId, ['JSA001', RacikanPosComponentService::FEE_ITEM_ID], true)) {
+            throw ValidationException::withMessages([
+                'manual_pos_allowed' => 'Konsultasi dan Jasa Racik tidak dapat dijual manual tanpa RME.',
+            ]);
+        }
+
+        return true;
     }
 
     public function toggle(Item $item): Item

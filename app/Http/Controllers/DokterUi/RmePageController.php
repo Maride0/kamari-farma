@@ -230,13 +230,15 @@ class RmePageController extends Controller
 
     private function hasLayananInput(\Illuminate\Http\Request $request): bool
     {
-        return $request->has('layanan_jenis')
+        return $request->boolean('layanan_form_present')
+            || $request->has('layanan_jenis')
             || $request->has('layanan_item_id')
             || $request->has('layanan_nama')
             || $request->has('layanan_qty')
             || $request->has('layanan_tarif')
             || $request->has('layanan_catatan')
-            || $request->has('layanan_id');
+            || $request->has('layanan_id')
+            || $request->has('layanan_materials');
     }
 
     private function validateLayananRows(\Illuminate\Http\Request $request, Rme $rme): ?array
@@ -250,13 +252,17 @@ class RmePageController extends Controller
         $itemIds = (array) $request->input('layanan_item_id', []);
         $qty = (array) $request->input('layanan_qty', []);
         $catatan = (array) $request->input('layanan_catatan', []);
+        $formKeys = (array) $request->input('layanan_key', []);
+        $materialsByKey = (array) $request->input('layanan_materials', []);
+        $materialGroupKeys = array_map('strval', (array) $request->input('layanan_material_group_keys', []));
 
-        $max = max(count($ids), count($jenis), count($itemIds), count($qty), count($catatan));
+        $max = max(count($ids), count($jenis), count($itemIds), count($qty), count($catatan), count($formKeys));
         $rows = [];
 
         for ($i = 0; $i < $max; $i++) {
             $row = [
                 'id' => $ids[$i] ?? null,
+                'form_key' => trim((string) ($formKeys[$i] ?? (($ids[$i] ?? null) ? 'existing_'.(int) $ids[$i] : 'legacy_'.$i))),
                 'jenis' => trim((string) ($jenis[$i] ?? '')),
                 'item_id' => trim((string) ($itemIds[$i] ?? '')),
                 'qty' => $qty[$i] ?? null,
@@ -276,13 +282,21 @@ class RmePageController extends Controller
         }
 
         $validator = Validator::make(
-            ['rows' => $rows],
+            ['rows' => $rows, 'material_groups' => $materialsByKey, 'material_group_keys' => $materialGroupKeys],
             [
                 'rows.*.id' => ['nullable', 'integer', 'exists:rme_layanans,id'],
+                'rows.*.form_key' => ['required', 'string', 'max:100', 'regex:/^(?:existing_[0-9]+|tmp_[A-Za-z0-9_-]+|legacy_[0-9]+)$/', 'distinct'],
                 'rows.*.jenis' => ['required', 'in:tindakan,lab,imunisasi'],
                 'rows.*.item_id' => ['nullable', Rule::exists('items', 'id_item')->where('tipe_item', 'jasa')->where('is_active', true)],
                 'rows.*.qty' => ['required', 'integer', 'min:1'],
                 'rows.*.catatan' => ['nullable', 'string'],
+                'material_groups' => ['array'],
+                'material_groups.*' => ['array'],
+                'material_group_keys' => ['array'],
+                'material_group_keys.*' => ['string', 'max:100', 'distinct'],
+                'material_groups.*.*.id_item' => ['nullable', 'string', 'max:30'],
+                'material_groups.*.*.qty' => ['nullable', 'numeric', 'gt:0', 'max:999999999.999'],
+                'material_groups.*.*.catatan' => ['nullable', 'string', 'max:1000'],
             ],
             [
                 'rows.*.jenis.required' => 'Jenis layanan wajib diisi.',
@@ -294,15 +308,21 @@ class RmePageController extends Controller
             ]
         );
 
-        $validator->after(function ($validator) use ($rows, $rme) {
-            if (! $rows) {
-                return;
+        $validator->after(function ($validator) use ($rows, $rme, $materialsByKey, $materialGroupKeys) {
+            if ($rows) {
+                $validIds = $rme->layanan()->pluck('id')->all();
+                foreach ($rows as $row) {
+                    if ($row['id'] && ! in_array((int) $row['id'], $validIds, true)) {
+                        $validator->errors()->add('layanan_id', 'Layanan tidak sesuai dengan RME.');
+                        break;
+                    }
+                }
             }
 
-            $validIds = $rme->layanan()->pluck('id')->all();
-            foreach ($rows as $row) {
-                if ($row['id'] && ! in_array((int) $row['id'], $validIds, true)) {
-                    $validator->errors()->add('layanan_id', 'Layanan tidak sesuai dengan RME.');
+            $validKeys = array_column($rows, 'form_key');
+            foreach (array_unique(array_merge(array_keys($materialsByKey), $materialGroupKeys)) as $key) {
+                if (! in_array((string) $key, $validKeys, true)) {
+                    $validator->errors()->add('layanan_materials', 'Bahan harus terhubung dengan layanan pada RME ini.');
                     break;
                 }
             }
@@ -320,13 +340,15 @@ class RmePageController extends Controller
             ->get(['id_item', 'nama_item', 'harga_default', 'kode_akun_pendapatan'])
             ->keyBy('id_item');
 
-        return collect($rows)->map(function ($row) use ($itemMap, $existingMap) {
+        return collect($rows)->map(function ($row) use ($itemMap, $existingMap, $materialsByKey, $materialGroupKeys) {
             $existing = ! empty($row['id']) ? $existingMap->get((int) $row['id']) : null;
             $item = $itemMap->get($row['item_id']);
+            $materials = array_values($materialsByKey[$row['form_key']] ?? []);
 
             if (! $item && $existing && ! $existing->id_item) {
                 return [
                     'id' => $existing->id,
+                    'form_key' => $row['form_key'],
                     'item_id' => null,
                     'jenis' => $row['jenis'],
                     'nama' => $existing->nama_layanan,
@@ -334,6 +356,8 @@ class RmePageController extends Controller
                     'tarif' => (int) $existing->tarif,
                     'kode_akun_pendapatan' => $existing->kode_akun_pendapatan_snapshot,
                     'catatan' => $row['catatan'],
+                    'materials' => $materials,
+                    'has_materials' => in_array($row['form_key'], $materialGroupKeys, true),
                 ];
             }
 
@@ -343,6 +367,7 @@ class RmePageController extends Controller
 
             return [
                 'id' => $row['id'],
+                'form_key' => $row['form_key'],
                 'item_id' => $item->id_item,
                 'jenis' => $row['jenis'],
                 'nama' => $item->nama_item,
@@ -350,6 +375,8 @@ class RmePageController extends Controller
                 'tarif' => (int) $item->harga_default,
                 'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
                 'catatan' => $row['catatan'],
+                'materials' => $materials,
+                'has_materials' => in_array($row['form_key'], $materialGroupKeys, true),
             ];
         })->all();
     }

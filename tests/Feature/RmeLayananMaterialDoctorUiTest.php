@@ -4,11 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Dokter;
 use App\Models\Item;
+use App\Models\ItemUnit;
 use App\Models\Pasien;
 use App\Models\Rme;
 use App\Models\RmeLayanan;
 use App\Models\RmeLayananMaterial;
-use App\Models\ItemUnit;
 use App\Models\Satuan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -22,15 +22,16 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
     {
         [$doctor, $rme, $layanan] = $this->fixture();
 
-        $this->actingAs($doctor->user)
+        $html = $this->actingAs($doctor->user)
             ->get(route('dokter.ui.rme.show', $rme))
             ->assertOk()
             ->assertSee('id="planning-section"', false)
             ->assertSee('data-structured-services', false)
             ->assertSee('Bahan/Alat Habis Pakai')
             ->assertSee('Tambah Bahan')
-            ->assertSee('Simpan Bahan')
-            ->assertSee(route('dokter.ui.rme.layanan.materials.update', [$rme, $layanan]), false);
+            ->assertSee('Bahan akan disimpan bersama layanan saat RME disimpan.')
+            ->assertSee('data-material-key="existing_'.$layanan->id.'"', false)
+            ->assertDontSee('Simpan Bahan');
     }
 
     public function test_structured_services_are_rendered_once_inside_the_planning_section(): void
@@ -112,9 +113,9 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
             ->get(route('dokter.ui.rme.show', $rme))
             ->assertOk()
             ->getContent();
-        $this->assertStringContainsString('data-material-save', $html);
-        $this->assertStringContainsString('data-material-feedback', $html);
-        $this->assertStringContainsString("fetch(form.action", $html);
+        $this->assertStringContainsString('data-material-add', $html);
+        $this->assertStringNotContainsString('data-material-save', $html);
+        $this->assertStringNotContainsString('fetch(form.action', $html);
         $this->assertStringNotContainsString('location.reload', $html);
     }
 
@@ -152,11 +153,11 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
             ->getContent();
 
         foreach ([$first, $second] as $service) {
-            $this->assertStringContainsString('id="material-form-'.$service->id.'"', $html);
-            $this->assertStringContainsString('data-material-form-id="material-form-'.$service->id.'"', $html);
-            $this->assertStringContainsString('form="material-form-'.$service->id.'"', $html);
-            $this->assertStringContainsString(route('dokter.ui.rme.layanan.materials.update', [$rme, $service]), $html);
+            $this->assertStringContainsString('data-material-key="existing_'.$service->id.'"', $html);
+            $this->assertStringContainsString('value="existing_'.$service->id.'"', $html);
         }
+        $this->assertStringNotContainsString('id="material-form-', $html);
+        $this->assertStringNotContainsString('data-material-save', $html);
     }
 
     public function test_material_selector_returns_master_unit_and_ui_does_not_offer_editable_unit_input(): void
@@ -169,7 +170,7 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
             ->assertOk()
             ->assertJsonFragment(['id_item' => $material->id_item, 'nama_item' => $material->nama_item, 'satuan' => 'pcs']);
 
-        $this->actingAs($doctor->user)
+        $html = $this->actingAs($doctor->user)
             ->get(route('dokter.ui.rme.show', $rme))
             ->assertOk()
             ->assertSee('data-material-unit', false)
@@ -385,7 +386,7 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         $rme->update(['status_rme' => Rme::STATUS_FINAL]);
         $material->update(['nama_item' => 'NaCl Updated']);
 
-        $this->actingAs($doctor->user)
+        $html = $this->actingAs($doctor->user)
             ->get(route('dokter.ui.rme.show', $rme))
             ->assertOk()
             ->assertSee('id="planning-section"', false)
@@ -399,9 +400,12 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
             ->assertDontSee('Tarif')
             ->assertDontSee('Subtotal')
             ->assertDontSee('Total Jasa')
-            ->assertDontSee('Tambah Bahan')
-            ->assertDontSee('Simpan Bahan')
-            ->assertDontSee('NaCl Updated');
+            ->assertDontSee('NaCl Updated')
+            ->getContent();
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($html);
+        $xpath = new \DOMXPath($dom);
+        $this->assertSame(0, $xpath->query('//*[@id="layananRows"]//button[@data-material-add]')->length);
     }
 
     public function test_unsaved_service_exposes_material_capability_without_creating_material_forms(): void
@@ -415,26 +419,142 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         $dom = new \DOMDocument;
         @$dom->loadHTML($html);
         $xpath = new \DOMXPath($dom);
-        $this->assertSame(1, $xpath->query('//*[@id="layananRows"]//tr[@data-unsaved-service-materials]')->length);
-        $this->assertSame(0, $xpath->query('//*[@data-material-editor]')->length);
+        $this->assertGreaterThanOrEqual(1, $xpath->query('//*[@id="layananRows"]//tr[@data-service-materials]')->length);
+        $this->assertSame($xpath->query('//*[@id="layananRows"]//tr[@data-service-materials]')->length,
+            $xpath->query('//*[@id="layananRows"]//div[@data-material-editor]')->length);
         $this->assertStringContainsString('Bahan/Alat Habis Pakai', $html);
-        $this->assertStringContainsString('Simpan rekam medis terlebih dahulu untuk mencatat bahan/alat.', $html);
-        $this->assertStringContainsString('id="unsaved-material-row-template"', $html);
+        $this->assertStringContainsString('data-material-add', $html);
+        $this->assertStringNotContainsString('Simpan rekam medis terlebih dahulu', $html);
+        $this->assertStringNotContainsString('id="unsaved-material-row-template"', $html);
         $this->assertDatabaseCount('rme_layanans', 0);
         $this->assertDatabaseCount('rme_layanan_materials', 0);
     }
 
-    public function test_persisted_editor_wires_explicit_save_and_finalization_safety_without_mutating_get(): void
+    public function test_persisted_material_editor_is_part_of_rme_save_without_mutating_get(): void
     {
         [$doctor, $rme] = $this->fixture('RME-MATERIAL-SAFETY');
         $before = $rme->refresh()->getAttributes();
         $this->actingAs($doctor->user)->get(route('dokter.ui.rme.show', $rme))->assertOk()
-            ->assertSee('data-material-editor', false)->assertSee('Simpan Bahan')->assertSee('Simpan Rekam Medis')
-            ->assertSee('Finalisasi RME')->assertSee('Perubahan bagian ini disimpan melalui Simpan Bahan.')
-            ->assertSee('/js/rme-material-safety.js', false)->assertSee('id="material-finalization-feedback"', false)
-            ->assertSee('guardFinalization(event,', false)->assertSee('materialState.beginSave()', false);
+            ->assertSee('data-material-editor', false)->assertSee('Simpan Rekam Medis')
+            ->assertSee('Finalisasi RME')->assertSee('Bahan akan disimpan bersama layanan saat RME disimpan.')
+            ->assertSee('data-material-key="existing_'.$rme->layanan()->first()->id.'"', false)
+            ->assertDontSee('Simpan Bahan');
         $this->assertSame($before, $rme->refresh()->getAttributes());
         $this->assertDatabaseCount('rme_layanan_materials', 0);
+    }
+
+    public function test_new_service_and_its_materials_are_saved_atomically_in_one_rme_update(): void
+    {
+        [$doctor, $rme] = $this->fixture('RME-SAME-SAVE');
+        $this->item('JSA002', 'TINDAKAN: NEBULIZER', 'jasa');
+        $this->item('JSA003', 'TINDAKAN: RAWAT LUKA', 'jasa');
+        $masker = $this->item('MAT-SAME-MASKER', 'Masker Nebulizer', 'lainnya', true, 'pcs');
+        $spuit = $this->item('MAT-SAME-SPUIT', 'Spuit 3 mL', 'lainnya', true, 'pcs');
+        $kasa = $this->item('MAT-SAME-KASA', 'Kasa Steril', 'lainnya', true, 'pcs');
+
+        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), [
+            'keluhan' => 'Keluhan',
+            'layanan_id' => ['', ''],
+            'layanan_key' => ['tmp_nebulizer', 'tmp_wound'],
+            'layanan_jenis' => ['tindakan', 'tindakan'],
+            'layanan_item_id' => ['JSA002', 'JSA003'],
+            'layanan_qty' => [1, 1],
+            'layanan_catatan' => ['', ''],
+            'layanan_material_group_keys' => ['tmp_nebulizer', 'tmp_wound'],
+            'layanan_materials' => ['tmp_nebulizer' => [
+                ['id_item' => $masker->id_item, 'qty' => '1', 'catatan' => 'masker'],
+                ['id_item' => $spuit->id_item, 'qty' => '2', 'catatan' => 'spuit'],
+            ], 'tmp_wound' => [
+                ['id_item' => $kasa->id_item, 'qty' => '3', 'catatan' => 'kasa'],
+            ]],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $service = $rme->layanan()->where('id_item', 'JSA002')->with('materials')->sole();
+        $this->assertEqualsCanonicalizing([$masker->id_item, $spuit->id_item], $service->materials->pluck('id_item')->all());
+        $this->assertSame(2, $service->materials->count());
+        $wound = $rme->layanan()->where('id_item', 'JSA003')->with('materials')->sole();
+        $this->assertSame([$kasa->id_item], $wound->materials->pluck('id_item')->all());
+    }
+
+    public function test_existing_service_materials_can_be_changed_in_the_same_rme_save(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-EXISTING-SAME-SAVE');
+        $material = $this->item('MAT-EXISTING-SAME-SAVE', 'Sarung Tangan', 'lainnya', true, 'pasang');
+
+        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), [
+            'keluhan' => 'Keluhan', 'layanan_id' => [$layanan->id], 'layanan_key' => ['existing_'.$layanan->id],
+            'layanan_jenis' => ['tindakan'], 'layanan_item_id' => ['JSA001'], 'layanan_qty' => [1],
+            'layanan_catatan' => [''], 'layanan_material_group_keys' => ['existing_'.$layanan->id],
+            'layanan_materials' => ['existing_'.$layanan->id => [
+                ['id_item' => $material->id_item, 'qty' => '1.5', 'catatan' => 'baru'],
+            ]],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertDatabaseHas('rme_layanan_materials', [
+            'rme_layanan_id' => $layanan->id, 'id_item' => $material->id_item, 'qty' => '1.500', 'catatan' => 'baru',
+        ]);
+    }
+
+    public function test_invalid_nested_material_rolls_back_new_service_row(): void
+    {
+        [$doctor, $rme] = $this->fixture('RME-SAME-SAVE-ROLLBACK');
+        $this->item('JSA002', 'TINDAKAN: NEBULIZER', 'jasa');
+        $notMaterial = $this->item('MAT-SAME-INVALID', 'Not material service', 'jasa');
+        $before = $rme->layanan()->count();
+
+        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), [
+            'keluhan' => 'Keluhan',
+            'layanan_id' => [''], 'layanan_key' => ['tmp_invalid'], 'layanan_jenis' => ['tindakan'],
+            'layanan_item_id' => ['JSA002'], 'layanan_qty' => [1], 'layanan_catatan' => [''],
+            'layanan_material_group_keys' => ['tmp_invalid'],
+            'layanan_materials' => ['tmp_invalid' => [['id_item' => $notMaterial->id_item, 'qty' => '1', 'catatan' => '']]],
+        ])->assertSessionHasErrors();
+
+        $this->assertSame($before, $rme->layanan()->count());
+        $this->assertDatabaseMissing('rme_layanans', ['id_rme' => $rme->id_rme, 'id_item' => 'JSA002']);
+        $this->assertDatabaseCount('rme_layanan_materials', 0);
+    }
+
+    public function test_nested_material_save_rejects_foreign_service_final_rme_and_wrong_doctor(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-NESTED-GUARDS');
+        $otherDoctor = $this->doctor('RME-NESTED-OTHER');
+        $otherPatient = Pasien::create([
+            'id_pasien' => 'PSN-RME-NESTED-OTHER', 'no_rm' => 'RM-RME-NESTED-OTHER',
+            'nama_pasien' => 'Other', 'tgl_lahir' => '1990-01-01', 'jenis_kelamin' => 'L',
+        ]);
+        $otherRme = Rme::create([
+            'id_rme' => 'RME-NESTED-OTHER', 'id_pasien' => $otherPatient->id_pasien,
+            'id_dokter' => $otherDoctor->id_dokter, 'tgl_kunjungan' => today(), 'status_rme' => Rme::STATUS_CLAIMED,
+        ]);
+        $foreignService = $otherRme->layanan()->create([
+            'id_item' => 'JSA001', 'jenis_layanan' => 'tindakan', 'nama_layanan' => 'Layanan asing', 'qty' => 1, 'tarif' => 1000,
+        ]);
+        $payload = [
+            'keluhan' => 'Keluhan', 'layanan_id' => [$foreignService->id], 'layanan_key' => ['existing_'.$foreignService->id],
+            'layanan_jenis' => ['tindakan'], 'layanan_item_id' => ['JSA001'], 'layanan_qty' => [1],
+            'layanan_catatan' => [''], 'layanan_material_group_keys' => ['existing_'.$foreignService->id],
+            'layanan_materials' => ['existing_'.$foreignService->id => []],
+        ];
+
+        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), $payload)
+            ->assertSessionHasErrors('layanan_id');
+        $this->assertDatabaseHas('rme_layanans', ['id' => $foreignService->id, 'id_rme' => $otherRme->id_rme]);
+        $this->assertSame(1, $rme->layanan()->count());
+
+        $ownedPayload = $payload;
+        $ownedPayload['layanan_id'] = [$layanan->id];
+        $ownedPayload['layanan_key'] = ['existing_'.$layanan->id];
+        $ownedPayload['layanan_material_group_keys'] = ['existing_'.$layanan->id];
+        $ownedPayload['layanan_materials'] = ['existing_'.$layanan->id => []];
+        $this->actingAs($otherDoctor->user)->put(route('dokter.ui.rme.update', $rme), $ownedPayload)
+            ->assertSessionHasErrors('rme');
+        $this->assertSame('claimed', $rme->fresh()->status_rme);
+
+        $rme->update(['status_rme' => Rme::STATUS_FINAL]);
+        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), $ownedPayload)
+            ->assertSessionHasErrors('layanan');
+        $this->assertSame(1, $rme->layanan()->count());
     }
 
     private function fixture(string $id = 'RME-UI'): array

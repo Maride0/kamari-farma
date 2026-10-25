@@ -36,9 +36,13 @@ class RacikanPosMasterSeeder extends Seeder
             $fee = Item::firstOrCreate(['id_item' => RacikanPosComponentService::FEE_ITEM_ID], [
                 'nama_item' => 'JASA RACIK', 'tipe_item' => 'jasa', 'satuan' => 'jasa',
                 'harga_default' => 10000, 'stok' => 0, 'kode_akun_pendapatan' => '415', 'is_active' => true,
+                'manual_pos_allowed' => false,
             ]);
             if ($fee->tipe_item !== 'jasa' || strtoupper(trim($fee->nama_item)) !== 'JASA RACIK') {
                 throw new RuntimeException('Identitas Jasa Racik sudah digunakan untuk Item lain.');
+            }
+            if ($fee->manual_pos_allowed) {
+                $fee->update(['manual_pos_allowed' => false]);
             }
             $this->createUnitForNewItem($fee, 'jasa');
 

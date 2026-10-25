@@ -7,6 +7,7 @@
     $packagingUnits = ['strip', 'blister', 'box'];
     $containerUnits = ['botol', 'tube'];
     $isJasa = old('tipe_item', $item?->tipe_item) === 'jasa';
+    $manualPosProtected = in_array($item?->id_item, ['JSA001', \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID], true);
     $defaultUnit = $item?->sellingUnit();
     $serviceUnitCode = $item?->sellingUnitCode()
         ?? ($item?->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID ? 'jasa' : 'layanan');
@@ -52,6 +53,7 @@
         <label class="text-sm font-semibold text-slate-700">Tipe Item</label>
         <select
             name="tipe_item"
+            data-item-type
             class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-slate-300 focus:outline-none"
         >
             @foreach (['obat' => 'Obat', 'jasa' => 'Jasa', 'lainnya' => 'Lainnya'] as $value => $label)
@@ -63,6 +65,18 @@
         @error('tipe_item')
             <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
         @enderror
+    </div>
+
+    <div class="lg:col-span-2 {{ $isJasa ? '' : 'hidden' }}" data-manual-pos-field>
+        @if ($manualPosProtected)
+            <p class="text-sm text-slate-600">Penjualan langsung tanpa RME tidak tersedia untuk konsultasi atau Jasa Racik.</p>
+        @else
+            <label class="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+                <input type="checkbox" name="manual_pos_allowed" value="1" class="h-4 w-4 rounded border-slate-300 text-indigo-600" @checked(old('manual_pos_allowed', $item?->manual_pos_allowed ?? false))>
+                Boleh dijual langsung di POS tanpa RME
+            </label>
+            @error('manual_pos_allowed') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+        @endif
     </div>
 
     <div>
@@ -208,6 +222,16 @@
         @enderror
     </div>
 </div>
+
+<script>
+    (function () {
+        const type = document.querySelector('[data-item-type]');
+        const field = document.querySelector('[data-manual-pos-field]');
+        if (type && field) {
+            type.addEventListener('change', () => field.classList.toggle('hidden', type.value !== 'jasa'));
+        }
+    })();
+</script>
 
 <script>
     (function () {
