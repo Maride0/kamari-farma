@@ -16,6 +16,8 @@ use Illuminate\Validation\ValidationException;
 
 class ItemService
 {
+    public const PREFERRED_BASE_UNITS = ['tablet', 'kaplet', 'kapsul', 'ml', 'unit'];
+
     public function create(array $validated, bool $isActiveProvided, bool $isActiveValue): Item
     {
         $validated['id_item'] = $this->generateIdItem($validated['tipe_item'] ?? null);
@@ -220,14 +222,7 @@ class ItemService
                 ->filter(fn ($row) => $row['jumlah'] >= 1)
                 ->values();
 
-            $preferredBase = ['tablet', 'kaplet', 'kapsul', 'ml', 'unit'];
-            $baseUnit = $utama;
-
-            if ($rows->isNotEmpty()) {
-                $baseUnit = $rows->first(function ($row) use ($preferredBase) {
-                    return in_array($row['satuan'], $preferredBase, true);
-                })['satuan'] ?? $rows->first()['satuan'];
-            }
+            $baseUnit = $this->resolveBaseUnitCode($utama, $rows->all());
 
             $baseSatuan = Satuan::where('kode', $baseUnit)->first();
             $utamaSatuan = Satuan::where('kode', $utama)->first();
@@ -305,10 +300,29 @@ class ItemService
                 ->where('id', '!=', $utamaRow->id)
                 ->update(['is_default' => false]);
 
-            app(\App\Services\MedicineStrengthService::class)->validate($item->fresh());
+            $strength = app(\App\Services\MedicineStrengthService::class);
+            $strength->clearIfUnsupportedBase($item->fresh());
+            $strength->validate($item->fresh());
             $this->syncLegacySatuan($item->refresh());
 
         });
+    }
+
+    /** Resolve the same factor-1 unit that syncItemUnitsFromEquivalence persists. */
+    public function resolveBaseUnitCode(string $utama, array $rows = []): string
+    {
+        $utama = strtolower($utama);
+        $rows = collect($rows)
+            ->filter(fn ($row) => ! empty($row['satuan']) && ! empty($row['jumlah']))
+            ->map(fn ($row) => strtolower((string) $row['satuan']))
+            ->values();
+
+        if ($rows->isEmpty()) {
+            return $utama;
+        }
+
+        return $rows->first(fn ($unit) => in_array($unit, self::PREFERRED_BASE_UNITS, true))
+            ?? $rows->first();
     }
 
     private function ensureItemUnits(Item $item): void

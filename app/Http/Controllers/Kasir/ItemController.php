@@ -105,6 +105,18 @@ class ItemController extends Controller
             $validated = $request->validated();
             unset($validated['satuan']);
             $unitPayload = $this->validateUnitPayload($request, $validated['tipe_item'] ?? null);
+            $targetBaseCode = ($validated['tipe_item'] ?? null) === 'jasa'
+                ? $this->itemService->serviceUnitCode($item)
+                : $this->itemService->resolveBaseUnitCode(
+                    (string) ($unitPayload['satuan_utama'] ?? 'unit'),
+                    $unitPayload['satuan_lainnya'] ?? [],
+                );
+            app(\App\Services\MedicineStrengthService::class)->saveAdminInput(
+                $item,
+                [],
+                $targetBaseCode,
+                $validated['tipe_item'] ?? null,
+            );
             $this->itemService->update($item, $validated, $request->boolean('is_active'));
             $this->syncUnitsFromPayload($item->refresh(), $unitPayload, $validated['tipe_item'] ?? null);
 
@@ -171,7 +183,9 @@ class ItemController extends Controller
                 ->whereNotIn('id', $handledIds)
                 ->delete();
 
-            app(\App\Services\MedicineStrengthService::class)->validate($item->fresh());
+            $strength = app(\App\Services\MedicineStrengthService::class);
+            $strength->clearIfUnsupportedBase($item->fresh());
+            $strength->validate($item->fresh());
             $this->itemService->syncLegacySatuan($item->refresh());
 
             return redirect()

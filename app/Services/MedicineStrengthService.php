@@ -15,6 +15,8 @@ class MedicineStrengthService
 
     public const DENOMINATORS = ['TABLET', 'KAPLET', 'KAPSUL'];
 
+    public const SUPPORTED_BASE_UNITS = self::DENOMINATORS;
+
     public const FIELDS = ['strength_value', 'strength_unit', 'strength_denominator_unit', 'dose_calculation_enabled'];
 
     public function baseCode(Item $item): ?string
@@ -23,6 +25,30 @@ class MedicineStrengthService
         $bases = $item->itemUnits()->where('factor_to_base', 1)->with('satuan')->get();
 
         return $bases->count() === 1 ? $this->code($bases->first()->satuan?->kode) : null;
+    }
+
+    public function supportsBaseCode(?string $baseCode): bool
+    {
+        return in_array($this->code($baseCode), self::SUPPORTED_BASE_UNITS, true);
+    }
+
+    public function clearIfUnsupportedBase(Item $item): void
+    {
+        if ($item->tipe_item === 'obat' && $this->supportsBaseCode($this->baseCode($item))) {
+            return;
+        }
+
+        if ($item->strength_value === null && $item->strength_unit === null
+            && $item->strength_denominator_unit === null && ! $item->dose_calculation_enabled) {
+            return;
+        }
+
+        $item->forceFill([
+            'strength_value' => null,
+            'strength_unit' => null,
+            'strength_denominator_unit' => null,
+            'dose_calculation_enabled' => false,
+        ])->save();
     }
 
     public function validate(Item $item): array
@@ -72,8 +98,28 @@ class MedicineStrengthService
     }
 
     /** Admin input never supplies the authoritative physical denominator. */
-    public function saveAdminInput(Item $item, array $input): void
+    public function saveAdminInput(Item $item, array $input, ?string $targetBaseCode = null, ?string $targetType = null): void
     {
+        $targetBaseCode ??= $this->baseCode($item);
+        $targetType ??= $item->tipe_item;
+
+        // Unsupported units cannot carry strength or structured-dose capability.
+        // Normalize crafted/disabled form payloads away before the unit mapping changes.
+        if ($targetType !== 'obat' || ! $this->supportsBaseCode($targetBaseCode)) {
+            $item->forceFill([
+                'strength_value' => null,
+                'strength_unit' => null,
+                'strength_denominator_unit' => null,
+                'dose_calculation_enabled' => false,
+            ])->save();
+
+            return;
+        }
+
+        if ($input === []) {
+            return;
+        }
+
         $value = $input['strength_value'] ?? null;
         $unit = $input['strength_unit'] ?? null;
         $hasValue = $value !== null && $value !== '';

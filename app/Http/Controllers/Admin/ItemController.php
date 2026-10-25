@@ -79,9 +79,10 @@ class ItemController extends Controller
                 $request->boolean('is_active'),
             );
             $this->syncUnitsFromPayload($item, $unitPayload, $validated['tipe_item'] ?? null);
-            if ($request->hasAny(['strength_value', 'strength_unit', 'dose_calculation_enabled', 'strength_form'])) {
-                app(\App\Services\MedicineStrengthService::class)->saveAdminInput($item, $request->only(['strength_value', 'strength_unit', 'dose_calculation_enabled']));
-            }
+            app(\App\Services\MedicineStrengthService::class)->saveAdminInput(
+                $item,
+                $request->only(['strength_value', 'strength_unit', 'dose_calculation_enabled']),
+            );
 
             return redirect()
                 ->route('admin.items.index')
@@ -104,10 +105,9 @@ class ItemController extends Controller
     {
         return DB::transaction(function () use ($request, $item) {
             $validated = $request->validated();
-            if ($request->hasAny(['strength_value', 'strength_unit', 'dose_calculation_enabled', 'strength_form'])) {
-                app(\App\Services\MedicineStrengthService::class)->saveAdminInput($item, $request->only(['strength_value', 'strength_unit', 'dose_calculation_enabled']));
-            }
+            $strengthService = app(\App\Services\MedicineStrengthService::class);
             if ($item->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID) {
+                $strengthService->saveAdminInput($item, [], 'jasa', 'jasa');
                 $request->validate([
                     'tipe_item' => ['required', Rule::in(['jasa'])],
                     'harga_default' => ['required', 'integer', 'min:1'],
@@ -135,8 +135,25 @@ class ItemController extends Controller
             }
             unset($validated['satuan']);
             $unitPayload = $this->validateUnitPayload($request, $validated['tipe_item'] ?? null);
+            $targetBaseCode = ($validated['tipe_item'] ?? null) === 'jasa'
+                ? $this->itemService->serviceUnitCode($item)
+                : $this->itemService->resolveBaseUnitCode(
+                    (string) ($unitPayload['satuan_utama'] ?? 'unit'),
+                    $unitPayload['satuan_lainnya'] ?? [],
+                );
+            $strengthInput = $request->only(['strength_value', 'strength_unit', 'dose_calculation_enabled']);
+            $targetSupportsStrength = ($validated['tipe_item'] ?? null) === 'obat'
+                && $strengthService->supportsBaseCode($targetBaseCode);
+            $deferStrengthInput = $targetSupportsStrength && $strengthInput !== []
+                && $strengthService->baseCode($item) !== strtoupper($targetBaseCode);
+            if (! $targetSupportsStrength || ($strengthInput !== [] && ! $deferStrengthInput)) {
+                $strengthService->saveAdminInput($item, $strengthInput, $targetBaseCode, $validated['tipe_item'] ?? null);
+            }
             $this->itemService->update($item, $validated, $request->boolean('is_active'));
             $this->syncUnitsFromPayload($item->refresh(), $unitPayload, $validated['tipe_item'] ?? null);
+            if ($deferStrengthInput) {
+                $strengthService->saveAdminInput($item->refresh(), $strengthInput, $targetBaseCode, $validated['tipe_item'] ?? null);
+            }
 
             return redirect()
                 ->route('admin.items.index')
@@ -201,7 +218,9 @@ class ItemController extends Controller
                 ->whereNotIn('id', $handledIds)
                 ->delete();
 
-            app(\App\Services\MedicineStrengthService::class)->validate($item->fresh());
+            $strength = app(\App\Services\MedicineStrengthService::class);
+            $strength->clearIfUnsupportedBase($item->fresh());
+            $strength->validate($item->fresh());
             $this->itemService->syncLegacySatuan($item->refresh());
 
             return redirect()

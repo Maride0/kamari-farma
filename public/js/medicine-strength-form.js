@@ -4,21 +4,25 @@
     const form = section.closest('form');
     const type = form.querySelector('[name="tipe_item"]');
     const denominator = section.querySelector('[data-strength-denominator]');
+    const value = section.querySelector('[name="strength_value"]');
+    const unit = section.querySelector('[name="strength_unit"]');
     const enabled = section.querySelector('[data-strength-enabled]');
-    const guidance = section.querySelector('[data-strength-guidance]');
-    const solid = ['TABLET', 'KAPLET', 'KAPSUL'];
-    const preferred = ['tablet', 'kaplet', 'kapsul', 'ml', 'unit'];
+    const supportedUnits = JSON.parse(section.dataset.strengthSupportedUnits || '[]');
+    const preferred = JSON.parse(section.dataset.basePreference || '[]');
     const refresh = () => {
         const medicine = type.value === 'obat';
         section.hidden = !medicine;
-        section.disabled = !medicine;
         const main = form.querySelector('[name="satuan_utama"]')?.value || '';
         const rows = Array.from(form.querySelectorAll('[data-satuan-kecil]')).filter(row => !row.disabled);
-        const base = rows.find(row => preferred.includes(row.value))?.value || rows[0]?.value || main;
+        const base = preferred.map(candidate => rows.find(row => row.value === candidate)?.value).find(Boolean) || rows[0]?.value || main;
         denominator.value = base.toUpperCase();
-        const supported = solid.includes(denominator.value);
-        enabled.disabled = !supported;
-        guidance.textContent = medicine && !supported ? 'Pilih satuan dasar TABLET, KAPLET, atau KAPSUL untuk mengisi kekuatan obat.' : '';
+        const supported = medicine && supportedUnits.includes(denominator.value);
+        if (!supported) {
+            value.value = '';
+            unit.value = '';
+            enabled.checked = false;
+        }
+        section.disabled = !supported;
     };
     form.addEventListener('change', refresh);
     form.addEventListener('click', () => setTimeout(refresh, 0));

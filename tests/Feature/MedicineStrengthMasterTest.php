@@ -76,6 +76,56 @@ class MedicineStrengthMasterTest extends TestCase
         $this->assertTrue(app(MedicineStrengthService::class)->eligible($item));
     }
 
+    public function test_only_tablet_kaplet_and_kapsul_base_units_accept_structured_strength(): void
+    {
+        foreach (['tablet', 'kaplet', 'kapsul'] as $unit) {
+            $name = 'Strength '.$unit;
+            $this->post(route('admin.items.store'), ['nama_item' => $name, 'tipe_item' => 'obat',
+                'harga_default' => '1000', 'stok' => 10, 'is_active' => 1, 'satuan_utama' => $unit,
+                'strength_value' => '500', 'strength_unit' => 'mg', 'dose_calculation_enabled' => 1])
+                ->assertSessionHasNoErrors();
+            $item = Item::where('nama_item', $name)->sole();
+            $this->assertSame(strtoupper($unit), $item->strength_denominator_unit);
+            $this->assertTrue($item->dose_calculation_enabled);
+            $this->get(route('admin.items.edit', $item))->assertSee('data-strength-supported="1"', false);
+        }
+    }
+
+    public function test_unsupported_units_normalize_crafted_strength_payload_and_supported_to_unsupported_edit_clears_it(): void
+    {
+        foreach (['botol', 'strip'] as $unit) {
+            $name = 'Unsupported '.$unit;
+            $this->post(route('admin.items.store'), ['nama_item' => $name, 'tipe_item' => 'obat',
+                'harga_default' => '1000', 'stok' => 10, 'is_active' => 1, 'satuan_utama' => $unit,
+                'strength_value' => '500', 'strength_unit' => 'mg', 'dose_calculation_enabled' => 1])
+                ->assertSessionHasNoErrors();
+            $item = Item::where('nama_item', $name)->sole();
+            $this->assertNull($item->strength_value);
+            $this->assertNull($item->strength_unit);
+            $this->assertNull($item->strength_denominator_unit);
+            $this->assertFalse($item->dose_calculation_enabled);
+            $this->get(route('admin.items.edit', $item))
+                ->assertSee('data-strength-supported="0"', false)
+                ->assertSee('data-strength-section', false);
+        }
+
+        $item = Item::findOrFail('OBT039');
+        $this->put(route('admin.items.update', $item), $this->payload($item, ['satuan_utama' => 'botol']))
+            ->assertSessionHasNoErrors();
+        $item->refresh();
+        $this->assertNull($item->strength_value);
+        $this->assertNull($item->strength_unit);
+        $this->assertNull($item->strength_denominator_unit);
+        $this->assertFalse($item->dose_calculation_enabled);
+        $this->put(route('admin.items.update', $item), $this->payload($item, [
+            'satuan_utama' => 'tablet', 'strength_value' => '250', 'strength_unit' => 'MG', 'dose_calculation_enabled' => 1,
+        ]))
+            ->assertSessionHasNoErrors();
+        $this->assertSame('250.000000', $item->fresh()->strength_value);
+        $this->assertTrue($item->fresh()->dose_calculation_enabled);
+        $this->get(route('admin.items.edit', $item))->assertSee('data-strength-supported="1"', false);
+    }
+
     public static function invalidStrengths(): array
     {
         return [
@@ -102,13 +152,14 @@ class MedicineStrengthMasterTest extends TestCase
         $this->assertSame($before, $item->fresh()->getAttributes());
     }
 
-    public function test_non_solid_and_non_medicine_cannot_be_configured(): void
+    public function test_unsupported_and_non_medicine_payload_cannot_enable_structured_strength(): void
     {
         foreach (['OBT003', 'OBT001', 'JSA010', 'ITM002'] as $id) {
             $item = Item::findOrFail($id);
             $this->put(route('admin.items.update', $item), $this->payload($item, [
                 'strength_value' => '500', 'strength_unit' => 'MG', 'dose_calculation_enabled' => 1,
-            ]))->assertSessionHasErrors();
+            ]))->assertSessionHasNoErrors();
+            $this->assertNull($item->fresh()->strength_value);
             $this->assertFalse($item->fresh()->dose_calculation_enabled);
         }
     }
@@ -153,17 +204,29 @@ class MedicineStrengthMasterTest extends TestCase
     }
 
     #[DataProvider('mutationRoles')]
-    public function test_enabled_item_blocks_inactivation_type_change_and_atomic_bulk_status_change(string $role): void
+    public function test_enabled_item_blocks_inactivation_and_atomic_bulk_status_change(string $role): void
     {
         $this->actingAs(User::where('role', 'admin')->sole());
         $item = Item::findOrFail('OBT039');
         $this->post(route($role.'.items.toggle', $item))->assertSessionHasErrors();
         $this->assertTrue($item->fresh()->is_active);
-        $this->put(route($role.'.items.update', $item), $this->payload($item, ['tipe_item' => 'lainnya']))->assertSessionHasErrors();
-        $this->assertSame('obat', $item->fresh()->tipe_item);
         $this->post(route($role.'.items.bulk-toggle'), ['ids' => ['OBT002', 'OBT039'], 'items' => ['OBT002', 'OBT039'], 'action' => 'deactivate'])->assertSessionHasErrors();
         $this->assertTrue(Item::findOrFail('OBT002')->is_active);
         $this->assertTrue($item->fresh()->is_active);
+    }
+
+    #[DataProvider('mutationRoles')]
+    public function test_changing_supported_medicine_to_nonmedicine_clears_structured_strength(string $role): void
+    {
+        $item = Item::findOrFail('OBT039');
+        $this->put(route($role.'.items.update', $item), $this->payload($item, ['tipe_item' => 'lainnya']))
+            ->assertSessionHasNoErrors();
+        $item->refresh();
+        $this->assertSame('lainnya', $item->tipe_item);
+        $this->assertNull($item->strength_value);
+        $this->assertNull($item->strength_unit);
+        $this->assertNull($item->strength_denominator_unit);
+        $this->assertFalse($item->dose_calculation_enabled);
     }
 
     public function test_disabling_then_inactivation_is_explicit_and_legacy_items_remain_valid(): void
@@ -210,13 +273,9 @@ class MedicineStrengthMasterTest extends TestCase
         $item = $item->fresh();
         $item->update(['is_active' => true]);
         ItemUnit::create(['id_item' => $item->id_item, 'satuan_id' => Satuan::where('kode', 'kaplet')->value('id'), 'factor_to_base' => 1, 'is_default' => false]);
-        try {
-            $service->saveAdminInput($item, ['strength_value' => '4', 'strength_unit' => 'MG', 'dose_calculation_enabled' => true]);
-            $this->fail('Ambiguous base accepted');
-        } catch (ValidationException) {
-            $this->assertNull($item->fresh()->strength_value);
-            $this->assertFalse($service->eligible($item->fresh()));
-        }
+        $service->saveAdminInput($item, ['strength_value' => '4', 'strength_unit' => 'MG', 'dose_calculation_enabled' => true]);
+        $this->assertNull($item->fresh()->strength_value);
+        $this->assertFalse($service->eligible($item->fresh()));
     }
 
     public function test_admin_form_is_medicine_only_and_does_not_submit_a_denominator(): void
@@ -227,7 +286,8 @@ class MedicineStrengthMasterTest extends TestCase
         $this->assertStringContainsString('data-strength-denominator readonly', $html);
         $this->assertStringNotContainsString('name="strength_denominator_unit"', $html);
         $html = $this->get(route('admin.items.edit', 'JSA010'))->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('/data-strength-section\s+hidden disabled/', $html);
+        $this->assertMatchesRegularExpression('/<fieldset[^>]*data-strength-section[^>]*disabled/', $html);
+        $this->assertDoesNotMatchRegularExpression('/type="checkbox"[^>]*data-strength-enabled[^>]*checked/', $html);
     }
 
     public function test_migration_rolls_back_and_reapplies_without_touching_legacy_item_values(): void
