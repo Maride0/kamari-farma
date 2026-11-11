@@ -118,7 +118,9 @@
                         $itemName = 'Konsultasi dengan '.$dokter->user->name;
                     }
                 @endphp
-                <tr><td>{{ $index + 1 }}</td><td>{{ $itemName }}@if ((string) $detail->id_item === 'JSA001' && $dokter?->nomor_izin_praktik)<span class="service-detail">SIP: {{ $dokter->nomor_izin_praktik }}</span>@endif</td><td>{{ $detail->qty }}</td><td>{{ $detail->satuan_snapshot ?? $detail->item?->satuan ?? '-' }}</td><td>{{ $fmt($detail->harga_satuan) }}</td><td>{{ $fmt($detail->subtotal) }}</td></tr>
+                <tr><td>{{ $index + 1 }}</td><td>{{ $itemName }}@if ((string) $detail->id_item === 'JSA001' && $dokter?->nomor_izin_praktik)<span class="service-detail">SIP: {{ $dokter->nomor_izin_praktik }}</span>@endif</td><td>{{ $detail->qty }}</td><td>{{ ($detail->item_type_snapshot ?? $detail->item?->tipe_item) === 'jasa'
+                    ? (trim((string) $detail->satuan_snapshot) !== '' ? $detail->satuan_snapshot : '-')
+                    : ($detail->satuan_snapshot ?? $detail->item?->satuan ?? '-') }}</td><td>{{ $fmt($detail->harga_satuan) }}</td><td>{{ $fmt($detail->subtotal) }}</td></tr>
             @empty
                 <tr><td colspan="6" class="muted">Tidak ada item.</td></tr>
             @endforelse

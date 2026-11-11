@@ -79,8 +79,13 @@
                                 <span class="inline-flex items-center rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-800">Sedang Diperiksa</span>
                             @elseif ($registration?->queue_status === \App\Models\VisitRegistration::QUEUE_CALLED && $registration->isInOpenSession())
                                 <span class="inline-flex items-center rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">Dipanggil · Mulai dari Antrean</span>
-                            @elseif ($registration && ! $registration->isInOpenSession())
-                                <span class="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">Sesi Berakhir</span>
+                            @elseif ($registration && ($sessionError = app(\App\Services\DoctorScheduleService::class)->registrationSessionError($registration)) !== null)
+                                <span class="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{{ match ($sessionError) {
+                                    \App\Services\DoctorScheduleService::CONFLICT_MESSAGE => 'Konflik Sesi · Hubungi Admin',
+                                    'Sesi praktik belum mulai.' => 'Sesi Belum Mulai',
+                                    'Sesi praktik sudah selesai.' => 'Sesi Berakhir',
+                                    default => 'Sesi Tidak Tersedia',
+                                } }}</span>
                             @else
                                 <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">Menunggu Dipanggil</span>
                             @endif

@@ -16,6 +16,7 @@ class ItemMaterialController extends Controller
         $items = Item::query()
             ->where('is_active', true)
             ->where('tipe_item', 'lainnya')
+            ->where('id_item', 'not like', 'JSA%')
             ->when($query !== '', fn ($builder) => $builder->where('nama_item', 'like', '%'.$query.'%'))
             ->orderBy('nama_item')
             ->limit(50)
@@ -29,9 +30,9 @@ class ItemMaterialController extends Controller
                 }
 
                 return [
-                'id_item' => $item->id_item,
-                'nama_item' => $item->nama_item,
-                'satuan' => $unit,
+                    'id_item' => $item->id_item,
+                    'nama_item' => $item->nama_item,
+                    'satuan' => $unit,
                 ];
             })
             ->filter()

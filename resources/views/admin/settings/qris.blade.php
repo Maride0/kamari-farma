@@ -21,7 +21,7 @@
                         <p class="text-xs text-slate-500">Pengaturan biaya MDR QRIS.</p>
                     </div>
                 </div>
-                <form method="POST" action="{{ route('admin.settings.update') }}" class="space-y-4">
+                <form data-numeric-wheel-guard method="POST" action="{{ route('admin.settings.update') }}" class="space-y-4">
                     @csrf
                     <input type="hidden" name="section" value="qris" />
                     <div>

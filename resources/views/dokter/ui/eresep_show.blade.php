@@ -60,7 +60,7 @@
     @endif
 
     @if ($editable)
-        <form id="eresep-form" class="space-y-6" method="POST" action="{{ route('dokter.ui.eresep.update', $eresep) }}">
+        <form data-numeric-wheel-guard id="eresep-form" class="space-y-6" method="POST" action="{{ route('dokter.ui.eresep.update', $eresep) }}">
             @csrf
             @method('PUT')
             <input type="hidden" name="ordinary_items_submitted" value="1">
@@ -248,7 +248,7 @@
             </div>
 
             @foreach ($eresep->racikans as $racikan)
-                <form method="POST" action="{{ route('dokter.ui.eresep.racikan.update', [$eresep, $racikan]) }}" class="racikan-form rounded-lg border border-slate-200 bg-slate-50 p-4" data-racikan-form data-racikan-id="{{ $racikan->id_racikan }}">
+                <form method="POST" action="{{ route('dokter.ui.eresep.racikan.update', [$eresep, $racikan]) }}" class="racikan-form rounded-lg border border-slate-200 bg-slate-50 p-4" data-numeric-wheel-guard data-racikan-form data-racikan-id="{{ $racikan->id_racikan }}">
                     @csrf
                     @method('PUT')
                     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -284,7 +284,9 @@
                             @endforeach
                         </div>
                     </div>
+                    <p data-racikan-cancel-status role="status" class="mt-3 text-xs text-slate-600"></p>
                     <div class="mt-4 flex items-center justify-end gap-2">
+                        <button type="button" data-cancel-racikan-changes class="inline-flex items-center rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Batalkan Perubahan</button>
                         <button type="submit" class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Simpan Racikan</button>
                     </div>
                 </form>
@@ -297,7 +299,7 @@
 
             <details data-add-racikan>
                 <summary class="cursor-pointer text-sm font-semibold text-blue-700">+ Tambah Racikan</summary>
-            <form method="POST" action="{{ route('dokter.ui.eresep.racikan.store', $eresep) }}" class="mt-3 rounded-lg border-2 border-dashed border-slate-300 p-4" data-racikan-form>
+            <form method="POST" action="{{ route('dokter.ui.eresep.racikan.store', $eresep) }}" class="mt-3 rounded-lg border-2 border-dashed border-slate-300 p-4" data-numeric-wheel-guard data-racikan-form>
                 @csrf
                 <h3 class="text-sm font-semibold text-slate-900">Tambah Racikan</h3>
                 <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -761,7 +763,12 @@
                 const ordinary = document.getElementById('eresep-form');
                 const racikans = Array.from(document.querySelectorAll('[data-racikan-form]'));
                 const fingerprint = form => JSON.stringify(Array.from(new FormData(form).entries()));
-                const baseline = new Map(racikans.map(form => [form, fingerprint(form)]));
+                const persistedForms = new Map(racikans.filter(form => form.dataset.racikanId).map(form => {
+                    const snapshot = form.cloneNode(true);
+                    snapshot.reset();
+                    return [form, snapshot];
+                }));
+                const baseline = new Map(racikans.map(form => [form, fingerprint(persistedForms.get(form) || form)]));
                 const feedback = document.getElementById('draft-action-error');
                 let busy = false;
                 const showError = message => {
@@ -769,16 +776,32 @@
                     feedback.classList.remove('hidden');
                     feedback.scrollIntoView({block: 'center'});
                 };
-                const dirtyOthers = (form, deletingId) => racikans.some(other =>
+                const dirtyOthers = (form, deletingId) => racikans.filter(other =>
                     other !== form && (!deletingId || other.dataset.racikanId !== deletingId) && fingerprint(other) !== baseline.get(other));
+                const labels = forms => forms.map(form => {
+                    const name = (persistedForms.get(form) || form).querySelector('[name="nama_racikan"]')?.value || 'Racikan baru';
+                    return form.dataset.racikanId ? `“${name}” (${form.dataset.racikanId})` : `“${name}”`;
+                }).join(', ');
+                persistedForms.forEach((snapshot, form) => {
+                    // Delegate to the stable form: its restored children need fresh clinical handlers.
+                    form.addEventListener('click', event => {
+                        if (!event.target.closest('[data-cancel-racikan-changes]') || busy) return;
+                        form.replaceChildren(...snapshot.cloneNode(true).childNodes);
+                        form.dispatchEvent(new Event('racikan:restored'));
+                        form.querySelector('[data-racikan-cancel-status]').textContent = 'Perubahan racikan ini dibatalkan. Perubahan racikan lain tetap tersedia.';
+                        feedback.textContent = '';
+                        feedback.classList.add('hidden');
+                    });
+                });
                 const actions = [...racikans, ...document.querySelectorAll('[data-racikan-delete]')];
                 actions.forEach(form => form.addEventListener('submit', async event => {
                     event.preventDefault();
                     // Confirm deletion before submitting either draft or racikan changes.
                     if (form.dataset.racikanDelete && !confirm('Hapus racikan ini?')) return;
                     if (busy) return;
-                    if (dirtyOthers(form, form.dataset.racikanDelete)) {
-                        showError('Simpan atau batalkan perubahan racikan lain terlebih dahulu.');
+                    const others = dirtyOthers(form, form.dataset.racikanDelete);
+                    if (others.length) {
+                        showError(`Perubahan belum disimpan pada ${labels(others)}. Gunakan “Batalkan Perubahan” pada racikan tersebut sebelum menyimpan ini, atau batalkan perubahan ini lalu simpan racikan lainnya. Tidak ada perubahan yang dibuang otomatis.`);
                         return;
                     }
                     if (!ordinary.reportValidity() || !form.reportValidity()) return;
@@ -812,9 +835,10 @@
                 }));
                 [ordinary, document.getElementById('eresep-finalize-form')].forEach(form => {
                     form?.addEventListener('submit', event => {
-                        if (dirtyOthers(null, undefined)) {
+                        const dirty = dirtyOthers(null, undefined);
+                        if (dirty.length) {
                             event.preventDefault();
-                            showError('Simpan atau batalkan semua perubahan racikan sebelum menyimpan atau memfinalisasi resep.');
+                            showError(`Simpan atau batalkan perubahan pada ${labels(dirty)} sebelum menyimpan atau memfinalisasi resep. Jika beberapa racikan berubah, gunakan “Batalkan Perubahan” pada racikan lain agar satu racikan dapat disimpan tanpa membuang edit lainnya.`);
                         }
                     });
                 });

@@ -72,13 +72,23 @@ test('a dirty second editor blocks finalization independently', () => {
     assert.equal(api.guardFinalization(event(), null), false);
 });
 
-test('RME wiring guards before field cloning and adds the shared placeholder immediately', () => {
+test('RME material rows wait for a selected service, use delegated removal, and load eligible options', () => {
     const view = readFileSync(new URL('../../resources/views/dokter/ui/rme_show.blade.php', import.meta.url), 'utf8');
-    assert.match(view, /rowsContainer\.appendChild\(row\);\s*var placeholder = document\.getElementById\('unsaved-material-row-template'\);\s*if \(placeholder\) rowsContainer\.appendChild\(placeholder\.content\.cloneNode\(true\)\)/);
-    assert.ok(view.indexOf('guardFinalization(event,') < view.indexOf("finalizeForm.querySelectorAll('input[data-clone]')"));
-    assert.match(view, /finalizeForm\.appendChild\(hidden\);\s*}\);\s*}, true\)/);
-    assert.match(view, /materialState\.saved\(savedRevision\)/);
-    assert.match(view, /materialState\.finishSave\(\)/);
+    assert.match(view, /data-material-hint>Pilih layanan terlebih dahulu\./);
+    assert.match(view, /if \(!serviceSelect \|\| !serviceSelect\.value\) return;/);
+    assert.match(view, /syncMaterialAvailability\(select\.closest\('\.layanan-row'\), false\)/);
+    assert.match(view, /rows\.addEventListener\('click'/);
+    assert.match(view, /window\.KamariRmeMaterialUi\.loadItems\(select\)/);
+    assert.match(view, /Tidak ada bahan\/barang aktif/);
+    assert.match(view, /Bahan tidak dapat dimuat/);
     const scripts = [...view.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     for (const script of scripts) new vm.Script(script[1]);
+});
+
+test('RME material quantity step follows the selected discrete or measured unit', () => {
+    const view = readFileSync(new URL('../../resources/views/dokter/ui/rme_show.blade.php', import.meta.url), 'utf8');
+    assert.match(view, /data-discrete-material-units='@json\(\\App\\Services\\RmeLayananMaterialService::DISCRETE_MATERIAL_UNIT_CODES\)'/);
+    assert.match(view, /var discrete = discreteUnits\.includes\(String\(unitCode\)\.trim\(\)\.toLowerCase\(\)\);\s*if \(quantity\) \{\s*quantity\.step = discrete \? '1' : '0\.001';\s*quantity\.min = discrete \? '1' : '0\.001';/);
+    assert.match(view, /window\.KamariRmeMaterialUi\.updateUnit\(select\)/);
+    assert.match(view, /data-material-qty/);
 });

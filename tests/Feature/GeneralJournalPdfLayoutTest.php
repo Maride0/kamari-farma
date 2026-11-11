@@ -17,12 +17,12 @@ class GeneralJournalPdfLayoutTest extends TestCase
         foreach (['Jenis Jurnal:', 'Pasien:', 'Dokter:', 'No. Transaksi:', 'Tanggal Pembayaran:', 'Invoice / Order:'] as $metadata) {
             $this->assertStringNotContainsString($metadata, $admin);
         }
-        foreach (['display: table-header-group', 'display: table-row-group', 'page-break-after: avoid',
-            'break-after: avoid', 'page-break-inside: avoid', 'break-inside: avoid', '@page :first',
+        foreach (['display: table-header-group', 'display: table-row-group', 'page-break-inside: avoid', 'break-inside: avoid', '@page :first',
             '@page { margin: 32mm 12mm 18mm; }', 'border: 1px solid #555', 'background: #eee',
             'Tanggal', 'Keterangan', 'Akun', 'Referensi', 'Debit', 'Kredit', 'Periode: 01/10/2026 s/d 31/10/2026'] as $text) {
             $this->assertStringContainsString($text, $admin);
         }
+        $this->assertStringNotContainsString('page-break-after: avoid', $admin);
         $this->assertSame(1, substr_count($admin, 'class="report-header facility-header"'));
         $this->assertSame(1, substr_count($admin, '<thead>'));
         $this->assertSame(18, substr_count($admin, '<tbody class="journal-group">'));
@@ -32,7 +32,7 @@ class GeneralJournalPdfLayoutTest extends TestCase
         $this->assertStringNotContainsString('text/php', $admin);
     }
 
-    public function test_three_page_render_preserves_existing_display_order_and_small_journal_groups(): void
+    public function test_multipage_render_preserves_existing_display_order_and_all_journal_rows(): void
     {
         $document = self::document();
         $before = serialize($document);
@@ -57,7 +57,7 @@ class GeneralJournalPdfLayoutTest extends TestCase
                 $position = strpos($all, $token);
                 $this->assertGreaterThan($previous, $position);
                 $previous = $position;
-                $this->assertSame($headerPage, $this->pageWith($pages, $token));
+                $this->assertGreaterThanOrEqual($headerPage, $this->pageWith($pages, $token));
             }
             foreach (['Tanggal', 'Keterangan', 'Akun', 'Referensi', 'Debit', 'Kredit'] as $column) {
                 $this->assertStringContainsString($column, $pages[$headerPage]);
@@ -141,10 +141,10 @@ class GeneralJournalPdfLayoutTest extends TestCase
         $headers = (new \DOMXPath($dom))->query('//thead/tr/th');
         $this->assertSame(['Tanggal', 'Referensi', 'Keterangan', 'Akun', 'Debit', 'Kredit'],
             array_map(fn ($node) => trim($node->textContent), iterator_to_array($headers)));
-        foreach (['05/10/2026', 'TRX-000003', 'Penjualan', 'Pasien Uji', 'Dokter Uji', 'Tunai', '111 — Kas / Bank'] as $text) {
+        foreach (['05/10/2026', 'TRX-000003', 'Penjualan', 'Dokter Uji', 'Tunai', '111 — Kas / Bank'] as $text) {
             $this->assertStringContainsString($text, $html);
         }
-        foreach (['PAY-SECRET', 'MIDTRANS', 'PROVIDER', 'INVOICE-SECRET', 'Berhasil', 'ref_type', 'ref_id'] as $text) {
+        foreach (['Pasien Uji', 'PAY-SECRET', 'MIDTRANS', 'PROVIDER', 'INVOICE-SECRET', 'Berhasil', 'ref_type', 'ref_id'] as $text) {
             $this->assertStringNotContainsString($text, $html);
         }
         $this->assertSame($before, serialize($document));
@@ -198,6 +198,58 @@ class GeneralJournalPdfLayoutTest extends TestCase
         $this->assertStringNotContainsString('Jenis:', implode(' ', $drawn));
     }
 
+    public function test_groups_use_remaining_page_space_with_reference_on_every_continuation_page(): void
+    {
+        $document = self::document();
+        [$pdf, $pages] = $this->renderPages($document);
+        $split = false;
+        foreach (range(1, 18) as $group) {
+            $suffix = str_pad((string) $group, 3, '0', STR_PAD_LEFT);
+            $first = $this->pageWith($pages, 'ENTRY-'.$suffix.'-1 END');
+            $last = $this->pageWith($pages, 'ENTRY-'.$suffix.'-4 END');
+            $this->assertSame($first, $this->pageWith($pages, 'GROUP-'.$suffix));
+            foreach (range($first, $last) as $page) {
+                $this->assertStringContainsString('GROUP-'.$suffix, $pages[$page]);
+            }
+            $split = $split || $first !== $last;
+        }
+        $this->assertTrue($split, 'Rows may use remaining space rather than move the complete group.');
+        $this->assertSame(18, substr_count(implode(' ', $pages), 'Penyesuaian'));
+        $chainedHtml = str_replace('</style>', '.group-continue { page-break-after: avoid; }</style>',
+            view('admin.laporan.jurnal-umum-pdf', $document)->render());
+        $chained = app('dompdf.wrapper')->setPaper('A4', 'portrait')->loadHTML($chainedHtml);
+        $chained->render();
+        $this->assertLessThanOrEqual($chained->getDomPDF()->getCanvas()->get_page_count(), count($pages));
+    }
+
+    public function test_large_negative_and_decimal_amounts_and_totals_are_unbroken_and_inside_page(): void
+    {
+        $document = self::document(1, 2);
+        $document['entriesByGroup']['adjustment|GROUP-001'][0]['debit'] = -123456789012345.25;
+        $document['entriesByGroup']['adjustment|GROUP-001'][1]['kredit'] = -123456789012345.25;
+        [$pdf, $pages] = $this->renderPages($document);
+        $all = implode(' ', $pages);
+        $this->assertSame(4, substr_count($all, 'Rp -123.456.789.012.345,25'));
+        $this->assertStringContainsString('Jumlah Rp -123.456.789.012.345,25 Rp -123.456.789.012.345,25', $all);
+    }
+
+    public function test_long_account_and_description_continuations_retain_reference_and_heading_with_first_row(): void
+    {
+        $document = self::document(1, 2);
+        $document['entriesByGroup']['adjustment|GROUP-001'][0]['nama_akun'] = str_repeat('Nama akun historis panjang ', 200).'LASTACCOUNT';
+        $document['entriesByGroup']['adjustment|GROUP-001'][0]['display_keterangan'] = str_repeat('Deskripsi historis panjang ', 200).'LASTDESCRIPTION';
+        [$pdf, $pages] = $this->renderPages($document);
+        $this->assertGreaterThan(1, count($pages));
+        foreach ($pages as $page) {
+            if (str_contains($page, 'historis')) {
+                $this->assertStringContainsString('GROUP-001', $page);
+            }
+        }
+        $this->assertSame($this->pageWith($pages, 'Penyesuaian'), $this->pageWith($pages, '111'));
+        $this->assertStringContainsString('LASTACCOUNT', implode(' ', $pages));
+        $this->assertStringContainsString('LASTDESCRIPTION', implode(' ', $pages));
+    }
+
     private function renderPages(array $document, string $view = 'admin.laporan.jurnal-umum-pdf'): array
     {
         $pdf = app(GeneralJournalPdfLayout::class)->render($view, $document);
@@ -214,8 +266,20 @@ class GeneralJournalPdfLayoutTest extends TestCase
                     $page = $canvas->get_page_number();
                     $pages[$page] = ($pages[$page] ?? '').$frame->get_node()->nodeValue.' ';
                     $position = $frame->get_position();
+                    $parent = $frame->get_node()->parentNode;
+                    if ($parent instanceof \DOMElement && in_array($parent->getAttribute('class'), ['col-debit', 'col-kredit'], true)
+                        && str_starts_with(trim($frame->get_node()->nodeValue), 'Rp')) {
+                        // A whole currency value must be a single rendered text frame.
+                        $this->assertMatchesRegularExpression('/^Rp -?[0-9.,]+$/', trim($frame->get_node()->nodeValue));
+                        $this->assertGreaterThanOrEqual(12 * 72 / 25.4, $position['x']);
+                        $this->assertLessThanOrEqual($canvas->get_width() - 12 * 72 / 25.4,
+                            $position['x'] + $frame->get_margin_width());
+                    }
                     $this->assertGreaterThanOrEqual(0, $position['y']);
-                    $this->assertLessThanOrEqual($canvas->get_height() - 30, $position['y'] + $frame->get_margin_height());
+                    $this->assertLessThanOrEqual($canvas->get_height() - 18 * 72 / 25.4, $position['y'] + $frame->get_margin_height());
+                    if ($page > 1) {
+                        $this->assertGreaterThanOrEqual(32 * 72 / 25.4, $position['y']);
+                    }
                 }
             }],
         ]);

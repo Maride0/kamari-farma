@@ -15,7 +15,7 @@
             </div>
 
             <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <form method="POST" action="{{ route('admin.settings.update') }}" class="space-y-6">
+                <form data-numeric-wheel-guard method="POST" action="{{ route('admin.settings.update') }}" class="space-y-6">
                     @csrf
                     <input type="hidden" name="section" value="fee-dokter" />
                     <div>

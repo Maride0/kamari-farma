@@ -4,11 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Dokter;
 use App\Models\Item;
+use App\Models\ItemUnit;
 use App\Models\Pasien;
 use App\Models\Rme;
 use App\Models\RmeLayanan;
 use App\Models\RmeLayananMaterial;
-use App\Models\ItemUnit;
 use App\Models\Satuan;
 use App\Services\RmeLayananMaterialService;
 use App\Services\RmeService;
@@ -28,18 +28,18 @@ class RmeLayananMaterialTest extends TestCase
         $service = app(RmeLayananMaterialService::class);
 
         $this->assertCount(0, $service->replaceMaterials($layanan, $doctor, []));
-        $syringe = $this->item('MAT-SYRINGE', 'Syringe', 'lainnya', true, 'tablet');
+        $syringe = $this->item('MAT-SYRINGE', 'Syringe', 'lainnya', true, 'pcs');
         $solution = $this->item('MAT-SOLUTION', 'Solution', 'lainnya', true, 'ml');
 
         $rows = $service->replaceMaterials($layanan, $doctor, [
-            ['id_item' => $syringe->id_item, 'nama_item_snapshot' => 'Spoofed name', 'qty' => '0.5', 'satuan_snapshot' => 'tablet'],
+            ['id_item' => $syringe->id_item, 'nama_item_snapshot' => 'Spoofed name', 'qty' => '1', 'satuan_snapshot' => 'tablet'],
             ['id_item' => $solution->id_item, 'qty' => '2.500', 'satuan_snapshot' => 'mL'],
         ]);
 
         $this->assertCount(2, $rows);
         $this->assertSame(1, $rows[0]->urutan);
         $this->assertSame(2, $rows[1]->urutan);
-        $this->assertSame('0.500', (string) $rows[0]->qty);
+        $this->assertSame('1.000', (string) $rows[0]->qty);
         $this->assertSame('2.500', (string) $rows[1]->qty);
         $this->assertSame('ml', $rows[1]->satuan_snapshot);
         $this->assertSame('Syringe', $rows[0]->nama_item_snapshot);
@@ -83,7 +83,7 @@ class RmeLayananMaterialTest extends TestCase
             'rme_layanan_id' => $layanan->id,
             'id_item' => $legacy->id_item,
             'nama_item_snapshot' => 'Legacy Snapshot',
-            'qty' => '1.000',
+            'qty' => '0.500',
             'satuan_snapshot' => 'tablet',
             'urutan' => 1,
         ]);

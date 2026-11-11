@@ -84,7 +84,18 @@
                         <tbody class="divide-y divide-slate-100 text-slate-700">
                             @forelse ($transactions as $trx)
                                 <tr>
-                                    <td class="px-4 py-3 font-semibold">{{ $trx->dokter?->user?->name ?? '-' }}</td>
+                                    <td class="px-4 py-3 font-semibold">
+                                        @if ($trx->sisa_honor > 0)
+                                            <button type="button" data-open-honor-details
+                                                data-dokter-id="{{ $trx->dokter_id }}"
+                                                data-reconciliation-id="honor-card-{{ $loop->index }}"
+                                                data-dokter-name="{{ $trx->dokter?->user?->name ?? '-' }}"
+                                                aria-haspopup="dialog" aria-controls="honor-detail-modal"
+                                                class="rounded text-left text-blue-700 underline decoration-blue-300 underline-offset-4 hover:text-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600">{{ $trx->dokter?->user?->name ?? '-' }}</button>
+                                        @else
+                                            {{ $trx->dokter?->user?->name ?? '-' }}
+                                        @endif
+                                    </td>
                                     <td class="px-4 py-3 text-right">Rp {{ number_format($trx->honor_timbul, 0, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-right">Rp {{ number_format($trx->honor_dibayar, 0, ',', '.') }}</td>
                                     <td class="px-4 py-3 text-right">Rp {{ number_format($trx->sisa_honor, 0, ',', '.') }}</td>
@@ -94,17 +105,28 @@
                                         </span>
                                     </td>
                                     <td class="px-4 py-3 text-right">
-                                        <button
-                                            type="button"
-                                            data-open-settlement
-                                            data-dokter-id="{{ $trx->dokter_id }}"
-                                            data-reconciliation-id="honor-card-{{ $loop->index }}"
-                                            data-can-pay="{{ $trx->sisa_honor > 0 && ! $trx->settlement_blocked ? 'true' : 'false' }}"
-                                            data-dokter-name="{{ $trx->dokter?->user?->name ?? '-' }}"
-                                            class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                                        >
-                                            {{ $trx->sisa_honor > 0 && ! $trx->settlement_blocked ? 'Bayar Honor Bulan Ini' : 'Lihat Rincian' }}
-                                        </button>
+                                        @if ($trx->sisa_honor <= 0)
+                                            <button
+                                                type="button"
+                                                data-open-honor-details
+                                                data-dokter-id="{{ $trx->dokter_id }}"
+                                                data-reconciliation-id="honor-card-{{ $loop->index }}"
+                                                data-can-pay="{{ $trx->sisa_honor > 0 && ! $trx->settlement_blocked ? 'true' : 'false' }}"
+                                                data-dokter-name="{{ $trx->dokter?->user?->name ?? '-' }}"
+                                                aria-haspopup="dialog" aria-controls="honor-detail-modal"
+                                                class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                                            >
+                                                Lihat Rincian
+                                            </button>
+                                        @else
+                                            <button type="button" data-open-settlement
+                                                data-dokter-id="{{ $trx->dokter_id }}"
+                                                data-reconciliation-id="honor-card-{{ $loop->index }}"
+                                                data-can-pay="{{ $trx->settlement_blocked ? 'false' : 'true' }}"
+                                                data-dokter-name="{{ $trx->dokter?->user?->name ?? '-' }}"
+                                                @disabled($trx->settlement_blocked)
+                                                class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">Bayar Honor Bulan Ini</button>
+                                        @endif
                                         <template id="honor-card-{{ $loop->index }}">
                                             @include('admin.laporan.partials.doctor-honor-reconciliation', ['card' => $reconciliations[$trx->dokter_id]])
                                         </template>
@@ -128,6 +150,19 @@
     </div>
 </x-admin-layout>
 
+<div id="honor-detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 px-3 sm:px-4" role="dialog" aria-modal="true" aria-labelledby="honor-detail-title">
+    <div class="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-xl bg-white p-4 shadow-xl sm:p-5">
+        <div class="flex items-start justify-between gap-3">
+            <div>
+                <h2 id="honor-detail-title" class="text-sm font-semibold text-slate-800">Rincian Honor Dokter</h2>
+                <p class="mt-1 text-xs text-slate-500"><span data-honor-detail-doctor></span> · {{ $filters['year'] }}-{{ str_pad((string) $filters['month'], 2, '0', STR_PAD_LEFT) }}</p>
+            </div>
+            <button type="button" data-close-honor-details class="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Tutup</button>
+        </div>
+        <div class="mt-4 text-left" data-honor-detail-content></div>
+    </div>
+</div>
+
 <div
     id="fee-settlement-modal"
     data-period-year="{{ $filters['year'] }}"
@@ -137,7 +172,7 @@
     aria-modal="true"
 >
     <div class="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
-        <div class="text-sm font-semibold text-slate-800">Rincian Honor Dokter</div>
+        <div class="text-sm font-semibold text-slate-800">Pembayaran Honor Dokter</div>
         <div class="mt-1 text-xs text-slate-500">Menampilkan rincian transaksi yang menjadi dasar perhitungan honor dokter pada periode yang dipilih.</div>
         <form method="POST" action="{{ route('admin.laporan.jasa-dokter.cairkan') }}" class="mt-4 space-y-3">
             @csrf
@@ -236,6 +271,33 @@
 
 <script>
     (function () {
+        const detailModal = document.getElementById('honor-detail-modal');
+        let detailTrigger = null;
+        const closeDetailModal = () => {
+            detailModal?.classList.add('hidden');
+            detailModal?.classList.remove('flex');
+            detailTrigger?.focus();
+        };
+        document.querySelectorAll('[data-open-honor-details]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const template = document.getElementById(button.dataset.reconciliationId);
+                if (!detailModal || !template) return;
+                detailTrigger = button;
+                detailModal.querySelector('[data-honor-detail-doctor]').textContent = button.dataset.dokterName ?? '-';
+                detailModal.querySelector('[data-honor-detail-content]').replaceChildren(template.content.cloneNode(true));
+                detailModal.classList.remove('hidden');
+                detailModal.classList.add('flex');
+                detailModal.querySelector('[data-close-honor-details]').focus();
+            });
+        });
+        detailModal?.querySelector('[data-close-honor-details]')?.addEventListener('click', closeDetailModal);
+        detailModal?.addEventListener('click', (event) => {
+            if (event.target === detailModal) closeDetailModal();
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && detailModal && !detailModal.classList.contains('hidden')) closeDetailModal();
+        });
+
         const settlementModal = document.getElementById('fee-settlement-modal');
         const settlementButtons = document.querySelectorAll('[data-open-settlement]');
         const closeSettlementButton = settlementModal?.querySelector('[data-close-settlement]');

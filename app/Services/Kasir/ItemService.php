@@ -226,12 +226,35 @@ class ItemService
 
     public function serviceUnitCode(Item $item): string
     {
-        return $item->id_item === RacikanPosComponentService::FEE_ITEM_ID ? 'jasa' : 'layanan';
+        return 'jasa';
     }
 
     public function syncServiceUnit(Item $item): void
     {
         $this->syncItemUnitsFromEquivalence($item, $this->serviceUnitCode($item), []);
+    }
+
+    /** Change the selling default without replacing existing conversion records. */
+    public function selectExistingSellingUnit(Item $item, string $unitCode): void
+    {
+        $unitCode = strtolower(trim($unitCode));
+        $unit = $item->itemUnits()->whereHas('satuan', fn ($query) => $query->where('kode', $unitCode))->first();
+
+        if (! $unit) {
+            if (! $item->itemUnits()->exists() && strtolower((string) $item->satuan) === $unitCode) {
+                return;
+            }
+
+            throw ValidationException::withMessages([
+                'satuan_utama' => 'Satuan utama harus dipilih dari unit yang sudah tersedia pada item ini.',
+            ]);
+        }
+
+        $item->itemUnits()->where('is_default', true)->where('id', '!=', $unit->getKey())->update(['is_default' => false]);
+        if (! $unit->is_default) {
+            $unit->forceFill(['is_default' => true])->save();
+        }
+        $this->syncLegacySatuan($item->refresh());
     }
 
     public function syncItemUnitsFromEquivalence(Item $item, string $utama, array $rows): void

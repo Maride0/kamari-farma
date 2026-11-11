@@ -52,6 +52,8 @@ class AntreanController extends Controller
                 ->values();
         }
 
+        $schedules->primeRegistrationSessions($reservations);
+
         // Queue numbers are scoped to this exact doctor/date/session occurrence;
         // grouping uses the same stored snapshot identity and never renumbers rows.
         $reservationGroups = $reservations

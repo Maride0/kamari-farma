@@ -26,7 +26,7 @@ class SalesReportPdfLayout
                 $color = [0.3, 0.3, 0.3];
                 $indicator = "Halaman {$page} dari {$pages}";
                 if ($page > 1) {
-                    $canvas->text($left, 20, 'LAPORAN PENJUALAN', $font, 8, $color);
+                    $canvas->text($left, 20, 'LAPORAN PENDAPATAN', $font, 8, $color);
                     $canvas->text($left, 33, 'Periode Pembayaran: '.$period, $font, 8, $color);
                     if ($context !== []) {
                         $canvas->text($left, 46, implode(' | ', $context), $font, 8, $color);

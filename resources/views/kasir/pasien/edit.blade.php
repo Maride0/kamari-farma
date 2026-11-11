@@ -54,7 +54,7 @@
                         @enderror
                     </div>
                     <div>
-                        <label class="text-sm font-semibold text-slate-700">NIK (opsional)</label>
+                        <label class="text-sm font-semibold text-slate-700">NIK</label>
                         <input
                             type="text"
                             name="nik"
@@ -106,7 +106,7 @@
                         @enderror
                     </div>
                     <div class="lg:col-span-2">
-                        <label class="text-sm font-semibold text-slate-700">Alamat (opsional)</label>
+                        <label class="text-sm font-semibold text-slate-700">Alamat</label>
                         <textarea
                             name="alamat"
                             rows="3"

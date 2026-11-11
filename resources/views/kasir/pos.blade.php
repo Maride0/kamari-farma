@@ -9,7 +9,7 @@
         $qrisIsInProgress = $qrisFlags['is_in_progress'] ?? false;
         $qrisIsFailed = $qrisFlags['is_failed'] ?? false;
         $isPaid = $selected
-            && ($statusLabel === 'paid'
+            && (($hasSuccessfulPayment ?? false) || $statusLabel === 'paid'
                 || ($qrisStatus && in_array($qrisStatus, $settledStatuses ?? [], true)));
         $isPaidScreen = $isPaidScreen ?? false;
         $isPaid = $isPaid || $isPaidScreen;
@@ -18,7 +18,7 @@
         $cashPaymentDisabled = $paymentActionDisabled || $qrisIsInProgress;
     @endphp
 
-    <div class="px-2 pb-6 sm:px-4 lg:px-6">
+    <div class="px-2 pb-6 sm:px-4 lg:px-6" data-numeric-wheel-guard>
         <div class="grid w-full min-w-0 gap-6 lg:grid-cols-[220px_minmax(0,1fr)_280px] xl:grid-cols-[260px_minmax(0,1fr)_320px] 2xl:grid-cols-[300px_minmax(0,1fr)_340px]">
             <aside class="flex flex-col">
                 <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -50,6 +50,9 @@
                                         </span>
                                     </div>
                                     <div class="mt-2 text-xs text-slate-500">Kasir: {{ $kasirName }}</div>
+                                    @if ($trx->finalized_at)
+                                        <div class="mt-1 text-xs font-medium text-amber-700">Menunggu pembayaran</div>
+                                    @endif
                                 </button>
                             </form>
                         @empty
@@ -101,7 +104,7 @@
                             class="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                             @if ($paymentActionDisabled) disabled @endif
                         >
-                            Bayar <span class="text-xs font-normal opacity-80">(Ctrl + Enter)</span>
+                            <span data-payment-label>{{ $isPaid ? 'Lunas' : ($qrisIsInProgress ? 'Lanjutkan / Cek QRIS' : 'Bayar') }}</span> <span class="text-xs font-normal opacity-80">(Ctrl + Enter)</span>
                         </button>
                     </div>
 
@@ -235,7 +238,7 @@
                                         name="discount_percent"
                                         min="0"
                                         max="100"
-                                        step="0.01"
+                                        step="1"
                                         value="{{ old('discount_percent', $summary['discount_percent'] ?? ($selected?->diskon ?? 0)) }}"
                                         class="w-20 border-0 p-0 text-xs text-slate-700 focus:ring-0"
                                         placeholder="Diskon (%)"
@@ -325,6 +328,21 @@
                                         <input type="hidden" name="id_rme" value="{{ $rme->id_rme }}">
                                         @if ($selectedId)
                                             <input type="hidden" name="selected_transaksi_id" value="{{ $selectedId }}">
+                                        @endif
+                                        @if ($hasFinalEresep)
+                                            <details class="mb-2" data-initial-prescription-quantities>
+                                                <summary class="cursor-pointer text-xs text-teal-800">Jumlah obat yang dibeli</summary>
+                                                <p class="mt-1 text-xs text-slate-500">Pilih jumlah sebelum impor. Resep dokter tetap sama.</p>
+                                                @foreach ($rme->eResep->items as $prescriptionItem)
+                                                    @if ($prescriptionItem->item?->tipe_item === 'obat')
+                                                        <label class="mt-2 block text-xs text-slate-600">
+                                                            {{ $prescriptionItem->nama_item_snapshot ?? $prescriptionItem->item->nama_item }}
+                                                            <span class="block">Diresepkan: {{ $prescriptionItem->qty }} {{ $prescriptionItem->satuan_snapshot ?? $prescriptionItem->item->prescriptionUnitCode() }}</span>
+                                                            <input type="number" name="prescription_quantities[{{ $prescriptionItem->id }}]" min="1" max="{{ $prescriptionItem->qty }}" step="1" required value="{{ old('prescription_quantities.'.$prescriptionItem->id, $prescriptionItem->qty) }}" class="mt-1 w-20 rounded border border-slate-200 px-2 py-1" aria-label="Jumlah dibeli {{ $prescriptionItem->nama_item_snapshot }}">
+                                                        </label>
+                                                    @endif
+                                                @endforeach
+                                            </details>
                                         @endif
                                         <button
                                             type="submit"
@@ -576,14 +594,6 @@
                                 Lanjutkan pembayaran
                             </button>
                             @endif
-                            <button
-                                type="button"
-                                id="qris-status-button"
-                                class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-                                @if (! $selected || $paymentDisabled) disabled @endif
-                            >
-                                Cek Status QRIS
-                            </button>
                         @elseif ($qrisHasPayment && $qrisIsFailed)
                             <div class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-700">
                                 QRIS kadaluarsa/gagal. Silakan buat QRIS baru.
@@ -600,7 +610,6 @@
                             >
                                 Buat QRIS baru
                             </button>
-                            <button type="button" id="qris-status-button" class="mt-2 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm" @if (! $selected || $paymentDisabled) disabled @endif>Cek Status QRIS</button>
                         @else
                             <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-600">
                                 QRIS akan dibuat untuk transaksi ini.
@@ -615,6 +624,7 @@
                                 Buat QRIS
                             </button>
                         @endif
+                        <button type="button" id="qris-status-button" class="mt-2 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60" @if (! $selected || $paymentDisabled || ! $qrisHasPayment) disabled @endif>Cek Status QRIS</button>
                         <div id="qris-result" class="mt-4 hidden rounded-lg border border-slate-200 bg-white px-3 py-3 text-xs text-slate-600"></div>
                     </div>
 
@@ -673,11 +683,31 @@
             const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
             const selectedId = @json($selectedId);
             const totalAmount = @json($summary['total']);
-            const qrisPayment = @json($qrisPayment);
+            let qrisPayment = @json($qrisPayment);
             const paymentDisabled = @json($paymentDisabled);
             const isPaid = @json($isPaid);
-            const isLocked = @json($isLocked);
-            const cartEditingDisabled = @json($cartEditingDisabled);
+            let isLocked = @json($isLocked);
+            let cartEditingDisabled = @json($cartEditingDisabled);
+            let cashWaitingForQris = @json($qrisIsInProgress);
+            let qrisSubmitting = false;
+            const lockForQris = (payment) => {
+                qrisPayment = payment;
+                isLocked = true;
+                cartEditingDisabled = true;
+                cashWaitingForQris = true;
+                document.querySelectorAll('[data-cart-control], [data-manual-unit-select], [data-prescription-qty-form] button, [data-transaction-control="delete"]').forEach(control => {
+                    if ('disabled' in control) control.disabled = true;
+                });
+                if (cashAmount) cashAmount.disabled = true;
+                if (cashPayButton) cashPayButton.disabled = true;
+                if (qrisStatusButton) qrisStatusButton.disabled = false;
+                if (qrisPayButton) {
+                    qrisPayButton.dataset.qrisAction = 'continue';
+                    qrisPayButton.textContent = 'Lanjutkan pembayaran';
+                }
+                const label = openPayment?.querySelector('[data-payment-label]');
+                if (label) label.textContent = 'Lanjutkan / Cek QRIS';
+            };
             let nextItemPage = null;
 
             const qtyForms = document.querySelectorAll('[data-qty-form]');
@@ -705,7 +735,11 @@
                     if (form.dataset.submitting === 'true') return;
                     form.requestSubmit();
                 });
-                form.addEventListener('submit', () => {
+                form.addEventListener('submit', (event) => {
+                    if (cartEditingDisabled) {
+                        event.preventDefault();
+                        return;
+                    }
                     form.dataset.submitting = 'true';
                     window.setTimeout(() => {
                         delete form.dataset.submitting;
@@ -1091,7 +1125,7 @@
             });
 
             cashPayButton?.addEventListener('click', async () => {
-                if (!selectedId || cashSubmitting) return;
+                if (!selectedId || cashSubmitting || paymentDisabled || isPaid || cashWaitingForQris) return;
                 const rawAmount = rupiah.sync(cashAmount, cashAmountRaw);
                 const showCashError = message => {
                     cashPaymentError.textContent = message;
@@ -1121,7 +1155,7 @@
                     showCashError('Status pembayaran belum dapat dipastikan. Periksa transaksi sebelum mencoba lagi.');
                 } finally {
                     cashSubmitting = false;
-                    cashPayButton.disabled = false;
+                    cashPayButton.disabled = paymentDisabled || isPaid || cashWaitingForQris;
                 }
             });
 
@@ -1144,21 +1178,17 @@
                     return;
                 }
                 window.snap.pay(snapToken, {
-                    onSuccess: () => {
-                        if (selectedId) {
-                            window.location.href = `{{ route('kasir.pos.index') }}?paid=${encodeURIComponent(selectedId)}`;
-                            return;
-                        }
-                        window.location.reload();
-                    },
-                    onPending: () => {},
+                    onSuccess: () => syncQrisStatus(),
+                    onPending: () => window.location.reload(),
                     onError: () => showQrisMessage('Gagal memproses QRIS.'),
-                    onClose: () => {},
+                    onClose: () => window.location.reload(),
                 });
             };
 
             const requestQris = () => {
-                if (!selectedId || paymentDisabled) return;
+                if (!selectedId || paymentDisabled || qrisSubmitting) return;
+                qrisSubmitting = true;
+                if (qrisPayButton) qrisPayButton.disabled = true;
                 fetch(`{{ route('kasir.transaksi.pay-qris', '__ID__') }}`.replace('__ID__', selectedId), {
                     method: 'POST',
                     headers: {
@@ -1178,6 +1208,7 @@
                         }
                         const snapToken = payload.snap_token || payload.pembayaran?.snap_token;
                         const redirectUrl = payload.redirect_url;
+                        lockForQris(payload.pembayaran || {snap_token: snapToken, order_id: payload.order_id});
 
                         if (snapToken) {
                             openSnap(snapToken);
@@ -1193,7 +1224,11 @@
                             ? `QRIS dibuat. Order ID: ${payload.order_id}`
                             : 'QRIS dibuat. Silakan cek status.');
                     })
-                    .catch(() => showQrisMessage('Gagal membuat QRIS.'));
+                    .catch(() => showQrisMessage('Status QRIS belum dapat dipastikan. Muat ulang dan gunakan Cek Status QRIS sebelum mencoba lagi.'))
+                    .finally(() => {
+                        qrisSubmitting = false;
+                        if (qrisPayButton) qrisPayButton.disabled = paymentDisabled;
+                    });
             };
 
             qrisPayButton?.addEventListener('click', () => {

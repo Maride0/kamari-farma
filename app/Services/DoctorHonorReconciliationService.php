@@ -52,10 +52,16 @@ class DoctorHonorReconciliationService
             ->get()->groupBy('id_dokter');
 
         $blocked = app(DoctorFeeSettlementService::class)->legacyBlockedDoctors($reportRows->pluck('dokter_id')->all(), $year, $month);
+        $validSettlements = app(DoctorHonorDetailStatusService::class)->annotate(
+            $details->flatten(1), $liabilityCode, $period->toDateString(), $period->endOfMonth()->toDateString(), $blocked
+        );
 
         $settlements = \App\Models\DoctorFeeSettlement::whereIn('doctor_id', $reportRows->pluck('dokter_id'))
             ->where('period_year', $year)->where('period_month', $month)
             ->orderBy('paid_at')->orderBy('id')->get()->groupBy('doctor_id');
+        $settlements->flatten(1)->each(function ($settlement) use ($validSettlements) {
+            $settlement->status_verified = $validSettlements[$settlement->id] ?? false;
+        });
 
         return $reportRows->mapWithKeys(function ($summary) use ($details, $blocked, $settlements) {
             $summary->settlement_blocked = $blocked->contains($summary->dokter_id);
@@ -72,6 +78,14 @@ class DoctorHonorReconciliationService
                 'honor_timbul' => $summary->honor_timbul,
                 'honor_dibayar' => $summary->honor_dibayar,
                 'sisa_honor' => $summary->sisa_honor,
+                'honor_lunas' => (int) $rows->sum('honor_paid'),
+                'honor_belum_lunas' => (int) $rows->sum('honor_outstanding'),
+                'honor_unverified' => (int) $rows->sum('honor_unverified'),
+                'status_review_count' => $rows->where('honor_status', 'review')->count(),
+                'status_totals_reconcile' => (int) $rows->sum('honor') === $summary->honor_timbul
+                    && (int) $rows->sum('honor_paid') === $summary->honor_dibayar
+                    && (int) $rows->sum('honor_outstanding') === $summary->sisa_honor
+                    && (int) $rows->sum('honor_unverified_count') === 0,
             ]];
         });
     }

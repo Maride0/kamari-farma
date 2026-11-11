@@ -24,7 +24,7 @@ function fixture({ persisted = false, legacy = false } = {}) {
     }
     for (const output of ['bungkus', 'kapsul']) {
         const add = listeners();
-        const form = {};
+        const form = listeners();
         const container = { ...listeners(), rows: [], querySelectorAll(s) { return this.rows; }, insertAdjacentHTML(position, html) { this.lastHtml = html; this.rows.push(makeRow(form, this.rows.length)); }, get lastElementChild() { return this.rows.at(-1); } };
         Object.assign(form, { add, container, querySelector(s) { return s === '[data-ingredients]' ? container : s === '[data-add-ingredient]' ? add : { value: output }; } });
         container.rows.push(makeRow(form));

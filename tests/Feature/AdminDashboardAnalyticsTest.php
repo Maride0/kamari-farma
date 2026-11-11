@@ -8,13 +8,11 @@ use App\Models\Rme;
 use App\Models\TransaksiPenjualan;
 use App\Models\User;
 use Carbon\CarbonImmutable;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\AdminRevenueSchema;
 use Tests\TestCase;
 
 class AdminDashboardAnalyticsTest extends TestCase
 {
-    use RefreshDatabase;
-
     private User $admin;
 
     private int $sequence = 0;
@@ -22,12 +20,13 @@ class AdminDashboardAnalyticsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        AdminRevenueSchema::create();
         config(['app.timezone' => 'Asia/Jakarta']);
         $this->travelTo(CarbonImmutable::parse('2026-10-25 00:15:00', 'Asia/Jakarta'));
         $this->admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);
     }
 
-    public function test_sales_chart_uses_latest_successful_persisted_payments_for_seven_jakarta_days(): void
+    public function test_revenue_chart_uses_latest_successful_postings_for_seven_jakarta_days(): void
     {
         $this->payment('cash', 'paid_by_customer', 2000, '2026-10-19 00:00:00', 10000, 80);
         $this->payment('qris', 'paid_by_customer', 3000, '2026-10-20 12:00:00');
@@ -48,7 +47,11 @@ class AdminDashboardAnalyticsTest extends TestCase
 
         $response = $this->actingAs($this->admin)->get(route('admin.dashboard'))->assertOk()
             ->assertSee('Rp 2.000')->assertSee('Rp 5.700');
-        $trend = $response->viewData('salesTrend');
+        $trend = $response->viewData('dashboardRevenue')['trend'];
+        $this->assertSame(1, $response->viewData('userCount'));
+        $this->assertSame(0, $response->viewData('dokterCount'));
+        $this->assertSame(0, $response->viewData('itemCount'));
+        $this->assertSame(10700, $response->viewData('revenueAnalytics')['coverage']['receipts']);
 
         $this->assertSame(array_map(fn ($day) => '2026-10-'.$day, range(19, 25)), array_column($trend, 'date'));
         $this->assertSame([2000, 3000, 0, 5700, 0, 0, 0], array_column($trend, 'amount'));
@@ -75,6 +78,9 @@ class AdminDashboardAnalyticsTest extends TestCase
 
         $response = $this->actingAs($this->admin)->get(route('admin.dashboard'))->assertOk();
         $rows = $response->viewData('consultationsByDoctor');
+        $this->assertSame(4, $response->viewData('userCount'));
+        $this->assertSame(3, $response->viewData('dokterCount'));
+        $this->assertSame(0, $response->viewData('itemCount'));
 
         $this->assertSame([
             ['doctor_id' => $activeDoctor->id_dokter, 'doctor_name' => 'dr. Aktif', 'count' => 2],
@@ -88,9 +94,9 @@ class AdminDashboardAnalyticsTest extends TestCase
     {
         $response = $this->actingAs($this->admin)->get(route('admin.dashboard'))->assertOk();
 
-        $response->assertSee('Tren Penjualan 7 Hari Terakhir')
+        $response->assertSee('Tren Pendapatan Apotek — 7 Hari Terakhir')
             ->assertSee('Konsultasi per Dokter Bulan Ini')
-            ->assertSee('data-sales-trend-chart', false)
+            ->assertSee('data-revenue-trend-chart', false)
             ->assertSee('data-admin-dashboard-analytics', false)
             ->assertSee('Belum ada konsultasi selesai bulan ini.')
             ->assertDontSee('System Settings')
@@ -149,5 +155,11 @@ class AdminDashboardAnalyticsTest extends TestCase
             'net_amount' => $amount,
             'tgl_pembayaran' => $paidAt,
         ]);
+        foreach ([['D', $method === 'qris' ? '113' : '111'], ['K', '411']] as [$side, $account]) {
+            \Illuminate\Support\Facades\DB::table('jurnal_entries')->insert([
+                'tgl_jurnal' => '2026-10-01', 'ref_type' => 'payment', 'ref_id' => $id,
+                'kode_akun' => $account, 'posisi_dr_cr' => $side, 'nominal' => $amount,
+            ]);
+        }
     }
 }

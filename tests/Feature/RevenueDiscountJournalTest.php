@@ -7,14 +7,18 @@ use App\Models\DetailTransaksi;
 use App\Models\JurnalEntry;
 use App\Models\TransaksiPenjualan;
 use App\Services\GenerateJurnalService;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\AdminRevenueSchema;
 use Tests\TestCase;
 
 class RevenueDiscountJournalTest extends TestCase
 {
-    use RefreshDatabase;
+    protected function setUp(): void
+    {
+        parent::setUp();
+        AdminRevenueSchema::create(false);
+    }
 
-    public function testDiscountPostsContraRevenue(): void
+    public function test_discount_posts_contra_revenue(): void
     {
         Coa::create(['kode_akun' => '111', 'nama_akun' => 'Kas / Bank']);
         Coa::create(['kode_akun' => '411', 'nama_akun' => 'Penjualan Obat']);

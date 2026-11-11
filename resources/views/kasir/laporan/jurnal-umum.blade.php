@@ -2,7 +2,7 @@
     <x-slot name="header">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h2 class="text-xl font-semibold text-slate-800">Jurnal Umum (Detail)</h2>
+                <h2 class="text-xl font-semibold text-slate-800">Jurnal Umum</h2>
                 <p class="text-xs text-slate-500">Jurnal umum detail untuk penelusuran.</p>
             </div>
         </div>
@@ -98,11 +98,11 @@
                         $display = $groupDisplays[$key] ?? [];
                         $mainRef = $display['display_ref'] ?? 'DOC-000000';
                         $typeLabels = [
-                            'revenue' => 'Penjualan (Legacy)',
+                            'revenue' => 'Pengakuan Penjualan',
                             'payment' => 'Penjualan',
                             'qris_payout' => 'Pencairan QRIS ke Bank',
                             'doctor_fee_settlement' => 'Pembayaran Honor Dokter',
-                            'doctor_fee' => 'Pembayaran Honor Dokter (Legacy)',
+                            'doctor_fee' => 'Pembayaran Jasa Dokter per Transaksi',
                             'adjustment' => 'Penyesuaian',
                         ];
                         $typeBadge = [
@@ -123,6 +123,7 @@
                                 <div>
                                     <div class="text-xs text-slate-500">Referensi Utama</div>
                                     <div class="mt-1 text-lg font-semibold text-slate-800">{{ $mainRef }}</div>
+                                    <div class="mt-1 text-sm text-slate-700">{{ $display['event_description'] ?? $groupLabel }}</div>
                                     @if ($group->ref_type === 'payment' || $group->ref_type === 'qris_payout')
                                         <details class="mt-2 text-xs text-slate-600">
                                             <summary class="cursor-pointer text-slate-500 hover:text-slate-700">Detail</summary>
@@ -136,12 +137,6 @@
                                                 <div><span class="text-slate-500">Status:</span> {{ in_array($reference['payment_status'] ?? null, ['paid_by_customer', 'settled_to_bank'], true) ? 'Berhasil' : ($reference['payment_status'] ?? '-') }}</div>
                                                 @if (!empty($reference['invoice_no']) || !empty($reference['order_id']))
                                                     <div><span class="text-slate-500">Invoice / Order:</span> {{ $reference['invoice_no'] ?? $reference['order_id'] }}</div>
-                                                @endif
-                                                @if ($group->ref_type === 'payment' && !empty($reference['discount']))
-                                                    <div class="sm:col-span-2 mt-2 border-t border-slate-100 pt-2">
-                                                        <div><span class="text-slate-500">Diskon Transaksi:</span> {{ rtrim(rtrim(number_format($reference['discount']['percent'], 2, ',', '.'), '0'), ',') }}%</div>
-                                                        <div class="mt-1"><span class="text-slate-500">Alokasi Diskon:</span> Obat Rp {{ number_format($reference['discount']['medicine'], 0, ',', '.') }} · Konsultasi Rp {{ number_format($reference['discount']['consultation'], 0, ',', '.') }} · Layanan lain Rp {{ number_format($reference['discount']['other'], 0, ',', '.') }}</div>
-                                                    </div>
                                                 @endif
                                                 @if ($group->ref_type === 'qris_payout')
                                                     <div><span class="text-slate-500">Dana Masuk Bank:</span> {{ \Carbon\Carbon::parse($group->last_date)->format('d-m-Y') }}</div>

@@ -19,11 +19,11 @@ class AccountingCoaConfigurationTest extends TestCase
 
     public function test_phase_c_accounts_are_seeded_with_expected_categories(): void
     {
-        (new CoaSeeder())->run();
+        (new CoaSeeder)->run();
 
         $this->assertDatabaseHas('coas', [
             'kode_akun' => '111',
-            'nama_akun' => 'Kas / Bank',
+            'nama_akun' => 'Kas',
             'tipe' => 'aset',
         ]);
         $this->assertDatabaseHas('coas', ['kode_akun' => '112', 'nama_akun' => 'Bank', 'tipe' => 'aset']);
@@ -34,8 +34,8 @@ class AccountingCoaConfigurationTest extends TestCase
 
     public function test_settings_seed_defaults_and_resolver_use_configured_codes(): void
     {
-        (new CoaSeeder())->run();
-        (new SettingSeeder())->run();
+        (new CoaSeeder)->run();
+        (new SettingSeeder)->run();
         $resolver = app(AccountingAccountResolver::class);
 
         $this->assertSame('111', $resolver->cash());
@@ -60,7 +60,7 @@ class AccountingCoaConfigurationTest extends TestCase
 
     public function test_mdr_rate_uses_one_authoritative_setting_with_point_zero_zero_seven_default(): void
     {
-        (new SettingSeeder())->run();
+        (new SettingSeeder)->run();
         $method = new ReflectionMethod(PaymentService::class, 'computeMdr');
         $method->setAccessible(true);
         $service = app(PaymentService::class);
@@ -71,5 +71,4 @@ class AccountingCoaConfigurationTest extends TestCase
         Setting::set('qris_mdr_percent', '0.01');
         $this->assertSame(2000, $method->invoke($service, 200000));
     }
-
 }

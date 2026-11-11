@@ -136,6 +136,7 @@ class PosCartService
         }
 
         if ($detail->eresep_item_id !== null) {
+            $trx->prescriptionBillingQuantities()->where('eresep_item_id', $detail->eresep_item_id)->delete();
             PosBillingExclusion::firstOrCreate([
                 'id_transaksi' => $trx->id_transaksi,
                 'source_type' => PosBillingExclusion::PRESCRIPTION_ITEM,
@@ -227,7 +228,7 @@ class PosCartService
             return true;
         }
 
-        if ($trx->status_pembayaran !== 'unpaid') {
+        if ($trx->status_pembayaran !== 'unpaid' || $trx->pembayarans()->successful()->exists()) {
             return true;
         }
 
@@ -285,12 +286,6 @@ class PosCartService
             $this->assertEditable($trx);
             app(TransactionIdentityService::class)->inherit($trx, prescription: $eresep);
 
-            if ($trx->id_eresep) {
-                $trx->save();
-
-                return 0;
-            }
-
             $selectedItemIds = array_values(array_unique(array_map('intval', $selectedItemIds)));
             if ($selectedItemIds === []) {
                 throw new RuntimeException('Pilih minimal 1 item e-Resep.');
@@ -321,9 +316,12 @@ class PosCartService
                     continue;
                 }
 
-                $qty = max((int) ($eItem->qty ?? 1), 1);
+                if (app(PrescriptionBillingQuantityService::class)->excluded($trx, (int) $eItem->id)) {
+                    continue;
+                }
+                $unitInfo = app(PrescriptionBillingQuantityService::class)->resolve($trx, $eItem);
+                $qty = $unitInfo['qty'];
                 $available = (int) ($item->stok ?? 0);
-                $unitInfo = $this->prescriptionUnitInfo($item, $eItem->satuan_snapshot);
                 if (! $this->isServiceItem($item)) {
                     $currentDetails = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
                         ->where('id_item', $item->id_item)
@@ -348,7 +346,8 @@ class PosCartService
                     'qty' => $qty,
                     'harga_satuan' => $harga,
                     'subtotal' => $qty * $harga,
-                    'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
+                    'kode_akun_pendapatan' => $unitInfo['account'],
+                    'stock_factor_snapshot' => $unitInfo['frozen'] ? $unitInfo['factor_to_base'] : null,
                     'source' => 'eresep',
                 ]);
 
@@ -533,7 +532,7 @@ class PosCartService
     {
         if ($this->isServiceItem($item)) {
             return [
-                'unit' => $item->sellingUnitCode() ?: $this->normalizeUnit($unit ?: 'layanan'),
+                'unit' => $item->sellingUnitCode() ?: $this->normalizeUnit($unit ?: 'jasa'),
                 'unit_price' => (int) $item->harga_default,
                 'factor_to_base' => 1,
             ];
@@ -575,7 +574,7 @@ class PosCartService
     {
         if ($this->isServiceItem($item)) {
             return [
-                'unit' => $item->sellingUnitCode() ?: 'layanan',
+                'unit' => $item->sellingUnitCode() ?: 'jasa',
                 'unit_price' => (int) $item->harga_default,
                 'factor_to_base' => 1,
             ];
@@ -663,7 +662,7 @@ class PosCartService
         return $qty * $factorToBase;
     }
 
-    /** Generated material/racikan billing freezes stock factors; ordinary rows retain master lookup. */
+    /** Resolved clinical billing and intentional prescription quantities freeze their stock factors. */
     public function stockBaseQty(DetailTransaksi $detail, Item $item): int
     {
         if ($detail->rme_layanan_material_id !== null || in_array($detail->racikan_component_type, ['ingredient', 'packaging'], true)) {
@@ -674,7 +673,8 @@ class PosCartService
 
             return $this->toBaseQty($detail->qty, $detail->stock_factor_snapshot);
         }
-        if ($this->isManualOrdinary($detail) && $detail->stock_factor_snapshot !== null) {
+        if (($this->isManualOrdinary($detail) || ($detail->source === 'eresep' && $detail->eresep_item_id !== null))
+            && $detail->stock_factor_snapshot !== null) {
             if ($detail->stock_factor_snapshot < 1 || $detail->qty < 1) {
                 throw new RuntimeException('Snapshot stok item tidak valid.');
             }

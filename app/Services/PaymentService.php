@@ -65,7 +65,7 @@ class PaymentService
             }
 
             if ($trx->status_pembayaran !== 'unpaid'
-                || $attempts->contains(fn ($payment) => in_array(Pembayaran::normalizeQrisStatus($payment->status_pembayaran), Pembayaran::QRIS_PAID, true))) {
+                || $attempts->contains(fn ($payment) => $payment->isSuccessful())) {
                 throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('Transaksi sudah memiliki pembayaran berhasil.');
             }
 
@@ -127,7 +127,7 @@ class PaymentService
             // by a newer row. Parent locking serializes creation and callbacks.
             $payments = Pembayaran::where('id_transaksi', $trx->id_transaksi)
                 ->latestAttempt()->lockForUpdate()->get();
-            if ($payments->whereIn('status_pembayaran', Pembayaran::QRIS_PAID)->isNotEmpty()) {
+            if ($payments->contains(fn ($payment) => $payment->isSuccessful())) {
                 throw new RuntimeException('Transaksi sudah memiliki pembayaran berhasil. Cek status pembayaran.');
             }
             $attempts = $payments->where('metode_pembayaran', 'qris');

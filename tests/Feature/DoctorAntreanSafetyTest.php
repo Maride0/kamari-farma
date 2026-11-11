@@ -184,8 +184,17 @@ class DoctorAntreanSafetyTest extends TestCase
     public function test_dashboard_waiting_rows_are_informational_until_called(): void
     {
         $row = $this->row();
-        $this->get(route('dokter.ui.dashboard'))->assertOk()->assertDontSee('data-next-registration',false);
+        $this->get(route('dokter.ui.dashboard'))->assertOk()->assertDontSee('data-next-registration', false);
         $row->update(['queue_status' => 'called']);
-        $this->get(route('dokter.ui.dashboard'))->assertOk()->assertSee('data-next-registration',false)->assertSee('Buka Antrean Dokter');
+        $before = $this->state();
+        $this->get(route('dokter.ui.dashboard'))->assertOk()
+            ->assertSee('data-next-registration', false)->assertSee('Periksa Pasien')
+            ->assertSee('method="POST" action="'.route('dokter.ui.rme.claim', $row->rme).'"', false)
+            ->assertSee('name="_token"', false);
+        $this->assertSame($before, $this->state(), 'Displaying the action must not claim the examination.');
+        $this->post(route('dokter.ui.rme.claim', $row->rme))->assertSessionHasNoErrors()
+            ->assertRedirect(route('dokter.ui.rme.show', $row->rme));
+        $this->assertSame(Rme::STATUS_CLAIMED, $row->rme->fresh()->status_rme);
+        $this->assertSame('in_service', $row->fresh()->queue_status);
     }
 }

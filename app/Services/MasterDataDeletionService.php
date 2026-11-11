@@ -66,7 +66,6 @@ class MasterDataDeletionService
             || $coa->items()->exists()
             || $coa->detailTransaksis()->exists()
             || $coa->jurnalEntries()->exists()
-            || $coa->openingBalances()->exists()
             || DoctorFeeSettlement::where('payment_account_code', $coa->kode_akun)->exists()
             || Setting::whereIn('key', self::ACCOUNT_SETTING_KEYS)->where('value', $coa->kode_akun)->exists();
     }

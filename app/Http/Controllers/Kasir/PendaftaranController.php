@@ -28,6 +28,7 @@ class PendaftaranController extends Controller
         $today = $at->toDateString();
 
         $pasiens = Pasien::query()
+            ->select(['id_pasien', 'nama_pasien', 'no_rm'])
             ->orderBy('nama_pasien')
             ->get();
 
@@ -39,20 +40,13 @@ class PendaftaranController extends Controller
 
         $scheduleRows = $dokters->map(function ($doctor) use ($schedules, $capacity, $at) {
             $intervals = collect($schedules->today($doctor, $at))->map(function (array $interval) use ($doctor, $capacity) {
-                [$start, $end] = $capacity->occurrenceBounds($interval['schedule_id'], $interval['start'], $interval['start'], $interval['end']);
-
                 return $interval + [
-                    'start' => $start,
-                    'end' => $end,
-                    'capacity' => $capacity->describe($doctor, $interval['schedule_id'], $start, $end),
+                    'capacity' => $capacity->describe($doctor, $interval['schedule_id'] ?? 0, $interval['start'], $interval['end']),
                 ];
             })->all();
             $current = $schedules->currentInterval($doctor, $at);
             if ($current !== null) {
-                [$start, $end] = $capacity->occurrenceBounds($current['schedule_id'], $current['start'], $current['start'], $current['end']);
-                $current['start'] = $start;
-                $current['end'] = $end;
-                $current['capacity'] = $capacity->describe($doctor, $current['schedule_id'], $start, $end);
+                $current['capacity'] = $capacity->describe($doctor, $current['schedule_id'], $current['start'], $current['end']);
             }
 
             return ['doctor' => $doctor, 'intervals' => $intervals, 'current' => $current];
@@ -87,8 +81,12 @@ class PendaftaranController extends Controller
         $sessions = $schedules->sessionsForDate($doctor, $payload['service_date']);
 
         return response()->json([
+            'message' => collect($schedules->effectiveSessions($doctor, $payload['service_date']))
+                ->contains(fn ($session) => $session['service_date'] === CarbonImmutable::parse($payload['service_date'], config('app.timezone'))->toDateString()
+                    && $session['conflict']) ? DoctorScheduleService::CONFLICT_MESSAGE : null,
             'data' => collect($sessions)->map(function (array $session) use ($doctor, $capacity) {
-                [$start, $end] = $capacity->occurrenceBounds($session['schedule_id'], $session['start'], $session['start'], $session['end']);
+                $start = $session['start'];
+                $end = $session['end'];
                 $availability = $capacity->describe($doctor, $session['schedule_id'], $start, $end);
                 $label = $start->format('H:i').'–'.$end->format('H:i');
                 if (! $start->isSameDay($end)) {

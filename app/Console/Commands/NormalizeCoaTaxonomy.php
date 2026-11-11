@@ -25,7 +25,7 @@ class NormalizeCoaTaxonomy extends Command
     ];
 
     private const ACCOUNT_NAMES = [
-        '111' => 'Kas / Bank', '112' => 'Bank', '113' => 'Dana QRIS dalam Settlement',
+        '111' => 'Kas', '112' => 'Bank', '113' => 'Dana QRIS dalam Settlement',
         '212' => 'Utang Jasa Dokter',
         '411' => 'Penjualan Obat', '412' => 'Pendapatan Jasa Konsultasi',
         '413' => 'Pendapatan Jasa Laboratorium', '414' => 'Potongan Penjualan',

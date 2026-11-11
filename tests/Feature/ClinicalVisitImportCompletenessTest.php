@@ -90,7 +90,7 @@ class ClinicalVisitImportCompletenessTest extends TestCase
         $this->assertSame(7, $rows->where('racikan_component_type', 'ingredient')->firstWhere('id_item', 'OBT036')->qty);
         $this->assertSame(10, $rows->firstWhere('racikan_component_type', 'packaging')->qty);
         $this->assertSame(1, $rows->where('racikan_component_type', 'fee')->count());
-        foreach (['JSA001' => 'layanan', 'JSA002' => 'layanan'] as $id => $unit) {
+        foreach (['JSA001' => 'jasa', 'JSA002' => 'jasa'] as $id => $unit) {
             $this->assertSame($unit, $rows->firstWhere('id_item', $id)->satuan_snapshot);
             $this->assertSame($unit, Item::findOrFail($id)->sellingUnitCode());
         }

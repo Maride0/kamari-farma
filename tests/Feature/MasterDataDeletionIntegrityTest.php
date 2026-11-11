@@ -19,6 +19,8 @@ use App\Models\User;
 use App\Models\VisitRegistration;
 use App\Services\MasterDataDeletionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class MasterDataDeletionIntegrityTest extends TestCase
@@ -195,6 +197,7 @@ class MasterDataDeletionIntegrityTest extends TestCase
 
     public function test_unused_coa_and_unit_can_still_be_deleted(): void
     {
+        $this->assertFalse(Schema::hasTable('coa_opening_balances'));
         $coa = Coa::create([
             'kode_akun' => 'R3-FREE', 'nama_akun' => 'Akun Bebas R3',
             'tipe' => 'aset', 'status' => 'aktif',
@@ -206,6 +209,46 @@ class MasterDataDeletionIntegrityTest extends TestCase
 
         $this->assertNull($coa->fresh());
         $this->assertNull($unit->fresh());
+    }
+
+    public function test_configured_coa_remains_protected_without_opening_balances(): void
+    {
+        $coa = Coa::create(['kode_akun' => 'R3-CONFIG', 'nama_akun' => 'Bank Uji', 'tipe' => 'aset']);
+        \App\Models\Setting::set('coa_bank_code', $coa->kode_akun);
+
+        $this->assertFalse(app(MasterDataDeletionService::class)->deleteCoa($coa));
+        $this->assertNotNull($coa->fresh());
+    }
+
+    public function test_honor_settlement_still_protects_its_payment_account_and_creator(): void
+    {
+        $coa = Coa::create(['kode_akun' => 'R3-HONOR', 'nama_akun' => 'Bank Honor', 'tipe' => 'aset']);
+        $doctor = $this->doctor('R3-HDOC');
+        $creator = User::factory()->create(['role' => 'kasir', 'status' => 'active']);
+        $id = DB::table('doctor_fee_settlements')->insertGetId([
+            'doctor_id' => $doctor->id_dokter, 'doctor_name_snapshot' => 'Dokter Historis',
+            'period_year' => 2026, 'period_month' => 10, 'total_amount' => 1000,
+            'payment_source' => 'bank', 'payment_account_code' => $coa->kode_akun,
+            'payment_account_name_snapshot' => $coa->nama_akun, 'paid_at' => now(),
+            'settlement_reference' => 'HF-R3-SAFEGUARD', 'created_by' => $creator->id,
+            'facility_name_snapshot' => 'Kamari Farma',
+        ]);
+        $before = DB::table('doctor_fee_settlements')->where('id', $id)->first();
+
+        $this->assertFalse(app(MasterDataDeletionService::class)->deleteCoa($coa));
+        $this->actingAs($this->admin)->delete(route('admin.users.destroy', $creator))->assertSessionHasErrors('user');
+        $this->assertNotNull($coa->fresh());
+        $this->assertNotNull($creator->fresh());
+        $this->assertEquals($before, DB::table('doctor_fee_settlements')->where('id', $id)->first());
+    }
+
+    public function test_unreferenced_user_can_be_deleted_without_opening_balance_table(): void
+    {
+        $this->assertFalse(Schema::hasTable('coa_opening_balances'));
+        $user = User::factory()->create(['role' => 'kasir', 'status' => 'active']);
+
+        $this->actingAs($this->admin)->delete(route('admin.users.destroy', $user))->assertSessionHas('success');
+        $this->assertNull($user->fresh());
     }
 
     public function test_user_with_cashier_transaction_is_not_cascade_deleted(): void

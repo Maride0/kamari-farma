@@ -22,7 +22,7 @@
                 <p class="mb-4 text-sm text-slate-600">Simpan dokter, lalu buka Edit Dokter untuk mengelola jadwal praktik.</p>
             @endif
             <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <form method="POST" action="{{ $dokter->exists ? route('admin.dokter.update', $dokter) : route('admin.dokter.store') }}" class="space-y-4">
+                <form data-numeric-wheel-guard method="POST" action="{{ $dokter->exists ? route('admin.dokter.update', $dokter) : route('admin.dokter.store') }}" class="space-y-4">
                     @csrf
                     @if ($dokter->exists)
                         @method('PUT')

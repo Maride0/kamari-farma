@@ -18,10 +18,12 @@ class VisitRegistrationQueueService
     public function checkIn(VisitRegistration $registration): VisitRegistration
     {
         return DB::transaction(function () use ($registration) {
+            Dokter::whereKey($registration->id_dokter)->lockForUpdate()->firstOrFail();
             $locked = $this->lock($registration);
             $this->ensureReservation($locked);
             $this->assertReservationNotExpired($locked);
             $this->ensureNotClosed($locked);
+            $this->ensureOpenSession($locked);
             $now = CarbonImmutable::now(config('app.timezone'));
 
             $locked->attendance_status = VisitRegistration::ATTENDANCE_ARRIVED;
@@ -60,8 +62,7 @@ class VisitRegistrationQueueService
             if ($locked->queue_status !== VisitRegistration::QUEUE_WAITING) {
                 throw ValidationException::withMessages(['registration' => 'Pendaftaran ini tidak sedang menunggu untuk dipanggil.']);
             }
-            $busyRegistration = VisitRegistration::where('id_dokter', $locked->id_dokter)
-                ->whereIn('queue_status', [VisitRegistration::QUEUE_CALLED, VisitRegistration::QUEUE_IN_SERVICE])
+            $busyRegistration = $this->blockingRegistrations()->where('id_dokter', $locked->id_dokter)
                 ->lockForUpdate()->first();
             $busyRme = Rme::where('id_dokter', $locked->id_dokter)
                 ->where('status_rme', Rme::STATUS_CLAIMED)->lockForUpdate()->first();
@@ -189,8 +190,7 @@ class VisitRegistrationQueueService
             return [];
         }
         $doctors = $candidates->pluck('id_dokter')->unique();
-        $busy = VisitRegistration::whereIn('id_dokter', $doctors)
-            ->whereIn('queue_status', [VisitRegistration::QUEUE_CALLED, VisitRegistration::QUEUE_IN_SERVICE])
+        $busy = $this->blockingRegistrations()->whereIn('id_dokter', $doctors)
             ->pluck('id_dokter')->merge(Rme::whereIn('id_dokter', $doctors)
             ->where('status_rme', Rme::STATUS_CLAIMED)->pluck('id_dokter'))->unique();
         $scopes = $candidates->reject(fn ($row) => $busy->contains($row->id_dokter))
@@ -200,13 +200,25 @@ class VisitRegistrationQueueService
         }
 
         // Resolve real session heads, not just the first row within the UI's 50-row limit.
-        return $this->arrivedWaiting()->where(function ($query) use ($scopes) {
+        $heads = $this->arrivedWaiting()->where(function ($query) use ($scopes) {
             foreach ($scopes as $row) {
                 $query->orWhere(fn ($scope) => $scope->where('id_dokter', $row->id_dokter)
                     ->where('doctor_practice_schedule_id', $row->doctor_practice_schedule_id)
                     ->whereDate('service_date', $row->service_date->toDateString()));
             }
-        })->get()->unique(fn ($row) => $this->sessionKey($row))->pluck('id_registrasi')->all();
+        })->get();
+        app(DoctorScheduleService::class)->primeRegistrationSessions($heads);
+
+        return $heads->filter(fn ($row) => $this->hasOpenSession($row))
+            ->unique(fn ($row) => $this->sessionKey($row))->pluck('id_registrasi')->all();
+    }
+
+    private function blockingRegistrations(): Builder
+    {
+        // An expired call cannot start an examination. Keep historical in-service
+        // rows blocking, as the operational queue does, until examination finishes.
+        return VisitRegistration::whereIn('queue_status', [VisitRegistration::QUEUE_CALLED, VisitRegistration::QUEUE_IN_SERVICE])
+            ->activeAt(CarbonImmutable::now(config('app.timezone')), true);
     }
 
     private function arrivedWaiting(): Builder
@@ -266,8 +278,9 @@ class VisitRegistrationQueueService
 
     private function ensureOpenSession(VisitRegistration $registration): void
     {
-        if (! $this->hasOpenSession($registration)) {
-            throw ValidationException::withMessages(['registration' => 'Sesi pelayanan untuk pendaftaran ini sudah berakhir.']);
+        $error = app(DoctorScheduleService::class)->registrationSessionError($registration);
+        if ($error !== null) {
+            throw ValidationException::withMessages(['registration' => $error]);
         }
     }
 

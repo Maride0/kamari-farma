@@ -18,7 +18,15 @@ class RmeMedicalHistoryService
         $time = $current->registered_at?->format('H:i:s') ?? '00:00:00';
 
         return Rme::query()
-            ->with(['dokter.user', 'icd10Code'])
+            ->with([
+                'dokter.user', 'icd10Code',
+                'eResep' => fn ($query) => $query->where('status_eresep', 'final')
+                    ->where(fn ($identity) => $identity->where('id_pasien', $current->id_pasien)->orWhereNull('id_pasien'))
+                    ->with([
+                        'items' => fn ($items) => $items->orderBy('id'),
+                        'racikans.ingredients',
+                    ]),
+            ])
             ->where('id_pasien', $current->id_pasien)
             ->where('status_rme', Rme::STATUS_FINAL)
             ->where('id_rme', '!=', $current->id_rme)

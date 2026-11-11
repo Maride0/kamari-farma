@@ -128,17 +128,19 @@ class AdminRacikanItemMasterTest extends TestCase
         }
     }
 
-    public function test_other_jasa_price_edits_preserve_existing_units_without_stock_or_unit_payload(): void
+    public function test_jasa_price_edits_normalize_service_units_without_stock_or_unit_payload(): void
     {
         foreach (['JSA001', 'JSA_OTHER'] as $id) {
             $item = Item::create(['id_item' => $id, 'nama_item' => 'Service '.$id, 'tipe_item' => 'jasa', 'satuan' => 'layanan', 'harga_default' => 100000, 'stok' => 0, 'kode_akun_pendapatan' => '412']);
             \App\Models\ItemUnit::create(['id_item' => $id, 'satuan_id' => Satuan::where('kode', 'layanan')->firstOrFail()->id, 'factor_to_base' => 1, 'is_default' => true]);
-            $units = $item->itemUnits()->get()->toArray();
             $this->put(route('admin.items.update', $item), ['nama_item' => $item->nama_item, 'tipe_item' => 'jasa', 'harga_default' => 110000, 'is_active' => 1])->assertSessionHasNoErrors();
             $this->assertSame(110000, $item->refresh()->harga_default);
             $this->assertSame('412', $item->kode_akun_pendapatan);
-            $this->assertSame('layanan', $item->satuan);
-            $this->assertSame($units, $item->itemUnits()->get()->toArray());
+            $this->assertSame('jasa', $item->satuan);
+            $this->assertSame(1, $item->itemUnits()->count());
+            $this->assertSame('jasa', $item->sellingUnit()->satuan->kode);
+            $this->assertSame(1, $item->sellingUnit()->factor_to_base);
+            $this->assertSame(0, $item->stok);
         }
     }
 

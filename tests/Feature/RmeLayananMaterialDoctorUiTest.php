@@ -10,13 +10,31 @@ use App\Models\Rme;
 use App\Models\RmeLayanan;
 use App\Models\RmeLayananMaterial;
 use App\Models\Satuan;
+use App\Services\RmeLayananMaterialService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class RmeLayananMaterialDoctorUiTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_numeric_redisplay_preserves_integer_zeros_and_service_controls_use_integer_steps(): void
+    {
+        [$doctor, $rme] = $this->fixture('RME-NUMERIC-REDISPLAY');
+        foreach ([['30', '80', '30', '80'], ['36.50', '1.000', '36.5', '1']] as [$head, $waist, $expectedHead, $expectedWaist]) {
+            $html = $this->actingAs($doctor->user)
+                ->withSession(['_old_input' => ['lingkar_kepala' => $head, 'lingkar_perut' => $waist]])
+                ->get(route('dokter.ui.rme.show', $rme))->assertOk()->getContent();
+            foreach (['lingkar_kepala' => $expectedHead, 'lingkar_perut' => $expectedWaist] as $field => $value) {
+                $this->assertMatchesRegularExpression('/name="'.$field.'"[^>]*value="'.preg_quote($value, '/').'"/s', $html);
+            }
+            $this->assertStringContainsString('name="layanan_qty[]" min="1" step="1"', $html);
+            $this->assertStringNotContainsString('name="layanan_qty[]" min="1" step="0.001"', $html);
+            $this->assertStringContainsString('data-numeric-wheel-guard id="rme-draft-form"', $html);
+        }
+    }
 
     public function test_owner_sees_material_controls_for_a_persisted_service(): void
     {
@@ -58,7 +76,7 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
     public function test_materials_are_saved_from_the_doctor_flow_with_server_snapshots(): void
     {
         [$doctor, $rme, $layanan] = $this->fixture();
-        $material = $this->item('MAT-UI', 'Masker Nebulizer', 'lainnya', true, 'pcs');
+        $material = $this->item('MAT-UI', 'Cairan Perawatan', 'lainnya', true, 'ml');
         $material->update(['stok' => 20]);
         $detailCount = DB::table('detail_transaksis')->count();
         $journalCount = DB::table('jurnal_entries')->count();
@@ -77,19 +95,243 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         $this->assertDatabaseHas('rme_layanan_materials', [
             'rme_layanan_id' => $layanan->id,
             'id_item' => $material->id_item,
-            'nama_item_snapshot' => 'Masker Nebulizer',
+            'nama_item_snapshot' => 'Cairan Perawatan',
             'qty' => '0.500',
-            'satuan_snapshot' => 'pcs',
+            'satuan_snapshot' => 'ml',
         ]);
         $this->assertSame(20, (int) $material->fresh()->stok);
         $this->assertSame($detailCount, DB::table('detail_transaksis')->count());
         $this->assertSame($journalCount, DB::table('jurnal_entries')->count());
     }
 
+    public function test_discrete_material_units_persist_whole_quantities_and_measured_units_keep_decimals(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-DISCRETE-VALID');
+        $pcsOne = $this->item('MAT-PCS-ONE', 'Masker satu', 'lainnya', true, 'pcs');
+        $pcsTwo = $this->item('MAT-PCS-TWO', 'Masker dua', 'lainnya', true, 'pcs');
+        $tablet = $this->item('MAT-TABLET-ONE', 'Tablet demo', 'lainnya', true, 'tablet');
+        $ml = $this->item('MAT-ML-DECIMAL', 'Cairan demo', 'lainnya', true, 'ml');
+
+        app(RmeLayananMaterialService::class)->replaceMaterials($layanan, $doctor, [
+            ['id_item' => $pcsOne->id_item, 'qty' => '1'],
+            ['id_item' => $pcsTwo->id_item, 'qty' => '2'],
+            ['id_item' => $tablet->id_item, 'qty' => '1'],
+            ['id_item' => $ml->id_item, 'qty' => '0.375'],
+        ]);
+
+        $this->assertDatabaseHas('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $pcsOne->id_item, 'qty' => '1.000']);
+        $this->assertDatabaseHas('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $pcsTwo->id_item, 'qty' => '2.000']);
+        $this->assertDatabaseHas('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $tablet->id_item, 'qty' => '1.000']);
+        $this->assertDatabaseHas('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $ml->id_item, 'qty' => '0.375']);
+    }
+
+    public function test_fractional_pcs_quantity_is_rejected_with_unit_specific_message(): void
+    {
+        [$doctor, , $layanan] = $this->fixture('RME-DISCRETE-PCS-983');
+        $pcs = $this->item('MAT-PCS-983', 'Masker fraksi', 'lainnya', true, 'pcs');
+
+        try {
+            app(RmeLayananMaterialService::class)->replaceMaterials($layanan, $doctor, [
+                ['id_item' => $pcs->id_item, 'qty' => '0.983'],
+            ]);
+            $this->fail('Fractional PCS quantity should be rejected.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertSame(
+                'Jumlah bahan dengan satuan PCS harus berupa bilangan bulat.',
+                $exception->errors()['materials.0.qty'][0]
+            );
+        }
+
+        $this->assertDatabaseCount('rme_layanan_materials', 0);
+    }
+
+    public function test_fractional_pcs_and_tablet_quantities_are_rejected(): void
+    {
+        [$doctor, , $layanan] = $this->fixture('RME-DISCRETE-FRACTIONS');
+        $pcs = $this->item('MAT-PCS-15', 'Masker setengah', 'lainnya', true, 'pcs');
+        $tablet = $this->item('MAT-TABLET-HALF', 'Tablet setengah', 'lainnya', true, 'tablet');
+
+        foreach ([[$pcs, '1.5', 'PCS'], [$tablet, '0.5', 'TABLET']] as [$item, $quantity, $unit]) {
+            try {
+                app(RmeLayananMaterialService::class)->replaceMaterials($layanan, $doctor, [
+                    ['id_item' => $item->id_item, 'qty' => $quantity],
+                ]);
+                $this->fail("Fractional {$unit} quantity should be rejected.");
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                $this->assertSame(
+                    "Jumlah bahan dengan satuan {$unit} harus berupa bilangan bulat.",
+                    $exception->errors()['materials.0.qty'][0]
+                );
+            }
+        }
+
+        $this->assertDatabaseCount('rme_layanan_materials', 0);
+    }
+
+    public function test_sparse_nested_material_rows_keep_each_item_paired_with_its_quantity(): void
+    {
+        [$doctor, $rme] = $this->fixture('RME-MATERIAL-SPARSE-KEYS');
+        $this->item('JSA002', 'TINDAKAN: NEBULIZER', 'jasa');
+        $this->item('JSA003', 'TINDAKAN: RAWAT LUKA', 'jasa');
+        $pcs = $this->item('MAT-SPARSE-PCS', 'Masker sparse', 'lainnya', true, 'pcs');
+        $ml = $this->item('MAT-SPARSE-ML', 'Cairan sparse', 'lainnya', true, 'ml');
+        $tablet = $this->item('MAT-SPARSE-TABLET', 'Tablet sparse', 'lainnya', true, 'tablet');
+
+        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), [
+            'keluhan' => 'Keluhan',
+            'layanan_id' => ['', ''],
+            'layanan_key' => ['tmp_sparse_a', 'tmp_sparse_b'],
+            'layanan_jenis' => ['tindakan', 'tindakan'],
+            'layanan_item_id' => ['JSA002', 'JSA003'],
+            'layanan_qty' => [1, 1],
+            'layanan_catatan' => ['', ''],
+            'layanan_material_group_keys' => ['tmp_sparse_a', 'tmp_sparse_b'],
+            'layanan_materials' => [
+                'tmp_sparse_a' => [
+                    2 => ['id_item' => $pcs->id_item, 'qty' => '2', 'catatan' => 'retained after row removal'],
+                    5 => ['id_item' => $ml->id_item, 'qty' => '0.375', 'catatan' => 'later row'],
+                ],
+                'tmp_sparse_b' => [4 => ['id_item' => $tablet->id_item, 'qty' => '1', 'catatan' => 'separate service']],
+            ],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $first = $rme->layanan()->where('id_item', 'JSA002')->with('materials')->sole();
+        $this->assertSame([
+            [$ml->id_item, '0.375'],
+            [$pcs->id_item, '2.000'],
+        ], $first->materials->sortBy('id_item')->map(fn ($row) => [$row->id_item, $row->qty])->values()->all());
+
+        $second = $rme->layanan()->where('id_item', 'JSA003')->with('materials')->sole();
+        $this->assertSame([[$tablet->id_item, '1.000']], $second->materials->map(fn ($row) => [$row->id_item, $row->qty])->all());
+    }
+
+    public function test_rme_update_traces_raw_normalized_and_persisted_material_quantities(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-MATERIAL-QUANTITY-TRACE');
+        $kit = $this->item('ITM-TRACE-KIT', 'Nebulizer Kit / Cup', 'lainnya', true, 'pcs');
+        $masker = $this->item('ITM-TRACE-MASKER', 'Masker Nebulizer Dewasa', 'lainnya', true, 'pcs');
+        Log::spy();
+
+        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), [
+            'keluhan' => 'Keluhan',
+            'layanan_id' => [$layanan->id],
+            'layanan_key' => ['existing_'.$layanan->id],
+            'layanan_jenis' => ['tindakan'],
+            'layanan_item_id' => ['JSA001'],
+            'layanan_qty' => [1],
+            'layanan_catatan' => [''],
+            'layanan_material_group_keys' => ['existing_'.$layanan->id],
+            'layanan_materials' => ['existing_'.$layanan->id => [
+                ['id_item' => $kit->id_item, 'qty' => '1', 'catatan' => 'kit'],
+                ['id_item' => $masker->id_item, 'qty' => '2', 'catatan' => 'masker'],
+            ]],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertDatabaseHas('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $kit->id_item, 'qty' => '1.000']);
+        $this->assertDatabaseHas('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $masker->id_item, 'qty' => '2.000']);
+
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('debug')->with(
+            'RME material quantity trace: raw_request',
+            \Mockery::on(fn ($context) => $context['rme_id'] === $rme->id_rme
+                && $context['service_form_key'] === 'existing_'.$layanan->id
+                && $context['material_item_id'] === $kit->id_item
+                && $context['raw_qty'] === '1'
+                && $context['normalized_qty'] === null)
+        )->once();
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('debug')->with(
+            'RME material quantity trace: normalized',
+            \Mockery::on(fn ($context) => $context['material_item_id'] === $kit->id_item
+                && $context['raw_qty'] === '1'
+                && $context['normalized_qty'] === '1.000'
+                && $context['unit_code'] === 'pcs')
+        )->once();
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('debug')->with(
+            'RME material quantity trace: persisted',
+            \Mockery::on(fn ($context) => $context['material_item_id'] === $kit->id_item
+                && $context['raw_qty'] === '1'
+                && $context['normalized_qty'] === '1.000'
+                && $context['unit_code'] === 'pcs')
+        )->once();
+
+        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), [
+            'keluhan' => 'Keluhan',
+            'layanan_id' => [$layanan->id],
+            'layanan_key' => ['existing_'.$layanan->id],
+            'layanan_jenis' => ['tindakan'],
+            'layanan_item_id' => ['JSA001'],
+            'layanan_qty' => [1],
+            'layanan_catatan' => [''],
+            'layanan_material_group_keys' => ['existing_'.$layanan->id],
+            'layanan_materials' => ['existing_'.$layanan->id => [
+                ['id_item' => $kit->id_item, 'qty' => '0.983', 'catatan' => 'invalid'],
+            ]],
+        ])->assertSessionHasErrors();
+
+        $this->assertDatabaseHas('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $kit->id_item, 'qty' => '1.000']);
+        $this->assertDatabaseHas('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $masker->id_item, 'qty' => '2.000']);
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('debug')->with(
+            'RME material quantity trace: rejected_discrete_fraction',
+            \Mockery::on(fn ($context) => $context['material_item_id'] === $kit->id_item
+                && $context['raw_qty'] === '0.983'
+                && $context['normalized_qty'] === '0.983'
+                && $context['unit_code'] === 'pcs')
+        )->once();
+    }
+
+    public function test_multiple_material_quantities_remain_attached_to_item_ids_after_removal_and_resave(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-MATERIAL-REMOVE-RESAVE');
+        $masker = $this->item('ITM-RESAVE-MASKER', 'Masker Nebulizer Dewasa', 'lainnya', true, 'pcs');
+        $kit = $this->item('ITM-RESAVE-KIT', 'Nebulizer Kit / Cup', 'lainnya', true, 'pcs');
+        $spuit = $this->item('ITM-RESAVE-SPUIT', 'Spuit 3 mL', 'lainnya', true, 'pcs');
+
+        $payload = [
+            'keluhan' => 'Keluhan', 'layanan_id' => [$layanan->id], 'layanan_key' => ['existing_'.$layanan->id],
+            'layanan_jenis' => ['tindakan'], 'layanan_item_id' => ['JSA001'], 'layanan_qty' => [1], 'layanan_catatan' => [''],
+            'layanan_material_group_keys' => ['existing_'.$layanan->id],
+        ];
+        $payload['layanan_materials'] = ['existing_'.$layanan->id => [
+            0 => ['id_item' => $masker->id_item, 'qty' => '1', 'catatan' => 'masker'],
+            1 => ['id_item' => $kit->id_item, 'qty' => '1', 'catatan' => 'kit'],
+        ]];
+        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), $payload)->assertRedirect()->assertSessionHas('success');
+
+        $payload['layanan_materials'] = ['existing_'.$layanan->id => [
+            0 => ['id_item' => $masker->id_item, 'qty' => '1', 'catatan' => 'masker'],
+            2 => ['id_item' => $spuit->id_item, 'qty' => '2', 'catatan' => 'new after removal'],
+        ]];
+        $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), $payload)->assertRedirect()->assertSessionHas('success');
+
+        $this->assertDatabaseHas('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $masker->id_item, 'qty' => '1.000']);
+        $this->assertDatabaseHas('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $spuit->id_item, 'qty' => '2.000']);
+        $this->assertDatabaseMissing('rme_layanan_materials', ['rme_layanan_id' => $layanan->id, 'id_item' => $kit->id_item]);
+    }
+
+    public function test_material_quantity_step_tracks_discrete_and_measured_units(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-MATERIAL-QTY-STEP');
+        $pcs = $this->item('MAT-STEP-PCS', 'Masker step', 'lainnya', true, 'pcs');
+        RmeLayananMaterial::create([
+            'rme_layanan_id' => $layanan->id,
+            'id_item' => $pcs->id_item,
+            'nama_item_snapshot' => $pcs->nama_item,
+            'qty' => '1.000',
+            'satuan_snapshot' => 'pcs',
+            'urutan' => 1,
+        ]);
+
+        $html = $this->actingAs($doctor->user)->get(route('dokter.ui.rme.show', $rme))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/name="layanan_materials\[[^]]+\]\[0\]\[qty\]"[^>]*min="1"[^>]*step="1"/', $html);
+        $this->assertStringContainsString("quantity.step = discrete ? '1' : '0.001';", $html);
+        $this->assertStringContainsString("quantity.min = discrete ? '1' : '0.001';", $html);
+        $this->assertStringContainsString('window.KamariRmeMaterialUi.updateUnit(select)', $html);
+    }
+
     public function test_material_save_supports_json_without_redirecting_or_replacing_the_rme_form(): void
     {
         [$doctor, $rme, $layanan] = $this->fixture('RME-UI-ASYNC');
-        $material = $this->item('MAT-ASYNC', 'Kasa Async', 'lainnya', true, 'pcs');
+        $material = $this->item('MAT-ASYNC', 'Cairan Async', 'lainnya', true, 'ml');
 
         $this->actingAs($doctor->user)
             ->putJson(route('dokter.ui.rme.layanan.materials.update', [$rme, $layanan]), [
@@ -196,16 +438,16 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         [$doctor, $rme, $layanan] = $this->fixture('RME-UI-QTY-FORMAT');
         foreach ([
             ['MAT-QTY-ONE', 'Masker Satu', '1.000'],
-            ['MAT-QTY-HALF', 'Masker Setengah', '0.500'],
+            ['MAT-QTY-HALF', 'Cairan Setengah', '0.500'],
             ['MAT-QTY-FRACTION', 'Cairan', '0.125'],
         ] as [$id, $name, $qty]) {
-            $item = $this->item($id, $name, 'lainnya', true, 'pcs');
+            $item = $this->item($id, $name, 'lainnya', true, 'ml');
             RmeLayananMaterial::create([
                 'rme_layanan_id' => $layanan->id,
                 'id_item' => $item->id_item,
                 'nama_item_snapshot' => $name,
                 'qty' => $qty,
-                'satuan_snapshot' => 'pcs',
+                'satuan_snapshot' => 'ml',
                 'urutan' => RmeLayananMaterial::where('rme_layanan_id', $layanan->id)->count() + 1,
             ]);
         }
@@ -261,12 +503,30 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
         $this->item('MAT-SEARCH-OBAT', 'Amoxicillin', 'obat');
         $this->item('MAT-SEARCH-JASA', 'Jasa Salah', 'jasa');
         $this->item('MAT-SEARCH-INACTIVE', 'Kasa Lama', 'lainnya', false);
+        $this->item('JSA-MAT-SEARCH', 'Item Awalan JSA', 'lainnya');
 
         $response = $this->actingAs($doctor->user)
             ->getJson(route('dokter.ui.items.materials'))
             ->assertOk();
 
         $this->assertSame([$lainnya->id_item], collect($response->json())->pluck('id_item')->all());
+    }
+
+    public function test_material_options_and_remove_controls_are_available_only_for_selected_services(): void
+    {
+        [$doctor, $rme, $layanan] = $this->fixture('RME-UI-MATERIAL-GATE');
+
+        $this->actingAs($doctor->user)
+            ->get(route('dokter.ui.rme.show', $rme))
+            ->assertOk()
+            ->assertSee('data-material-controls', false)
+            ->assertSee('data-material-key="existing_'.$layanan->id.'"', false)
+            ->assertSee('data-material-group-key', false);
+
+        $view = file_get_contents(resource_path('views/dokter/ui/rme_show.blade.php'));
+        $this->assertStringContainsString('if (!serviceSelect || !serviceSelect.value) return;', $view);
+        $this->assertStringContainsString("rows.addEventListener('click'", $view);
+        $this->assertStringContainsString('window.KamariRmeMaterialUi.loadItems(select)', $view);
     }
 
     public function test_active_obat_is_rejected_by_doctor_material_flow(): void
@@ -479,7 +739,7 @@ class RmeLayananMaterialDoctorUiTest extends TestCase
     public function test_existing_service_materials_can_be_changed_in_the_same_rme_save(): void
     {
         [$doctor, $rme, $layanan] = $this->fixture('RME-EXISTING-SAME-SAVE');
-        $material = $this->item('MAT-EXISTING-SAME-SAVE', 'Sarung Tangan', 'lainnya', true, 'pasang');
+        $material = $this->item('MAT-EXISTING-SAME-SAVE', 'Cairan Perawatan', 'lainnya', true, 'ml');
 
         $this->actingAs($doctor->user)->put(route('dokter.ui.rme.update', $rme), [
             'keluhan' => 'Keluhan', 'layanan_id' => [$layanan->id], 'layanan_key' => ['existing_'.$layanan->id],

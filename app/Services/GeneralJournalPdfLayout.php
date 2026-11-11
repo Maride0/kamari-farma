@@ -16,12 +16,21 @@ class GeneralJournalPdfLayout
         $filters = $document['filters'];
         $period = $this->periodLabel($filters['from'] ?? null, $filters['to'] ?? null);
         $type = $filters['ref_type'] ?? null;
-        $types = ['sales' => 'Penjualan', 'payment' => 'Penjualan', 'revenue' => 'Penjualan (Legacy)',
+        $types = ['sales' => 'Penjualan', 'payment' => 'Penjualan', 'revenue' => 'Pengakuan Penjualan',
             'qris_payout' => 'Pencairan QRIS ke Bank', 'doctor_fee_settlement' => 'Pembayaran Honor Dokter',
-            'doctor_fee' => 'Pembayaran Honor Dokter (Legacy)'];
+            'doctor_fee' => 'Pembayaran Jasa Dokter per Transaksi'];
         $printedAt = Carbon::now()->format('d/m/Y H:i');
         $metrics = $pdf->getDomPDF()->getFontMetrics();
         $document['descriptionParts'] = fn ($description, $fraction = 0.24) => $this->descriptionParts((string) $description, $metrics, $fraction);
+        // Fit the complete currency string, including signs and decimals. Use
+        // bold metrics so the grand total fits the same fixed-width column.
+        $document['amountFontSize'] = static function (string $amount) use ($metrics): float {
+            $font = $metrics->getFont('DejaVu Sans', 'bold');
+            $available = (595.28 - 24 * 72 / 25.4 - 12) * 0.14 - 12;
+            $width = $metrics->getTextWidth($amount, $font, 8.5);
+
+            return $width > $available ? floor(8.5 * $available / $width * 100) / 100 : 8.5;
+        };
         $pdf->loadView($view, $document);
         // Same supported callback pattern as other PDFs; no embedded PHP execution needed.
         $pdf->setCallbacks([[

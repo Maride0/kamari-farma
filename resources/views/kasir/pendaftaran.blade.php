@@ -33,12 +33,37 @@
                 </div>
 
                 <div class="grid gap-4 lg:grid-cols-2">
-                    <div class="lg:col-span-2">
-                        <div class="flex items-center justify-between"><label for="registration-patient" class="text-sm font-semibold text-slate-700">Pasien</label><a href="{{ route('kasir.pasien.create') }}" class="text-xs font-semibold text-teal-600 hover:text-teal-700">+ Pasien Baru</a></div>
-                        <select id="registration-patient" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+                    <div class="lg:col-span-2" x-data="patientSelector" data-patients="{{ $pasiens->toJson() }}" @click.outside="close()">
+                        <div class="flex items-center justify-between"><label for="registration-patient" :for="'registration-patient-search'" class="text-sm font-semibold text-slate-700">Pasien</label><a href="{{ route('kasir.pasien.create') }}" class="text-xs font-semibold text-teal-600 hover:text-teal-700">+ Pasien Baru</a></div>
+                        <select id="registration-patient" x-ref="source" :hidden="true" :tabindex="-1" :aria-hidden="true" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
                             <option value="">Pilih pasien</option>
                             @foreach ($pasiens as $pasien)<option value="{{ $pasien->id_pasien }}" @selected($sharedPatient === $pasien->id_pasien)>{{ $pasien->nama_pasien }} ({{ $pasien->no_rm ?? $pasien->id_pasien }})</option>@endforeach
                         </select>
+                        <div class="relative mt-2" x-cloak>
+                            <div class="flex gap-2">
+                                <input id="registration-patient-search" x-ref="search" type="text" autocomplete="off"
+                                    role="combobox" aria-autocomplete="list" aria-haspopup="listbox"
+                                    :aria-expanded="open.toString()" :aria-controls="listId" :aria-activedescendant="activeId"
+                                    aria-describedby="registration-patient-help" :value="query"
+                                    @input="edit($event.target.value)" @focus="open = true" @click="open = true" @keydown="navigate($event)"
+                                    placeholder="Cari nama pasien atau No. RM"
+                                    class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                <button type="button" x-show="query || selectedId" @click="clear()" aria-label="Hapus pilihan pasien"
+                                    class="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 focus:outline-none focus:ring-2 focus:ring-teal-500">Bersihkan</button>
+                            </div>
+                            <div x-show="open" class="absolute z-30 mt-1 w-full rounded-lg border border-slate-200 bg-white shadow-lg">
+                                <ul :id="listId" role="listbox" aria-label="Hasil pencarian pasien" class="max-h-56 overflow-y-auto py-1">
+                                    <template x-for="(patient, index) in results" :key="patient.id">
+                                        <li role="option" :id="`${listId}-${index}`" :data-patient-option="index"
+                                            :aria-selected="(selectedId === patient.id).toString()" @mousedown.prevent @click="select(patient)"
+                                            @mouseenter="active = index" :class="active === index ? 'bg-teal-50 ring-2 ring-inset ring-teal-500' : ''"
+                                            class="cursor-pointer px-3 py-2 text-sm text-slate-700" x-text="patient.label"></li>
+                                    </template>
+                                </ul>
+                                <p x-show="results.length === 0" role="status" class="px-3 py-3 text-sm text-slate-500">Pasien tidak ditemukan.</p>
+                            </div>
+                        </div>
+                        <p id="registration-patient-help" class="mt-1 text-xs text-slate-500">Cari nama atau No. RM, lalu pilih pasien dari hasil pencarian.</p>
                         @error('id_pasien')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror @error('reservation_id_pasien')<p class="mt-1 text-xs text-rose-600">{{ $message }}</p>@enderror
                         @if ($pasiens->isEmpty())<p class="mt-2 text-xs text-amber-600">Belum ada pasien. Tambahkan pasien terlebih dahulu.</p>@endif
                     </div>
@@ -92,7 +117,7 @@
                     const hours = document.querySelector('[data-doctor-hours]'); const helper = document.getElementById('registration-doctor-hours'); const doctorHours = @json($doctorTodayHours);
                     function renderHours() { const labels = doctorHours[doctor?.value] || []; if (hours) hours.textContent = labels.join(', '); if (helper) helper.hidden = labels.length === 0; }
                     const date = document.getElementById('reservation-date'); const session = document.getElementById('reservation-session'); const submit = document.getElementById('reservation-submit'); const message = document.getElementById('reservation-session-message'); const endpoint = @json(route('kasir.pendaftaran.sessions'));
-                    async function loadSessions() { session.innerHTML = '<option value="">Memuat sesi praktik...</option>'; session.disabled = true; submit.disabled = true; message.textContent = ''; if (!doctor?.value || !date?.value) { session.innerHTML = '<option value="">Pilih dokter dan tanggal terlebih dahulu</option>'; return; } try { const response = await fetch(endpoint + '?id_dokter=' + encodeURIComponent(doctor.value) + '&service_date=' + encodeURIComponent(date.value), {headers: {'Accept':'application/json'}}); if (!response.ok) throw new Error(); const payload = await response.json(); session.innerHTML = '<option value="">Pilih jam praktik</option>'; payload.data.forEach((item) => { const option = document.createElement('option'); option.value = item.schedule_id; option.textContent = item.label + (item.capacity.configured ? ' · Estimasi ' + item.capacity.used + '/' + item.capacity.capacity + ' pasien' : '') + (item.capacity.exceeded ? ' · ' + item.capacity.warning : ''); session.appendChild(option); }); session.disabled = payload.data.length === 0; submit.disabled = payload.data.length === 0; if (!payload.data.length) message.textContent = 'Tidak ada sesi praktik yang tersedia pada tanggal tersebut.'; } catch (e) { session.innerHTML = '<option value="">Sesi tidak tersedia</option>'; message.textContent = 'Sesi praktik tidak dapat dimuat.'; } }
+                    async function loadSessions() { session.innerHTML = '<option value="">Memuat sesi praktik...</option>'; session.disabled = true; submit.disabled = true; message.textContent = ''; if (!doctor?.value || !date?.value) { session.innerHTML = '<option value="">Pilih dokter dan tanggal terlebih dahulu</option>'; return; } try { const response = await fetch(endpoint + '?id_dokter=' + encodeURIComponent(doctor.value) + '&service_date=' + encodeURIComponent(date.value), {headers: {'Accept':'application/json'}}); if (!response.ok) throw new Error(); const payload = await response.json(); session.innerHTML = '<option value="">Pilih jam praktik</option>'; payload.data.forEach((item) => { const option = document.createElement('option'); option.value = item.schedule_id; option.textContent = item.label + (item.capacity.configured ? ' · Estimasi ' + item.capacity.used + '/' + item.capacity.capacity + ' pasien' : '') + (item.capacity.exceeded ? ' · ' + item.capacity.warning : ''); session.appendChild(option); }); session.disabled = payload.data.length === 0; submit.disabled = payload.data.length === 0; message.textContent = payload.message || (!payload.data.length ? 'Tidak ada sesi praktik yang tersedia pada tanggal tersebut.' : ''); } catch (e) { session.innerHTML = '<option value="">Sesi tidak tersedia</option>'; message.textContent = 'Sesi praktik tidak dapat dimuat.'; } }
                     date?.addEventListener('change', loadSessions); setDoctorMode(@js($initialMode === 'reservation' ? 'reservation' : 'walk_in')); loadSessions();
                 })();
             </script>

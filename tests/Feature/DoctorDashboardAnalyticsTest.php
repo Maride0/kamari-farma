@@ -10,7 +10,11 @@ use App\Models\Item;
 use App\Models\Pasien;
 use App\Models\Rme;
 use App\Models\User;
+use App\Models\VisitRegistration;
 use App\Services\DoctorDashboardAnalyticsService;
+use App\Services\DoctorScheduleService;
+use App\Services\VisitRegistrationQueueService;
+use App\Services\VisitRegistrationRecordService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -136,11 +140,16 @@ class DoctorDashboardAnalyticsTest extends TestCase
 
     public function test_clinical_kpis_match_the_compact_prescription_card_structure(): void
     {
-        $this->rme($this->doctor, '2026-10-20', 'draft');
+        $schedule = app(DoctorScheduleService::class)->save($this->doctor, ['weekday' => 1, 'start_time' => '22:00', 'end_time' => '02:00']);
+        $registration = app(VisitRegistrationRecordService::class)->create($this->patient, $this->doctor, $schedule, '2026-10-19');
+        $registration = app(VisitRegistrationQueueService::class)->checkIn($registration);
+        $this->assertSame('arrived', $registration->attendance_status);
+        $this->assertSame(Rme::STATUS_DRAFT, $registration->rme->status_rme);
         $this->rme($this->doctor, '2026-10-20', 'claimed');
         $this->rme($this->doctor, '2026-10-20', 'final');
         $this->prescription($this->doctor, '2026-10-20', 'final');
         $response = $this->get(route('dokter.ui.dashboard'))->assertOk();
+        $response->assertSee('Pasien hadir dalam sesi praktik aktif')->assertDontSee('RME draft untuk hari ini');
         foreach (['todayQueueCount', 'inProgressCount', 'completedCount', 'finalEResepCount'] as $metric) {
             $this->assertSame(1, $response->viewData($metric));
         }
@@ -158,6 +167,16 @@ class DoctorDashboardAnalyticsTest extends TestCase
             $this->assertSame(1, $xpath->query('.//p[@data-clinical-metric and text()="1" and contains(@class,"text-3xl")]', $card)->length);
         }
         $this->assertSame(4, $xpath->query('//section[@data-prescription-analytics]/div/div[contains(@class,"p-4")]')->length);
+    }
+
+    public function test_unlinked_draft_rme_does_not_increase_operational_queue_kpi(): void
+    {
+        $this->get(route('dokter.ui.dashboard'))->assertOk()->assertViewHas('todayQueueCount', 0);
+        $rme = $this->rme($this->doctor, '2026-10-20', 'draft');
+        $this->assertNull($rme->visitRegistration);
+        $this->get(route('dokter.ui.dashboard'))->assertOk()->assertViewHas('todayQueueCount', 0);
+        $this->assertSame(0, VisitRegistration::count());
+        $this->assertSame(Rme::STATUS_DRAFT, $rme->fresh()->status_rme);
     }
 
     public function test_zero_state_preserves_existing_sections_and_renders_seven_real_zero_values(): void
@@ -245,7 +264,8 @@ class DoctorDashboardAnalyticsTest extends TestCase
             $this->assertSame($total, $data['final_rme_count']);
             $this->assertSame($total, $data['diagnoses'][0]['count']);
             $dates = array_column($data['consultations'], 'date');
-            $sorted = $dates; sort($sorted);
+            $sorted = $dates;
+            sort($sorted);
             $this->assertSame($sorted, $dates);
         }
         $data = $this->get(route('dokter.ui.dashboard'))->assertOk()->viewData('analytics');

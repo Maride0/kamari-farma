@@ -93,6 +93,11 @@ class TransaksiPenjualan extends Model
         return $this->hasMany(PosBillingExclusion::class, 'id_transaksi', 'id_transaksi');
     }
 
+    public function prescriptionBillingQuantities(): HasMany
+    {
+        return $this->hasMany(PosPrescriptionBillingQuantity::class, 'id_transaksi', 'id_transaksi');
+    }
+
     public function pharmacyQueue(): HasOne
     {
         return $this->hasOne(PrescriptionPickupQueue::class, 'id_transaksi', 'id_transaksi');

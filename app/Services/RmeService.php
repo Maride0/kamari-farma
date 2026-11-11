@@ -135,6 +135,12 @@ class RmeService
             // Query under the doctor/RME locks, never a caller's cached null legacy relation.
             $registration = $rme->visitRegistration()->lockForUpdate()->first();
             $rme->setRelation('visitRegistration', $registration);
+            if ($rme->status_rme === Rme::STATUS_DRAFT && $registration) {
+                $error = app(DoctorScheduleService::class)->registrationSessionError($registration);
+                if ($error !== null) {
+                    throw new RuntimeException($error);
+                }
+            }
             $action = $this->examinationAction($rme, $dokter);
             if ($action === null) {
                 throw new RuntimeException('Pemeriksaan baru hanya dapat dimulai untuk pasien hadir yang sudah dipanggil. Pemeriksaan berjalan harus berstatus sedang diperiksa.');

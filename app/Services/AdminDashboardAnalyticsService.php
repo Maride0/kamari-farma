@@ -3,80 +3,37 @@
 namespace App\Services;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 class AdminDashboardAnalyticsService
 {
-    public function dashboardData(): array
+    public function dashboardData(string $registrationPeriod = 'week'): array
     {
-        $today = CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'))->startOfDay();
+        $today = CarbonImmutable::now('Asia/Jakarta')->startOfDay();
         $salesStart = $today->subDays(6);
         $salesEnd = $today->addDay();
         $monthStart = $today->startOfMonth();
         $nextMonth = $monthStart->addMonth();
+        $revenue = app(AdminRevenueAnalyticsService::class)->summarize($this->canonicalPayments($salesStart, $salesEnd), $salesStart, $salesEnd);
 
         return [
-            'salesTrend' => $this->salesTrend($salesStart, $salesEnd),
+            'registrationTrend' => app(AdminRegistrationTrendService::class)->summarize($registrationPeriod),
             'consultationsByDoctor' => $this->consultationsByDoctor($monthStart, $nextMonth),
+            'revenueAnalytics' => $revenue,
+            'dashboardRevenue' => app(AdminDashboardRevenuePresenter::class)->present($revenue),
         ];
     }
 
-    private function salesTrend(CarbonImmutable $start, CarbonImmutable $end): array
+    /** One successful payment per transaction; missing creation times sort before known times.
+     * Payment DATETIME values are business wall time in Asia/Jakarta, as stored by PaymentService.
+     * Newer successful attempts are considered globally, including outside the requested range.
+     */
+    public function canonicalPayments(CarbonImmutable $start, CarbonImmutable $end): Builder
     {
-        $payments = DB::table('pembayarans as p')
-            ->whereNotNull('p.tgl_pembayaran')
+        return app(CanonicalSuccessfulPayments::class)->query()
             ->where('p.tgl_pembayaran', '>=', $start->format('Y-m-d H:i:s'))
-            ->where('p.tgl_pembayaran', '<', $end->format('Y-m-d H:i:s'))
-            ->where(function ($successful): void {
-                $successful->where(function ($cash): void {
-                    $cash->where('p.metode_pembayaran', 'cash')
-                        ->where('p.status_pembayaran', 'paid_by_customer');
-                })->orWhere(function ($qris): void {
-                    $qris->where('p.metode_pembayaran', 'qris')
-                        ->whereIn('p.status_pembayaran', ['paid_by_customer', 'settled_to_bank']);
-                });
-            })
-            ->whereNotExists(function ($newer): void {
-                $newer->selectRaw('1')
-                    ->from('pembayarans as newer')
-                    ->whereColumn('newer.id_transaksi', 'p.id_transaksi')
-                    ->whereNotNull('newer.tgl_pembayaran')
-                    ->where(function ($successful): void {
-                        $successful->where(function ($cash): void {
-                            $cash->where('newer.metode_pembayaran', 'cash')
-                                ->where('newer.status_pembayaran', 'paid_by_customer');
-                        })->orWhere(function ($qris): void {
-                            $qris->where('newer.metode_pembayaran', 'qris')
-                                ->whereIn('newer.status_pembayaran', ['paid_by_customer', 'settled_to_bank']);
-                        });
-                    })
-                    ->where(function ($later): void {
-                        $later->whereColumn('newer.tgl_pembayaran', '>', 'p.tgl_pembayaran')
-                            ->orWhere(function ($sameTime): void {
-                                $sameTime->whereColumn('newer.tgl_pembayaran', '=', 'p.tgl_pembayaran')
-                                    ->whereColumn('newer.created_at', '>', 'p.created_at');
-                            })
-                            ->orWhere(function ($sameCreation): void {
-                                $sameCreation->whereColumn('newer.tgl_pembayaran', '=', 'p.tgl_pembayaran')
-                                    ->whereColumn('newer.created_at', '=', 'p.created_at')
-                                    ->whereColumn('newer.id_pembayaran', '>', 'p.id_pembayaran');
-                            });
-                    });
-            })
-            ->selectRaw('DATE(p.tgl_pembayaran) AS payment_date, SUM(p.gross_amount) AS total')
-            ->groupByRaw('DATE(p.tgl_pembayaran)')
-            ->pluck('total', 'payment_date');
-
-        $days = [];
-        for ($date = $start; $date < $end; $date = $date->addDay()) {
-            $key = $date->toDateString();
-            $days[] = [
-                'date' => $key,
-                'amount' => (int) ($payments[$key] ?? 0),
-            ];
-        }
-
-        return $days;
+            ->where('p.tgl_pembayaran', '<', $end->format('Y-m-d H:i:s'));
     }
 
     private function consultationsByDoctor(CarbonImmutable $start, CarbonImmutable $end): array

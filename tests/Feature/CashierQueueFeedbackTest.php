@@ -52,13 +52,14 @@ class CashierQueueFeedbackTest extends TestCase
         $this->assertSame(1, substr_count($html, 'Informasi kesalahan antrean.'));
     }
 
-    public function test_after_end_call_succeeds_once_and_stale_post_remains_rejected_without_mutation(): void
+    public function test_after_end_call_is_hidden_and_stale_posts_are_rejected_without_mutation(): void
     {
         $doctor = Dokter::create(['id_dokter' => 'DKT001', 'user_id' => User::factory()->create(['role' => 'dokter', 'status' => 'active'])->id]);
         $schedule = app(DoctorScheduleService::class)->save($doctor, ['weekday' => 2, 'start_time' => '13:00', 'end_time' => '15:30']);
         $patient = Pasien::create(['id_pasien' => 'PSN-FEEDBACK', 'no_rm' => 'RM-FEEDBACK', 'nama_pasien' => 'Pasien feedback', 'tgl_lahir' => '1990-01-01', 'jenis_kelamin' => 'P']);
         $row = app(VisitRegistrationRecordService::class)->create($patient, $doctor, $schedule, '2026-10-20');
         app(VisitRegistrationQueueService::class)->checkIn($row);
+        $before = $row->refresh()->getAttributes();
         $this->travelTo(CarbonImmutable::parse('2026-10-20 15:31', 'Asia/Jakarta'));
         $url = route('kasir.pendaftaran.registration.call', $row);
         foreach (['kasir.dashboard', 'kasir.antrean.index'] as $route) {
@@ -66,19 +67,16 @@ class CashierQueueFeedbackTest extends TestCase
             $dom = new \DOMDocument;
             @$dom->loadHTML($html);
             $xpath = new \DOMXPath($dom);
-            $this->assertSame(1, $xpath->query('//form[@action="'.$url.'" and @data-queue-action]')->length);
+            $this->assertSame(0, $xpath->query('//form[@action="'.$url.'" and @data-queue-action]')->length);
         }
-        $this->from(route('kasir.dashboard'))->post($url)->assertRedirect(route('kasir.dashboard'))->assertSessionHasNoErrors();
-        $html = $this->get(route('kasir.dashboard'))->assertOk()->getContent();
-        $this->assertSame(1, substr_count($html, 'Pasien dipanggil.'));
-        $before = $row->refresh()->getAttributes();
-        $this->travelTo(CarbonImmutable::parse('2026-10-20 15:32', 'Asia/Jakarta'));
-        $this->from(route('kasir.dashboard'))->post($url)->assertRedirect(route('kasir.dashboard'))->assertSessionHasErrors('registration');
-        $this->assertSame($before, $row->refresh()->getAttributes());
-        $this->assertSame('called', $row->queue_status);
-        $response = $this->get(route('kasir.dashboard'))->assertOk();
-        $this->assertSame(1, substr_count($response->getContent(), 'Pendaftaran ini tidak sedang menunggu untuk dipanggil.'));
-        $this->assertNotContains($row->id_registrasi, $response->viewData('attentionRows')->pluck('id_registrasi')->all());
-        $this->get(route('kasir.antrean.index'))->assertOk()->assertSee('Hadir • Dipanggil');
+        foreach (['15:31', '15:32'] as $time) {
+            $this->travelTo(CarbonImmutable::parse('2026-10-20 '.$time, 'Asia/Jakarta'));
+            $this->from(route('kasir.dashboard'))->post($url)->assertRedirect(route('kasir.dashboard'))->assertSessionHasErrors('registration');
+            $this->assertSame($before, $row->refresh()->getAttributes());
+            $response = $this->get(route('kasir.dashboard'))->assertOk();
+            $this->assertSame(1, substr_count($response->getContent(), 'Sesi praktik sudah selesai.'));
+            $this->assertNotContains($row->id_registrasi, $response->viewData('attentionRows')->pluck('id_registrasi')->all());
+        }
+        $this->assertSame('waiting', $row->queue_status);
     }
 }

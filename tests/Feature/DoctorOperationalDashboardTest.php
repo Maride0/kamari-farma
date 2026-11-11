@@ -100,8 +100,92 @@ class DoctorOperationalDashboardTest extends TestCase
         $response = $this->page()->assertSee('Dipanggil')->assertSee('D01B001');
         $this->assertSame($called->id_registrasi, $response->viewData('nextPatient')->id_registrasi);
         $this->assertSame($called->id_registrasi, $response->viewData('queueItems')->first()->id_registrasi);
-        $this->assertStringNotContainsString('action="'.route('dokter.ui.rme.claim', $called->rme).'"', $response->getContent());
+        $this->assertStringContainsString('action="'.route('dokter.ui.rme.claim', $called->rme).'"', $response->getContent());
+        $response->assertSee('Periksa Pasien');
         $this->assertStringContainsString(route('dokter.ui.antrian.index'), $response->getContent());
+    }
+
+    public function test_dashboard_shortcut_is_a_csrf_post_and_get_is_read_only(): void
+    {
+        $called = $this->row();
+        app(VisitRegistrationQueueService::class)->call($called);
+        $before = $this->lifecycleSnapshot();
+        $response = $this->page()->assertSee('Periksa Pasien')->assertSee('Lihat Semua Antrean');
+        $this->assertSame($before, $this->lifecycleSnapshot());
+
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($dom);
+        $forms = $xpath->query('//form[@data-next-examination]');
+        $this->assertSame(1, $forms->length);
+        $form = $forms->item(0);
+        $this->assertSame('POST', strtoupper($form->getAttribute('method')));
+        $this->assertSame(route('dokter.ui.rme.claim', $called->rme), $form->getAttribute('action'));
+        $tokens = $xpath->query('.//input[@name="_token"]', $form);
+        $this->assertSame(1, $tokens->length);
+        $this->assertSame(csrf_token(), $tokens->item(0)->getAttribute('value'));
+        $this->get(route('dokter.ui.rme.claim', $called->rme))->assertStatus(405);
+        $this->assertSame($before, $this->lifecycleSnapshot());
+
+        $this->post(route('dokter.ui.rme.claim', $called->rme))
+            ->assertSessionHasNoErrors()->assertRedirect(route('dokter.ui.rme.show', $called->rme));
+        $this->assertSame('claimed', $called->rme->fresh()->status_rme);
+        $this->assertSame('in_service', $called->fresh()->queue_status);
+        $started = $this->lifecycleSnapshot();
+        $this->post(route('dokter.ui.rme.claim', $called->rme))
+            ->assertSessionHasNoErrors()->assertRedirect(route('dokter.ui.rme.show', $called->rme));
+        $this->assertSame($started, $this->lifecycleSnapshot());
+        $this->page()->assertSee('Lanjutkan Pemeriksaan')->assertDontSee('Periksa Pasien');
+        $this->assertSame($started, $this->lifecycleSnapshot());
+    }
+
+    public function test_stale_dashboard_submissions_reject_expired_skipped_and_cancelled_patients(): void
+    {
+        foreach (['expired', 'skipped', 'cancelled'] as $state) {
+            $this->travelTo(CarbonImmutable::parse('2026-10-20 11:00', 'Asia/Jakarta'));
+            $called = $this->row();
+            app(VisitRegistrationQueueService::class)->call($called);
+            $this->page()->assertSee('Periksa Pasien');
+            if ($state === 'expired') {
+                $this->travelTo(CarbonImmutable::parse('2026-10-20 12:00', 'Asia/Jakarta'));
+            } else {
+                $called->update(['queue_status' => $state]);
+            }
+            $before = $this->lifecycleSnapshot();
+            $this->page()->assertDontSee('Periksa Pasien');
+            $this->post(route('dokter.ui.rme.claim', $called->rme))->assertSessionHasErrors('claim');
+            $this->assertSame($before, $this->lifecycleSnapshot());
+            // Retire this synthetic registration before the next scenario.
+            $called->update(['queue_status' => 'cancelled']);
+        }
+    }
+
+    public function test_wrong_doctor_and_busy_doctor_cannot_use_a_stale_dashboard_shortcut(): void
+    {
+        $called = $this->row();
+        app(VisitRegistrationQueueService::class)->call($called);
+        $this->page()->assertSee('Periksa Pasien');
+        $other = $this->doctor('OTHER');
+        $before = $this->lifecycleSnapshot();
+        $this->actingAs($other->user)->post(route('dokter.ui.rme.claim', $called->rme))->assertSessionHasErrors('claim');
+        $this->assertSame($before, $this->lifecycleSnapshot());
+
+        $this->actingAs($this->doctor->user);
+        $current = $this->row();
+        Rme::create(['id_rme' => 'UNRESOLVED-CURRENT', 'id_pasien' => $current->id_pasien,
+            'id_dokter' => $this->doctor->id_dokter, 'tgl_kunjungan' => today()->subDay(), 'status_rme' => 'claimed']);
+        $before = $this->lifecycleSnapshot();
+        $this->page()->assertSee('Lanjutkan Pemeriksaan')->assertDontSee('Periksa Pasien');
+        $this->post(route('dokter.ui.rme.claim', $called->rme))->assertSessionHasErrors('claim');
+        $this->assertSame($before, $this->lifecycleSnapshot());
+    }
+
+    private function lifecycleSnapshot(): array
+    {
+        return [
+            Rme::orderBy('id_rme')->get()->toArray(),
+            VisitRegistration::orderBy('id_registrasi')->get()->toArray(),
+        ];
     }
 
     public function test_session_heads_follow_effective_queue_position_and_session_chronology_not_rme_creation(): void

@@ -6,14 +6,18 @@ use App\Models\Dokter;
 use App\Models\Pasien;
 use App\Models\Rme;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Tests\Support\RmeHistorySchema;
 use Tests\TestCase;
 
 class RmeMedicalHistoryTest extends TestCase
 {
-    use RefreshDatabase;
+    protected function setUp(): void
+    {
+        parent::setUp();
+        RmeHistorySchema::create();
+    }
 
     public function test_previous_final_rme_is_shown_for_the_same_patient_and_current_rme_is_excluded(): void
     {

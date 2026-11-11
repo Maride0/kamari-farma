@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class DemoSeederReadinessTest extends TestCase
@@ -124,12 +125,13 @@ class DemoSeederReadinessTest extends TestCase
             'visit_registrations', 'rmes', 'rme_layanans', 'rme_layanan_materials', 'e_reseps', 'e_resep_items',
             'e_resep_racikans', 'e_resep_racikan_ingredients', 'transaksi_penjualans', 'detail_transaksis',
             'pembayarans', 'jurnal_entries', 'doctor_fee_settlements', 'doctor_fee_settlement_details',
-            'prescription_pickup_queues', 'pharmacy_queue_sequences', 'racikan_pos_groups', 'coa_opening_balances',
+            'prescription_pickup_queues', 'pharmacy_queue_sequences', 'racikan_pos_groups',
             'sessions', 'password_reset_tokens', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs',
         ] as $table) {
             $this->assertDatabaseCount($table, 0);
         }
         $this->assertNull(Kasir::sole()->active_transaksi_id);
+        $this->assertFalse(Schema::hasTable('coa_opening_balances'));
     }
 
     public function test_facility_and_supported_regulatory_settings_mirror_the_approved_demo_identity(): void
@@ -176,7 +178,7 @@ class DemoSeederReadinessTest extends TestCase
             $this->assertSame($account, $item->kode_akun_pendapatan);
             $this->assertSame('jasa', $item->tipe_item);
             $this->assertSame(0, $item->stok);
-            $expectedUnit = $id === 'JSA010' ? 'jasa' : 'layanan';
+            $expectedUnit = 'jasa';
             $this->assertSame($expectedUnit, $item->satuan);
             $this->assertSame($expectedUnit, $item->sellingUnit()->satuan->kode);
         }

@@ -14,16 +14,6 @@ class CoaStoreRequest extends FormRequest
         return true;
     }
 
-    protected function prepareForValidation(): void
-    {
-        $amount = $this->input('opening_amount');
-        if ($amount !== null) {
-            $this->merge([
-                'opening_amount' => preg_replace('/\\D+/', '', (string) $amount),
-            ]);
-        }
-    }
-
     public function rules(): array
     {
         $rules = [

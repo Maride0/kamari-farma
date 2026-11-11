@@ -143,7 +143,7 @@
                 </section>
             @endif
 
-            <form id="rme-draft-form" method="POST" action="{{ route('dokter.ui.rme.update', $rme) }}" class="space-y-6">
+            <form data-numeric-wheel-guard id="rme-draft-form" method="POST" action="{{ route('dokter.ui.rme.update', $rme) }}" class="space-y-6">
                 @csrf
                 @method('PUT')
 
@@ -235,6 +235,7 @@
                                             <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">ICD-10</p>
                                             <p class="mt-1 whitespace-pre-line text-slate-800">{{ $historyIcd10 }}</p>
                                         </div>
+                                        @include('dokter.ui.partials.rme-prescription-history', ['history' => $history])
                                     </div>
                                 </details>
                             @empty
@@ -349,7 +350,7 @@
                                     name="lingkar_kepala"
                                     class="{{ $inputClass }} {{ $mutedClass }}"
                                     placeholder="cm"
-                                    value="{{ ($value = old('lingkar_kepala', $rme->lingkar_kepala)) !== null ? rtrim(rtrim((string) $value, '0'), '.') : '' }}"
+                                    value="{{ \App\View\RacikanPresentation::input(old('lingkar_kepala', $rme->lingkar_kepala)) }}"
                                     @if (! $editable) readonly @endif
                                 >
                             </div>
@@ -361,7 +362,7 @@
                                     name="lingkar_perut"
                                     class="{{ $inputClass }} {{ $mutedClass }}"
                                     placeholder="cm"
-                                    value="{{ ($value = old('lingkar_perut', $rme->lingkar_perut)) !== null ? rtrim(rtrim((string) $value, '0'), '.') : '' }}"
+                                    value="{{ \App\View\RacikanPresentation::input(old('lingkar_perut', $rme->lingkar_perut)) }}"
                                     @if (! $editable) readonly @endif
                                 >
                             </div>
@@ -471,7 +472,7 @@
 
 
                     <div class="mt-8 border-t border-slate-100 pt-6">
-                <div data-structured-services>
+                <div data-structured-services data-discrete-material-units='@json(\App\Services\RmeLayananMaterialService::DISCRETE_MATERIAL_UNIT_CODES)'>
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <p class="text-xs font-semibold uppercase tracking-widest text-slate-500">Tindakan & Layanan Medis</p>
@@ -577,7 +578,7 @@
                             </thead>
                             <tbody class="divide-y divide-slate-100" id="layananRows">
                                 @forelse ($layananRows as $row)
-                                    <tr class="layanan-row">
+                                    <tr class="layanan-row" data-service-key="{{ $row['form_key'] }}" data-service-item-id="{{ $row['item_id'] }}">
                                         @if ($editable)
                                             <td class="px-3 py-2">
                                                 <input type="hidden" name="layanan_id[]" value="{{ $row['id'] }}">
@@ -601,7 +602,7 @@
                                                 </div>
                                             </td>
                                             <td class="px-3 py-2 text-center">
-                                                <input type="number" name="layanan_qty[]" min="1" step="0.001" value="{{ $formatClinicalQty($row['qty']) }}" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 text-center">
+                                                <input type="number" name="layanan_qty[]" min="1" step="1" value="{{ $formatClinicalQty($row['qty']) }}" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 text-center">
                                             </td>
                                             <td class="px-3 py-2">
                                                 <input type="text" name="layanan_catatan[]" value="{{ $row['catatan'] }}" class="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700" placeholder="Catatan (opsional)">
@@ -619,9 +620,11 @@
                                     <tr class="bg-slate-50/70" data-service-materials data-service-key="{{ $row['form_key'] }}">
                                         <td colspan="{{ $editable ? 5 : 4 }}" class="px-6 py-3">
                                             <div class="rounded-lg border border-slate-200 bg-white p-3" data-material-editor data-material-key="{{ $row['form_key'] }}" data-material-next-index="{{ count($row['materials']) }}">
-                                                        @if ($editable)
-                                                            <input type="hidden" name="layanan_material_group_keys[]" value="{{ $row['form_key'] }}">
-                                                        @endif
+                                                @if ($editable)
+                                                    <input type="hidden" name="layanan_material_group_keys[]" value="{{ $row['form_key'] }}" data-material-group-key>
+                                                @endif
+                                                <p class="text-xs text-slate-500 {{ $row['item_id'] ? 'hidden' : '' }}" data-material-hint>Pilih layanan terlebih dahulu.</p>
+                                                <div data-material-controls class="{{ $row['item_id'] ? '' : 'hidden' }}">
                                                         <div class="flex flex-wrap items-start justify-between gap-2">
                                                             <div>
                                                                 <p class="text-xs font-semibold uppercase tracking-wide text-slate-600">Bahan/Alat Habis Pakai</p>
@@ -636,14 +639,16 @@
                                                         </div>
                                                         <div class="mt-3 space-y-2" data-material-rows>
                                                             @if (empty($row['materials']))
-                                                                <p class="text-xs text-slate-500" data-material-empty>Belum ada bahan/alat habis pakai.</p>
+                                                                @if ($row['item_id'])
+                                                                    <p class="text-xs text-slate-500" data-material-empty>Belum ada bahan/alat habis pakai.</p>
+                                                                @endif
                                                             @else
                                                                 @foreach ($row['materials'] as $materialIndex => $material)
                                                                 <div class="grid gap-2 sm:grid-cols-[minmax(0,2fr)_110px_minmax(0,2fr)_auto]" data-material-row>
                                                                     <select name="layanan_materials[{{ $row['form_key'] }}][{{ $materialIndex }}][id_item]" data-material-item data-current-id="{{ $material['id_item'] }}" data-current-name="{{ $material['nama_item_snapshot'] ?? '' }}" data-current-unit="{{ $material['satuan_snapshot'] ?? '' }}" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs" @disabled(! $editable)>
                                                                         <option value="{{ $material['id_item'] }}" selected>{{ $material['nama_item_snapshot'] ?? $material['id_item'] }}</option>
                                                                     </select>
-                                                                    <input type="number" name="layanan_materials[{{ $row['form_key'] }}][{{ $materialIndex }}][qty]" value="{{ $formatClinicalQty($material['qty']) }}" min="0.001" step="0.001" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs" @readonly(! $editable)>
+                                                                    <input type="number" name="layanan_materials[{{ $row['form_key'] }}][{{ $materialIndex }}][qty]" value="{{ $formatClinicalQty($material['qty']) }}" min="{{ \App\Services\RmeLayananMaterialService::isDiscreteUnit($material['satuan_snapshot'] ?? null) ? '1' : '0.001' }}" step="{{ \App\Services\RmeLayananMaterialService::isDiscreteUnit($material['satuan_snapshot'] ?? null) ? '1' : '0.001' }}" data-material-qty class="rounded-md border border-slate-200 px-2 py-1.5 text-xs" @readonly(! $editable)>
                                                                     <span class="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold uppercase text-slate-600" data-material-unit>{{ $material['satuan_snapshot'] ?? '' }}</span>
                                                                     <input type="text" name="layanan_materials[{{ $row['form_key'] }}][{{ $materialIndex }}][catatan]" value="{{ $material['catatan'] ?? '' }}" placeholder="Catatan (opsional)" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs" @readonly(! $editable)>
                                                                     @if ($editable)
@@ -654,6 +659,7 @@
                                                             @endif
                                                         </div>
                                                     </div>
+                                                </div>
                                         </td>
                                     </tr>
                                 @empty
@@ -789,11 +795,15 @@
                 var currentName = select.getAttribute('data-current-name') || '';
                 var currentUnit = select.getAttribute('data-current-unit') || '';
                 fetch(materialEndpoint, { headers: { 'Accept': 'application/json' } })
-                    .then(function (response) { return response.ok ? response.json() : []; })
+                    .then(function (response) {
+                        if (!response.ok) throw new Error('Material options request failed');
+                        return response.json();
+                    })
                     .then(function (items) {
-                        var options = '<option value="">Pilih bahan/barang</option>';
+                        var eligibleItems = Array.isArray(items) ? items : [];
+                        var options = '<option value="">' + (eligibleItems.length ? 'Pilih bahan/barang' : 'Tidak ada bahan/barang aktif') + '</option>';
                         var found = false;
-                        (Array.isArray(items) ? items : []).forEach(function (item) {
+                        eligibleItems.forEach(function (item) {
                             var selected = currentId && currentId === item.id_item ? ' selected' : '';
                             if (selected) {
                                 found = true;
@@ -807,21 +817,37 @@
                         updateMaterialUnit(select);
                     })
                     .catch(function () {
-                        if (!select.options.length) {
-                            select.innerHTML = '<option value="">Bahan tidak dapat dimuat</option>';
+                        var currentId = select.getAttribute('data-current-id');
+                        var currentName = select.getAttribute('data-current-name');
+                        var currentUnit = select.getAttribute('data-current-unit') || '';
+                        select.innerHTML = '<option value="">Bahan tidak dapat dimuat</option>';
+                        if (currentId && currentName) {
+                            select.innerHTML += '<option value="' + escapeHtml(currentId) + '" data-unit="' + escapeHtml(currentUnit) + '" selected>' + escapeHtml(currentName) + '</option>';
                         }
+                        updateMaterialUnit(select);
                     });
             }
 
             function updateMaterialUnit(select) {
                 var row = select && select.closest('[data-material-row]');
                 var display = row && row.querySelector('[data-material-unit]');
-                if (!display) {
-                    return;
-                }
                 var option = select.options[select.selectedIndex];
-                display.textContent = option ? (option.getAttribute('data-unit') || '') : '';
+                var unitCode = option ? (option.getAttribute('data-unit') || '') : '';
+                if (display) display.textContent = unitCode;
+                var quantity = row && row.querySelector('[data-material-qty]');
+                var serviceSection = row && row.closest('[data-structured-services]');
+                var discreteUnits = JSON.parse(serviceSection?.getAttribute('data-discrete-material-units') || '[]');
+                var discrete = discreteUnits.includes(String(unitCode).trim().toLowerCase());
+                if (quantity) {
+                    quantity.step = discrete ? '1' : '0.001';
+                    quantity.min = discrete ? '1' : '0.001';
+                }
             }
+
+            window.KamariRmeMaterialUi = {
+                loadItems: loadMaterialItems,
+                updateUnit: updateMaterialUnit,
+            };
         })();
     </script>
 
@@ -892,10 +918,12 @@
                 if (!jenis) {
                     select.innerHTML = '<option value="">Pilih jenis dulu</option>';
                     select.disabled = true;
+                    syncMaterialAvailability(select.closest('.layanan-row'), false);
                     return;
                 }
                 select.disabled = false;
                 select.innerHTML = '<option value="">Pilih layanan</option>';
+                syncMaterialAvailability(select.closest('.layanan-row'), false);
                 if (!jenis) {
                     return;
                 }
@@ -913,7 +941,33 @@
                         }
                         select.appendChild(option);
                     });
+                    syncMaterialAvailability(select.closest('.layanan-row'), false);
                 });
+            }
+
+            function syncMaterialAvailability(serviceRow, clearOnChange) {
+                if (!serviceRow) return;
+                var preset = serviceRow.querySelector('[data-layanan-preset]');
+                var materialRow = serviceRow.nextElementSibling;
+                var editor = materialRow && materialRow.querySelector('[data-material-editor]');
+                if (!preset || !editor) return;
+
+                var selectedId = preset.value || '';
+                var previousId = serviceRow.getAttribute('data-last-service-id') || '';
+                var changed = previousId !== selectedId;
+                var controls = editor.querySelector('[data-material-controls]');
+                var hint = editor.querySelector('[data-material-hint]');
+                var rows = editor.querySelector('[data-material-rows]');
+
+                if (clearOnChange && changed && rows) {
+                    rows.innerHTML = selectedId ? '<p class="text-xs text-slate-500" data-material-empty>Belum ada bahan/alat habis pakai.</p>' : '';
+                    editor.setAttribute('data-material-next-index', '0');
+                }
+
+                serviceRow.setAttribute('data-last-service-id', selectedId);
+                if (controls) controls.classList.toggle('hidden', !selectedId);
+                if (hint) hint.classList.toggle('hidden', !!selectedId);
+                if (controls) controls.querySelectorAll('input, select, button').forEach(function (field) { field.disabled = !selectedId; });
             }
 
             function bindRow(row) {
@@ -925,6 +979,7 @@
                     var currentName = presetSelect.getAttribute('data-current-nama');
                     var currentId = presetSelect.getAttribute('data-current-id');
                     buildPresetOptions(presetSelect, jenisSelect.value, currentId, currentName);
+                    row.setAttribute('data-last-service-id', currentId || '');
                     jenisSelect.addEventListener('change', function () {
                         buildPresetOptions(presetSelect, jenisSelect.value);
                         presetSelect.value = '';
@@ -936,8 +991,10 @@
                         if (tarifInput) {
                             tarifInput.value = '';
                         }
+                        syncMaterialAvailability(row, true);
                     });
                     presetSelect.addEventListener('change', function () {
+                        syncMaterialAvailability(row, true);
                         if (!presetSelect.value) {
                             if (namaInput) {
                                 namaInput.value = '';
@@ -991,6 +1048,7 @@
                 var row = document.createElement('tr');
                 row.className = 'layanan-row';
                 row.setAttribute('data-service-key', key);
+                row.setAttribute('data-last-service-id', '');
                 row.innerHTML = '' +
                         '<td class="px-3 py-2">' +
                         '  <input type="hidden" name="layanan_id[]" value="">' +
@@ -1014,7 +1072,7 @@
                         '  </div>' +
                         '</td>' +
                         '<td class="px-3 py-2 text-center">' +
-                        '  <input type="number" name="layanan_qty[]" min="1" value="1" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 text-center">' +
+                        '  <input type="number" name="layanan_qty[]" min="1" step="1" value="1" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 text-center">' +
                         '</td>' +
                         '<td class="px-3 py-2">' +
                         '  <input type="text" name="layanan_catatan[]" class="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700" placeholder="Catatan (opsional)">' +
@@ -1027,9 +1085,11 @@
                 materialRow.className = 'bg-slate-50/70';
                 materialRow.setAttribute('data-service-materials', '');
                 materialRow.setAttribute('data-service-key', key);
-                materialRow.innerHTML = '<td colspan="5" class="px-6 py-3"><div class="rounded-lg border border-slate-200 bg-white p-3" data-material-editor data-material-key="' + key + '" data-material-next-index="0"><input type="hidden" name="layanan_material_group_keys[]" value="' + key + '">' +
+                materialRow.innerHTML = '<td colspan="5" class="px-6 py-3"><div class="rounded-lg border border-slate-200 bg-white p-3" data-material-editor data-material-key="' + key + '" data-material-next-index="0"><input type="hidden" name="layanan_material_group_keys[]" value="' + key + '" data-material-group-key>' +
+                    '<p class="text-xs text-slate-500" data-material-hint>Pilih layanan terlebih dahulu.</p>' +
+                    '<div data-material-controls class="hidden">' +
                     '<div class="flex items-start justify-between gap-2"><div><p class="text-xs font-semibold uppercase tracking-wide text-slate-600">Bahan/Alat Habis Pakai</p><p class="mt-1 text-xs text-slate-500">Bahan akan disimpan bersama layanan saat RME disimpan.</p></div><button type="button" class="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700" data-material-add>+ Tambah Bahan</button></div>' +
-                    '<div class="mt-3 space-y-2" data-material-rows><p class="text-xs text-slate-500" data-material-empty>Belum ada bahan/alat habis pakai.</p></div></div></td>';
+                    '<div class="mt-3 space-y-2" data-material-rows></div></div></div></td>';
                 rowsContainer.appendChild(materialRow);
                 bindMaterialEditor(materialRow.querySelector('[data-material-editor]'));
                 bindRow(row);
@@ -1044,24 +1104,29 @@
 
                 function bindMaterialRow(row) {
                     var select = row.querySelector('[data-material-item]');
-                    if (select) {
+                    if (select && !select.disabled) {
                         select.addEventListener('change', function () {
-                            var unit = row.querySelector('[data-material-unit]');
-                            var option = select.options[select.selectedIndex];
-                            if (unit) unit.textContent = option ? (option.getAttribute('data-unit') || '') : '';
+                            if (window.KamariRmeMaterialUi) window.KamariRmeMaterialUi.updateUnit(select);
                         });
-                        loadMaterialItems(select);
+                        if (window.KamariRmeMaterialUi) window.KamariRmeMaterialUi.loadItems(select);
                     }
-                    row.querySelector('[data-material-remove]')?.addEventListener('click', function () {
-                        row.remove();
-                        if (!rows.querySelector('[data-material-row]')) {
-                            rows.insertAdjacentHTML('beforeend', '<p class="text-xs text-slate-500" data-material-empty>Belum ada bahan/alat habis pakai.</p>');
-                        }
-                    });
                 }
 
                 rows.querySelectorAll('[data-material-row]').forEach(bindMaterialRow);
+                rows.addEventListener('click', function (event) {
+                    var remove = event.target.closest('[data-material-remove]');
+                    if (!remove || !rows.contains(remove)) return;
+                    var material = remove.closest('[data-material-row]');
+                    if (!material) return;
+                    material.remove();
+                    if (!rows.querySelector('[data-material-row]')) {
+                        rows.innerHTML = '<p class="text-xs text-slate-500" data-material-empty>Belum ada bahan/alat habis pakai.</p>';
+                    }
+                });
                 add?.addEventListener('click', function () {
+                    var serviceRow = editor.closest('[data-service-materials]')?.previousElementSibling;
+                    var serviceSelect = serviceRow && serviceRow.querySelector('[data-layanan-preset]');
+                    if (!serviceSelect || !serviceSelect.value) return;
                     rows.querySelector('[data-material-empty]')?.remove();
                     var index = parseInt(editor.getAttribute('data-material-next-index') || '0', 10);
                     editor.setAttribute('data-material-next-index', String(index + 1));
@@ -1069,13 +1134,15 @@
                     material.className = 'grid gap-2 sm:grid-cols-[minmax(0,2fr)_110px_minmax(0,2fr)_auto]';
                     material.setAttribute('data-material-row', '');
                     material.innerHTML = '<select name="layanan_materials[' + key + '][' + index + '][id_item]" data-material-item class="rounded-md border border-slate-200 px-2 py-1.5 text-xs"><option value="">Memuat bahan/barang...</option></select>' +
-                        '<input type="number" name="layanan_materials[' + key + '][' + index + '][qty]" min="0.001" step="0.001" placeholder="Jumlah" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs">' +
+                        '<input type="number" name="layanan_materials[' + key + '][' + index + '][qty]" min="0.001" step="0.001" data-material-qty placeholder="Jumlah" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs">' +
                         '<span class="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold uppercase text-slate-600" data-material-unit></span>' +
                         '<input type="text" name="layanan_materials[' + key + '][' + index + '][catatan]" placeholder="Catatan (opsional)" class="rounded-md border border-slate-200 px-2 py-1.5 text-xs">' +
                         '<button type="button" class="rounded-md border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-600" data-material-remove>Hapus</button>';
                     rows.appendChild(material);
                     bindMaterialRow(material);
                 });
+                var serviceRow = editor.closest('[data-service-materials]')?.previousElementSibling;
+                syncMaterialAvailability(serviceRow, false);
             }
 
             document.querySelectorAll('[data-material-editor]').forEach(bindMaterialEditor);

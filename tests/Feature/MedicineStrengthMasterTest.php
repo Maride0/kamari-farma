@@ -76,6 +76,19 @@ class MedicineStrengthMasterTest extends TestCase
         $this->assertTrue(app(MedicineStrengthService::class)->eligible($item));
     }
 
+    public function test_create_form_renders_browser_parseable_supported_strength_units(): void
+    {
+        $html = $this->get(route('admin.items.create'))->assertOk()->getContent();
+        $dom = new \DOMDocument;
+        $this->assertTrue(@$dom->loadHTML($html));
+
+        $field = (new \DOMXPath($dom))->query('//fieldset[@data-strength-section]')->item(0);
+        $this->assertNotNull($field);
+        $supportedUnits = json_decode($field->getAttribute('data-strength-supported-units'), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame(['TABLET', 'KAPLET', 'KAPSUL'], $supportedUnits);
+    }
+
     public function test_only_tablet_kaplet_and_kapsul_base_units_accept_structured_strength(): void
     {
         foreach (['tablet', 'kaplet', 'kapsul'] as $unit) {
@@ -91,7 +104,7 @@ class MedicineStrengthMasterTest extends TestCase
         }
     }
 
-    public function test_unsupported_units_normalize_crafted_strength_payload_and_supported_to_unsupported_edit_clears_it(): void
+    public function test_unsupported_units_normalize_on_create_and_unconfigured_edit_unit_is_rejected_safely(): void
     {
         foreach (['botol', 'strip'] as $unit) {
             $name = 'Unsupported '.$unit;
@@ -110,13 +123,13 @@ class MedicineStrengthMasterTest extends TestCase
         }
 
         $item = Item::findOrFail('OBT039');
+        $beforeUnits = $item->itemUnits()->orderBy('id')->get(['id', 'satuan_id', 'factor_to_base', 'is_default'])->toArray();
         $this->put(route('admin.items.update', $item), $this->payload($item, ['satuan_utama' => 'botol']))
-            ->assertSessionHasNoErrors();
+            ->assertSessionHasErrors('satuan_utama');
         $item->refresh();
-        $this->assertNull($item->strength_value);
-        $this->assertNull($item->strength_unit);
-        $this->assertNull($item->strength_denominator_unit);
-        $this->assertFalse($item->dose_calculation_enabled);
+        $this->assertSame('500.000000', $item->strength_value);
+        $this->assertTrue($item->dose_calculation_enabled);
+        $this->assertSame($beforeUnits, $item->itemUnits()->orderBy('id')->get(['id', 'satuan_id', 'factor_to_base', 'is_default'])->toArray());
         $this->put(route('admin.items.update', $item), $this->payload($item, [
             'satuan_utama' => 'tablet', 'strength_value' => '250', 'strength_unit' => 'MG', 'dose_calculation_enabled' => 1,
         ]))
@@ -280,7 +293,15 @@ class MedicineStrengthMasterTest extends TestCase
 
     public function test_admin_form_is_medicine_only_and_does_not_submit_a_denominator(): void
     {
+        $createHtml = $this->get(route('admin.items.create'))->assertOk()->getContent();
+        $this->assertStringContainsString('Satuan Utama', $createHtml);
+        $this->assertStringNotContainsString('Tambah Satuan Lainnya', $createHtml);
+        $this->assertStringNotContainsString('satuan_lainnya[', $createHtml);
+
         $html = $this->get(route('admin.items.edit', 'OBT039'))->assertOk()->getContent();
+        $this->assertStringContainsString('Satuan Utama', $html);
+        $this->assertStringNotContainsString('Tambah Satuan Lainnya', $html);
+        $this->assertStringNotContainsString('satuan_lainnya[', $html);
         $this->assertStringContainsString('Kekuatan Obat', $html);
         $this->assertStringContainsString('Dapat Digunakan sebagai Bahan Racikan', $html);
         $this->assertStringContainsString('data-strength-denominator readonly', $html);
@@ -288,6 +309,30 @@ class MedicineStrengthMasterTest extends TestCase
         $html = $this->get(route('admin.items.edit', 'JSA010'))->assertOk()->getContent();
         $this->assertMatchesRegularExpression('/<fieldset[^>]*data-strength-section[^>]*disabled/', $html);
         $this->assertDoesNotMatchRegularExpression('/type="checkbox"[^>]*data-strength-enabled[^>]*checked/', $html);
+
+        $cashierForm = file_get_contents(resource_path('views/kasir/items/_form.blade.php'));
+        $this->assertStringNotContainsString('Tambah Satuan Lainnya', $cashierForm);
+        $this->assertStringNotContainsString('satuan_lainnya[', $cashierForm);
+    }
+
+    public function test_admin_edit_without_equivalence_fields_preserves_existing_item_unit_rows(): void
+    {
+        $item = Item::findOrFail('OBT039');
+        $usedUnitIds = $item->itemUnits()->pluck('satuan_id');
+        $extraUnit = Satuan::whereNotIn('id', $usedUnitIds)->firstOrFail();
+        ItemUnit::create([
+            'id_item' => $item->id_item,
+            'satuan_id' => $extraUnit->id,
+            'factor_to_base' => 7,
+            'is_default' => false,
+        ]);
+        $before = $item->itemUnits()->orderBy('id')->get(['id', 'satuan_id', 'factor_to_base', 'is_default'])->toArray();
+
+        $this->put(route('admin.items.update', $item), $this->payload($item))
+            ->assertSessionHasNoErrors();
+
+        $after = $item->fresh()->itemUnits()->orderBy('id')->get(['id', 'satuan_id', 'factor_to_base', 'is_default'])->toArray();
+        $this->assertSame($before, $after);
     }
 
     public function test_migration_rolls_back_and_reapplies_without_touching_legacy_item_values(): void

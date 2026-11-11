@@ -74,9 +74,10 @@ class PrescriptionToPosImportTest extends TestCase
         $this->assertSame((int) $fixture['item']->harga_default, $detail->subtotal);
     }
 
-    public function test_reselection_preserves_prescription_quantity_after_rejected_cashier_change(): void
+    public function test_reselection_preserves_partial_billing_without_changing_prescription(): void
     {
         $fixture = $this->fixtureWithPrescription([5]);
+        $this->addSalesUnits($fixture['item']);
         $transaction = $this->selectRme($fixture);
         $detail = $this->prescriptionDetails($transaction)->sole();
         $originalHeader = $this->prescriptionHeaderSnapshot($fixture['eresep']);
@@ -84,7 +85,7 @@ class PrescriptionToPosImportTest extends TestCase
 
         $this->actingAs($fixture['cashier']->user)
             ->post(route('kasir.pos.items.qty', [$transaction->id_transaksi, $detail->id_detail]), ['qty' => 2])
-            ->assertRedirect()->assertSessionHasErrors('items');
+            ->assertRedirect()->assertSessionHasNoErrors();
         $before = $detail->refresh()->getAttributes();
 
         $this->actingAs($fixture['cashier']->user)
@@ -92,7 +93,7 @@ class PrescriptionToPosImportTest extends TestCase
             ->assertRedirect();
 
         $detail->refresh();
-        $this->assertSame(5, $detail->qty);
+        $this->assertSame(2, $detail->qty);
         $this->assertSame($before, $detail->getAttributes());
         $this->assertCount(1, $this->prescriptionDetails($transaction));
         $this->assertSame($originalHeader, $this->prescriptionHeaderSnapshot($fixture['eresep']->refresh()));

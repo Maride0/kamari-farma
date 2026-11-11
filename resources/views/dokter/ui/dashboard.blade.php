@@ -24,7 +24,7 @@
             </div>
             <h2 class="mt-3 text-sm font-medium text-slate-700">Antrean Hari Ini</h2>
             <p class="mt-1 text-3xl font-semibold text-slate-900" data-clinical-metric="queue">{{ $todayQueueCount }}</p>
-            <p class="mt-1 text-xs text-slate-500">RME draft untuk hari ini</p>
+            <p class="mt-1 text-xs text-slate-500">Pasien hadir dalam sesi praktik aktif</p>
         </x-ui.card>
         <x-ui.card padding="p-4">
             <div class="flex items-center justify-between gap-3">
@@ -102,7 +102,12 @@
                     <p class="mt-2 font-semibold text-slate-900">{{ $queueCodes->format($nextPatient) }} · {{ $nextPatient->pasien?->nama_pasien ?? '-' }}</p>
                     <p class="mt-1 text-sm text-slate-600">No. RM: {{ $nextPatient->pasien?->no_rm ?? '-' }}</p>
                     <p class="mt-1 text-xs text-slate-500">{{ $nextPatient->service_date->format('d-m-Y') }} · {{ $nextPatient->session_start_at->format('H:i') }}–{{ $nextPatient->session_end_at->format('H:i') }}</p>
-                    <x-ui.button tag="a" class="mt-4 w-full" href="{{ route('dokter.ui.antrian.index') }}">Buka Antrean Dokter</x-ui.button>
+                    @if (app(\App\Services\RmeService::class)->examinationAction($nextPatient->rme->setRelation('visitRegistration', $nextPatient), auth()->user()->dokter) === 'start')
+                        <form method="POST" action="{{ route('dokter.ui.rme.claim', $nextPatient->rme) }}" class="mt-4" data-next-examination>
+                            @csrf
+                            <x-ui.button type="submit" class="w-full">Periksa Pasien</x-ui.button>
+                        </form>
+                    @endif
                 </div>
             @else
                 <p class="mt-6 text-sm text-slate-500">Belum ada pasien yang siap diperiksa.</p>

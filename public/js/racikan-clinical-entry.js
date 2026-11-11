@@ -92,7 +92,7 @@
         addRacikan.querySelector('summary').focus();
     });
 
-    document.querySelectorAll('[data-racikan-form]').forEach((form) => {
+    const setupForm = (form) => {
         const container = form.querySelector('[data-ingredients]');
         if (!container) return;
         container.querySelectorAll('[data-ingredient-row]').forEach(setupSearch);
@@ -108,5 +108,9 @@
                 if (rows.length > 1) event.target.closest('[data-ingredient-row]').remove();
             }
         });
+    };
+    document.querySelectorAll('[data-racikan-form]').forEach((form) => {
+        setupForm(form);
+        form.addEventListener('racikan:restored', () => setupForm(form));
     });
 })();

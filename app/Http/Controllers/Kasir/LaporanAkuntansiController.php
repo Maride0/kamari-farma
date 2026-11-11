@@ -306,45 +306,12 @@ class LaporanAkuntansiController extends Controller
     protected function buildLedgerReferences($entries): array
     {
         $rows = method_exists($entries, 'items') ? collect($entries->items()) : collect($entries);
-        $pairs = $rows->map(fn ($entry) => [
-            'ref_type' => $entry->ref_type,
-            'ref_id' => $entry->ref_id,
-        ])->unique(fn ($pair) => $pair['ref_type'].'|'.$pair['ref_id'])->values()->all();
-        $references = $this->buildReferenceMap($pairs);
+        $presentation = app(\App\Services\JournalDescriptionPresenter::class)->present($rows);
         $result = [];
 
         foreach ($rows as $entry) {
-            $key = $entry->ref_type.'|'.$entry->ref_id;
-            $reference = $references[$key] ?? [];
-            $label = match ($entry->ref_type) {
-                'payment' => $entry->kode_akun === '212'
-                    ? 'Utang Jasa Dokter'
-                    : ($entry->coa?->nama_akun ?? 'Penjualan'),
-                'qris_payout' => 'Pencairan QRIS ke Bank',
-                'doctor_fee_settlement' => 'Pembayaran Honor Dokter',
-                'revenue' => 'Penjualan (Legacy)',
-                'doctor_fee' => 'Pembayaran Honor Dokter (Legacy)',
-                default => $entry->keterangan ?: 'Penyesuaian',
-            };
-
-            if ($entry->ref_type === 'doctor_fee_settlement') {
-                $period = $reference['honor_period'] ?? null;
-                $doctor = $reference['doctor_name'] ?? null;
-                $doctorId = $reference['doctor_id'] ?? null;
-                $secondary = trim(($period ? Carbon::createFromFormat('Y-m', $period)->format('F Y').' · ' : '')
-                    .($doctor ?: 'Dokter')
-                    .($doctorId ? ' ('.$doctorId.')' : ''));
-            } else {
-                $secondary = $reference['trx_no'] ?? null;
-                if ($secondary && ! empty($reference['doctor_name'])) {
-                    $secondary .= ' · '.$reference['doctor_name'];
-                    if (! empty($reference['doctor_id'])) {
-                        $secondary .= ' ('.$reference['doctor_id'].')';
-                    }
-                }
-            }
-
-            $result[$entry->id] = ['label' => $label, 'reference' => $secondary ?: null];
+            $row = $presentation['rows'][$entry->id];
+            $result[$entry->id] = ['label' => $row['movement'], 'reference' => $row['counterparts'] ?: null];
         }
 
         return $result;
@@ -431,7 +398,6 @@ class LaporanAkuntansiController extends Controller
             'transaksiPenjualan.dokter.user',
             'transaksiPenjualan.rme',
             'transaksiPenjualan.eResep',
-            'transaksiPenjualan.detailTransaksis.item',
         ])
             ->whereIn('id_pembayaran', array_unique($paymentIds))
             ->get()
@@ -501,9 +467,6 @@ class LaporanAkuntansiController extends Controller
                     $trx = $payment->transaksiPenjualan;
                     if ($trx) {
                         $references[$key] = array_merge($references[$key], $this->transactionReference($trx));
-                        if ($pair['ref_type'] === 'payment') {
-                            $references[$key]['discount'] = $this->discountReference($trx);
-                        }
                     }
                 }
             }
@@ -542,69 +505,6 @@ class LaporanAkuntansiController extends Controller
             'rme_id' => $trx->id_rme,
             'eresep_id' => $trx->id_eresep,
         ];
-    }
-
-    /**
-     * Reuses the authoritative transaction total and the payment allocation
-     * proportions for a concise, group-level journal explanation.
-     */
-    protected function discountReference(TransaksiPenjualan $trx): ?array
-    {
-        $totals = app(\App\Services\TransactionTotalService::class)->calculate($trx);
-        $discountTotal = min(max((int) $totals['diskon'], 0), (int) $totals['subtotal']);
-        if ($discountTotal <= 0) {
-            return null;
-        }
-
-        $medicineGross = 0;
-        $consultationGross = 0;
-        $otherGross = [];
-        foreach ($trx->detailTransaksis as $detail) {
-            $gross = (int) ($detail->subtotal ?? ((int) $detail->qty * (int) $detail->harga_satuan));
-            if ($gross <= 0) {
-                continue;
-            }
-            if ($detail->item?->tipe_item === 'obat') {
-                $medicineGross += $gross;
-            } elseif ((string) $detail->id_item === 'JSA001') {
-                $consultationGross += $gross;
-            } else {
-                $account = $detail->kode_akun_pendapatan ?: $detail->item?->kode_akun_pendapatan ?: 'other';
-                $otherGross[$account] = ($otherGross[$account] ?? 0) + $gross;
-            }
-        }
-
-        $totalGross = $medicineGross + $consultationGross + array_sum($otherGross);
-        $medicine = $totalGross > 0 ? intdiv($discountTotal * $medicineGross, $totalGross) : 0;
-        $consultation = $totalGross > 0 ? intdiv($discountTotal * $consultationGross, $totalGross) : 0;
-        $other = $totalGross > 0 ? intdiv($discountTotal * array_sum($otherGross), $totalGross) : 0;
-        $remainder = $discountTotal - $medicine - $consultation - $other;
-        if ($remainder > 0) {
-            if ($otherGross !== []) {
-                $other += $remainder;
-            } elseif ($consultationGross > 0) {
-                $consultation += $remainder;
-            } else {
-                $medicine += $remainder;
-            }
-        }
-
-        return [
-            'percent' => (float) $totals['discount_percent'],
-            'medicine' => $medicine,
-            'consultation' => $consultation,
-            'other' => $other,
-        ];
-    }
-
-    protected function conciseDescription(JurnalEntry $entry): string
-    {
-        $description = trim((string) ($entry->keterangan ?: $entry->coa?->nama_akun ?: '-'));
-        $description = preg_replace('/\s+\(diskon global .*\)$/u', '', $description) ?: $description;
-
-        return str_starts_with($description, 'Potongan Penjualan')
-            ? 'Potongan Penjualan'
-            : $description;
     }
 
     protected function buildJurnalUmumPayload(array $filters, bool $paginate): array
@@ -702,7 +602,6 @@ class LaporanAkuntansiController extends Controller
                     $credit = $entry->posisi_dr_cr === 'K' ? (float) $entry->nominal : 0;
                     $entry->setAttribute('debit', $debit);
                     $entry->setAttribute('kredit', $credit);
-                    $entry->setAttribute('display_keterangan', $this->conciseDescription($entry));
 
                     return $entry;
                 })->values();
@@ -714,6 +613,19 @@ class LaporanAkuntansiController extends Controller
             });
         $references = $this->buildReferenceMap($pairs);
         $groupDisplays = $this->buildJurnalUmumDisplays($groups, $references);
+        $presentation = app(\App\Services\JournalDescriptionPresenter::class)->present($entries);
+        foreach ($entries as $entry) {
+            $description = $presentation['rows'][$entry->id]['journal'];
+            $entry->setAttribute('display_keterangan', $description);
+            $entry->setAttribute('presentation_description', $description);
+        }
+        foreach ($presentation['groups'] as $key => $context) {
+            $references[$key] = array_replace($references[$key] ?? [], $context['snapshot']);
+            $groupDisplays[$key]['reference'] = $references[$key];
+            $groupDisplays[$key]['event_description'] = $context['event'];
+            $groupDisplays[$key]['description_context'] = $context['secondary'];
+            $groupDisplays[$key]['display_ref'] = $context['reference'];
+        }
 
         $groupTotals = [];
         foreach ($entriesByGroup as $key => $groupEntries) {
@@ -738,11 +650,11 @@ class LaporanAkuntansiController extends Controller
     protected function buildJurnalUmumDisplays($groups, array $references): array
     {
         $typeLabels = [
-            'revenue' => 'Penjualan (Legacy)',
+            'revenue' => 'Pengakuan Penjualan',
             'payment' => 'Penjualan',
             'qris_payout' => 'Pencairan QRIS ke Bank',
             'doctor_fee_settlement' => 'Pembayaran Honor Dokter',
-            'doctor_fee' => 'Pembayaran Honor Dokter (Legacy)',
+            'doctor_fee' => 'Pembayaran Jasa Dokter per Transaksi',
         ];
 
         $displays = [];
@@ -783,8 +695,9 @@ class LaporanAkuntansiController extends Controller
             return $this->formatShortCode('ORD', $orderId);
         }
         if ($trxNo) {
-            return $this->formatShortCode('TRX', $trxNo);
+            return \App\View\JournalReference::format($trxNo);
         }
+
         return $fallbackId;
     }
 
@@ -793,6 +706,7 @@ class LaporanAkuntansiController extends Controller
         $digits = preg_replace('/\\D+/', '', $value);
         if ($digits !== '') {
             $tail = substr($digits, -6);
+
             return $prefix.'-'.str_pad($tail, 6, '0', STR_PAD_LEFT);
         }
 
@@ -825,8 +739,12 @@ class LaporanAkuntansiController extends Controller
     {
         $year = (int) $request->query('year', now()->year);
         $month = (int) $request->query('month', now()->month);
-        if ($year < 2000 || $year > 2100) $year = now()->year;
-        if ($month < 1 || $month > 12) $month = now()->month;
+        if ($year < 2000 || $year > 2100) {
+            $year = now()->year;
+        }
+        if ($month < 1 || $month > 12) {
+            $month = now()->month;
+        }
 
         $method = $request->query('method');
         if (! in_array($method, ['cash', 'qris'], true)) {
@@ -887,13 +805,18 @@ class LaporanAkuntansiController extends Controller
             $honorEarned = (int) ($earned[$doctorId] ?? 0);
             $honorPaid = (int) ($paid[$doctorId] ?? 0);
             $outstanding = max($honorEarned - $honorPaid, 0);
+
             return (object) [
                 'dokter_id' => $doctorId,
                 'dokter' => $doctors[$doctorId] ?? null,
                 'honor_timbul' => $honorEarned,
                 'honor_dibayar' => $honorPaid,
                 'sisa_honor' => $outstanding,
-                'status_honor' => $outstanding > 0 ? 'Belum Dibayar' : 'Sudah Dibayar',
+                'status_honor' => match (true) {
+                    $outstanding === 0 => 'Sudah Dibayar',
+                    $honorPaid > 0 => 'Belum Lunas',
+                    default => 'Belum Dibayar',
+                },
             ];
         })->sortBy(fn ($row) => $row->dokter?->user?->name ?? '')->values();
     }

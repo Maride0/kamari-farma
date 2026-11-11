@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Dokter;
 use App\Models\Pasien;
+use App\Models\Rme;
 use App\Models\User;
 use App\Models\VisitRegistration;
 use App\Services\DoctorScheduleService;
+use App\Services\RmeService;
 use App\Services\VisitRegistrationQueueService;
 use App\Services\VisitRegistrationRecordService;
 use Carbon\CarbonImmutable;
@@ -18,7 +20,9 @@ class CashierWorkflowBatchATest extends TestCase
     use RefreshDatabase;
 
     private Dokter $doctor;
+
     private $schedule;
+
     private int $sequence = 0;
 
     protected function setUp(): void
@@ -44,7 +48,10 @@ class CashierWorkflowBatchATest extends TestCase
         $id = 'BATCH-'.++$this->sequence;
         $patient = Pasien::create(['id_pasien' => $id, 'no_rm' => 'RM-'.$id, 'nama_pasien' => 'Pasien '.$id, 'tgl_lahir' => '1990-01-01', 'jenis_kelamin' => 'L']);
         $row = app(VisitRegistrationRecordService::class)->create($patient, $doctor, $schedule, $date);
-        if ($arrived) app(VisitRegistrationQueueService::class)->checkIn($row);
+        if ($arrived) {
+            app(VisitRegistrationQueueService::class)->checkIn($row);
+        }
+
         return $row->refresh();
     }
 
@@ -54,14 +61,17 @@ class CashierWorkflowBatchATest extends TestCase
         @$dom->loadHTML($html);
         $node = (new \DOMXPath($dom))->query('//tr[@data-registration-id="'.$row->id_registrasi.'"]')->item(0);
         $this->assertNotNull($node);
+
         return $dom->saveHTML($node);
     }
 
     public function test_antrean_kpis_use_full_operational_scope_without_expired_absent_reservations(): void
     {
         $this->row(true);
-        $called = $this->row(true); $called->update(['queue_status' => 'called']);
-        $examining = $this->row(true); $examining->update(['queue_status' => 'in_service']);
+        $called = $this->row(true);
+        $called->update(['queue_status' => 'called']);
+        $examining = $this->row(true);
+        $examining->update(['queue_status' => 'in_service']);
         $this->row();
         $future = app(DoctorScheduleService::class)->save($this->doctor, ['weekday' => 2, 'start_time' => '13:00', 'end_time' => '16:00']);
         $this->row(schedule: $future);
@@ -70,12 +80,14 @@ class CashierWorkflowBatchATest extends TestCase
         $this->row(schedule: $ended);
         $this->travelTo(CarbonImmutable::parse('2026-10-20 10:00', 'Asia/Jakarta'));
         $counts = $this->get(route('kasir.antrean.index'))->assertOk()->viewData('queueKpis');
-        foreach (['waiting' => 1, 'called' => 1, 'examining' => 1, 'absent' => 2] as $key => $expected) $this->assertSame($expected, (int) $counts->$key);
+        foreach (['waiting' => 1, 'called' => 1, 'examining' => 1, 'absent' => 2] as $key => $expected) {
+            $this->assertSame($expected, (int) $counts->$key);
+        }
     }
 
     public function test_antrean_kpis_include_active_overnight_occurrence(): void
     {
-        $this->travelTo(CarbonImmutable::parse('2026-10-20 01:00', 'Asia/Jakarta'));
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 01:59', 'Asia/Jakarta'));
         $night = app(DoctorScheduleService::class)->save($this->doctor, ['weekday' => 1, 'start_time' => '22:00', 'end_time' => '02:00']);
         $this->row(true, schedule: $night, date: '2026-10-19');
         $this->row(schedule: $night, date: '2026-10-19');
@@ -84,7 +96,7 @@ class CashierWorkflowBatchATest extends TestCase
         $this->assertSame(1, (int) $counts->absent);
         $this->travelTo(CarbonImmutable::parse('2026-10-20 02:00', 'Asia/Jakarta'));
         $counts = $this->get(route('kasir.antrean.index'))->assertOk()->viewData('queueKpis');
-        $this->assertSame(1, (int) $counts->waiting);
+        $this->assertSame(0, (int) $counts->waiting);
         $this->assertSame(0, (int) $counts->absent);
     }
 
@@ -111,28 +123,42 @@ class CashierWorkflowBatchATest extends TestCase
 
     }
 
-    public function test_expired_absent_reservation_is_informational_only_and_forged_checkin_is_rejected(): void
+    public function test_expired_reservations_leave_active_views_without_mutating_records(): void
     {
         $absent = $this->row();
         $arrived = $this->row(true);
         $this->travelTo(CarbonImmutable::parse('2026-10-20 12:00', 'Asia/Jakarta'));
-        $before = $absent->refresh()->getAttributes();
-        $html = $this->get(route('kasir.antrean.index'))->assertOk()->getContent();
-        $expired = $this->rowHtml($html, $absent);
-        $this->assertStringContainsString('Belum Hadir • Sesi Habis', $expired);
-        $this->assertStringNotContainsString('data-open-attendance-modal', $expired);
-        $this->assertStringNotContainsString('data-open-cancellation-modal', $expired);
+        $before = $this->clinicalState();
+        $queue = $this->get(route('kasir.antrean.index'))->assertOk();
+        foreach ([$absent, $arrived] as $registration) {
+            $this->assertNotContains($registration->id_registrasi, $queue->viewData('reservations')->modelKeys());
+            $queue->assertDontSee('data-registration-id="'.$registration->id_registrasi.'"', false);
+        }
         $dashboard = $this->get(route('kasir.dashboard'))->assertOk();
         $this->assertNotContains($absent->id_registrasi, $dashboard->viewData('attentionRows')->pluck('id_registrasi')->all());
         $this->assertStringNotContainsString('data-reservation-checkin-card', $dashboard->getContent());
-        foreach (['check-in', 'cancel'] as $action) {
-            $this->post(route('kasir.pendaftaran.registration.'.$action, $absent))->assertSessionHasErrors('registration');
-        }
-        $this->assertSame($before, $absent->refresh()->getAttributes());
+        $this->assertSame($before, $this->clinicalState());
+        $this->assertDatabaseCount('visit_registrations', 2);
         $this->assertDatabaseCount('rmes', 1);
-        $this->app['session']->forget('errors');
-        $this->post(route('kasir.pendaftaran.registration.call', $arrived))->assertSessionHasNoErrors();
-        $this->assertSame('called', $arrived->refresh()->queue_status);
+    }
+
+    public function test_expired_registration_posts_are_rejected_without_clinical_mutation(): void
+    {
+        $absent = $this->row();
+        $arrived = $this->row(true);
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 12:00', 'Asia/Jakarta'));
+        $before = $this->clinicalState();
+        foreach (['check-in' => $absent, 'cancel' => $absent, 'call' => $arrived] as $action => $registration) {
+            $this->app['session']->forget('errors');
+            $response = $this->post(route('kasir.pendaftaran.registration.'.$action, $registration))
+                ->assertSessionHasErrors('registration');
+            if ($action === 'call') {
+                $response->assertSessionHasErrors(['registration' => 'Sesi praktik sudah selesai.']);
+            }
+            $this->assertSame($before, $this->clinicalState());
+        }
+        $this->assertNull($absent->fresh()->id_rme);
+        $this->assertSame('waiting', $arrived->fresh()->queue_status);
     }
 
     public function test_future_reservation_is_not_expired(): void
@@ -146,7 +172,7 @@ class CashierWorkflowBatchATest extends TestCase
         $this->assertStringNotContainsString('Sesi Habis', $future);
     }
 
-    public function test_overnight_end_is_exclusive_and_arrived_queue_remains_serviceable(): void
+    public function test_overnight_end_is_exclusive_and_unstarted_examinations_are_rejected(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-10-19 23:00', 'Asia/Jakarta'));
         $night = app(DoctorScheduleService::class)->save($this->doctor, ['weekday' => 1, 'start_time' => '22:00', 'end_time' => '02:00']);
@@ -165,10 +191,49 @@ class CashierWorkflowBatchATest extends TestCase
         $this->assertStringContainsString('Tandai Hadir', $this->rowHtml($html, $absent));
         $this->travelTo(CarbonImmutable::parse('2026-10-20 02:00', 'Asia/Jakarta'));
         $this->assertTrue($absent->isExpiredReservation());
-        $html = $this->get(route('kasir.antrean.index'))->assertOk()->getContent();
-        $this->assertStringContainsString('Belum Hadir • Sesi Habis', $this->rowHtml($html, $absent));
-        $this->post(route('kasir.pendaftaran.registration.call', $arrived))->assertSessionHasNoErrors();
-        $this->assertSame('called', $arrived->refresh()->queue_status);
+        $before = $this->clinicalState();
+        $response = $this->get(route('kasir.antrean.index'))->assertOk();
+        foreach ([$absent, $arrived] as $registration) {
+            $this->assertNotContains($registration->id_registrasi, $response->viewData('reservations')->modelKeys());
+            $response->assertDontSee('data-registration-id="'.$registration->id_registrasi.'"', false);
+        }
+        $this->post(route('kasir.pendaftaran.registration.call', $arrived))
+            ->assertSessionHasErrors(['registration' => 'Sesi praktik sudah selesai.']);
+        $this->assertSame($before, $this->clinicalState());
+    }
+
+    public function test_examination_started_at_inclusive_start_can_continue_after_overnight_end(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-10-19 21:59', 'Asia/Jakarta'));
+        $night = app(DoctorScheduleService::class)->save($this->doctor, ['weekday' => 1, 'start_time' => '22:00', 'end_time' => '02:00']);
+        $registration = $this->row(schedule: $night, date: '2026-10-19');
+        $this->assertFalse($registration->isInOpenSession());
+        $this->travelTo(CarbonImmutable::parse('2026-10-19 22:00', 'Asia/Jakarta'));
+        $queue = app(VisitRegistrationQueueService::class);
+        $registration = $queue->checkIn($registration);
+        $queue->call($registration);
+        $rme = app(RmeService::class)->claim($registration->rme, $this->doctor);
+        $this->assertSame(Rme::STATUS_CLAIMED, $rme->status_rme);
+        $this->assertSame('in_service', $registration->fresh()->queue_status);
+        $before = $this->clinicalState();
+
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 02:00', 'Asia/Jakarta'));
+        $response = $this->get(route('kasir.antrean.index'))->assertOk();
+        $this->assertContains($registration->id_registrasi, $response->viewData('reservations')->modelKeys());
+        $this->assertSame(1, (int) $response->viewData('queueKpis')->examining);
+        $this->assertSame(0, (int) $response->viewData('queueKpis')->waiting);
+        $this->assertSame('continue', app(RmeService::class)->examinationAction($rme->fresh(), $this->doctor));
+        $this->actingAs($this->doctor->user)->get(route('dokter.ui.dashboard'))->assertOk()->assertSee('Lanjutkan Pemeriksaan');
+        $this->get(route('dokter.ui.rme.show', $rme))->assertOk();
+        $this->assertSame($before, $this->clinicalState());
+    }
+
+    private function clinicalState(): array
+    {
+        return [
+            VisitRegistration::orderBy('id_registrasi')->get()->toArray(),
+            Rme::orderBy('id_rme')->get()->toArray(),
+        ];
     }
 
     public function test_attention_orders_action_priority_then_registration_creation_not_rme_creation(): void

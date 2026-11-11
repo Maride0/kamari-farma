@@ -175,7 +175,7 @@ class RmeMaterialPosSchemaTest extends TestCase
     public function test_claimed_material_save_recreates_ids_but_finalization_freezes_them(): void
     {
         $clinical = app(RmeLayananMaterialService::class);
-        $rows = [['id_item' => 'M1-ITEM', 'qty' => '0.500']];
+        $rows = [['id_item' => 'M1-ITEM', 'qty' => '1']];
         $first = $clinical->replaceMaterials($this->service, $this->doctor, $rows)[0];
         $second = $clinical->replaceMaterials($this->service, $this->doctor, $rows)[0];
         $this->assertNotSame($first->id, $second->id);
@@ -191,6 +191,37 @@ class RmeMaterialPosSchemaTest extends TestCase
             }
         }
         $this->assertSame($before, $second->fresh()->getAttributes());
+        $this->assertSame(100, Item::findOrFail('M1-ITEM')->stok);
+        $this->assertSame(0, DetailTransaksi::count());
+    }
+
+    public function test_fractional_lembar_is_rejected_without_replacing_saved_materials(): void
+    {
+        $clinical = app(RmeLayananMaterialService::class);
+        $saved = $clinical->replaceMaterials($this->service, $this->doctor, [['id_item' => 'M1-ITEM', 'qty' => '1']])[0];
+        $before = $saved->getAttributes();
+        try {
+            $clinical->replaceMaterials($this->service, $this->doctor, [['id_item' => 'M1-ITEM', 'qty' => '0.500']]);
+            $this->fail('Fractional LEMBAR must be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('materials.0.qty', $exception->errors());
+            $this->assertStringContainsString('LEMBAR', $exception->errors()['materials.0.qty'][0]);
+        }
+        $this->assertSame($before, $saved->fresh()->getAttributes());
+        $this->assertSame(1, $this->service->materials()->count());
+        $this->assertSame(100, Item::findOrFail('M1-ITEM')->stok);
+        $this->assertSame(0, DetailTransaksi::count());
+    }
+
+    public function test_measured_material_units_preserve_decimal_quantities(): void
+    {
+        $unit = Satuan::firstOrCreate(['kode' => 'ml'], ['nama' => 'mL']);
+        Item::findOrFail('M1-ITEM')->update(['satuan' => 'ml']);
+        ItemUnit::where('id_item', 'M1-ITEM')->update(['satuan_id' => $unit->id]);
+        $saved = app(RmeLayananMaterialService::class)->replaceMaterials($this->service, $this->doctor,
+            [['id_item' => 'M1-ITEM', 'qty' => '0.500']])[0];
+        $this->assertSame('0.500', $saved->fresh()->qty);
+        $this->assertSame('ml', $saved->satuan_snapshot);
         $this->assertSame(100, Item::findOrFail('M1-ITEM')->stok);
         $this->assertSame(0, DetailTransaksi::count());
     }

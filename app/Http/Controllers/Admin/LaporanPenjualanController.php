@@ -18,19 +18,15 @@ class LaporanPenjualanController extends KasirLaporanPenjualanController
         $this->applyReportFields($transactions->getCollection());
         $this->applyPayoutFields($transactions->getCollection());
 
-        $transactionsAll = (clone $baseQuery)->get();
-        $this->applyReportFields($transactionsAll);
-        $this->applyPdfFields($transactionsAll);
-        [$dailyLabel, $dailyTotals] = $this->buildDailySummary($filters, $transactionsAll);
-        [$monthLabel, $monthTotals] = $this->buildMonthSummary($filters, $transactionsAll);
+        $operational = $this->buildOperationalSummaries($filters, $baseQuery);
+        $accounting = $this->buildAccountingSummary($filters);
 
         return view('admin.laporan.penjualan', [
             'transactions' => $transactions,
             'filters' => $filters,
-            'dailyLabel' => $dailyLabel,
-            'dailyTotals' => $dailyTotals,
-            'monthLabel' => $monthLabel,
-            'monthTotals' => $monthTotals,
+            'accounting' => $accounting,
+            'periodLabel' => $this->buildPeriodLabel($filters),
+            ...$operational,
         ]);
     }
 
@@ -55,9 +51,7 @@ class LaporanPenjualanController extends KasirLaporanPenjualanController
                 ->flip();
 
         $transactions->transform(function ($trx) use ($payoutJournalIds) {
-            $payment = $trx->pembayarans
-                ->sortByDesc(fn ($candidate) => $candidate->tgl_pembayaran ?? $candidate->created_at ?? null)
-                ->first();
+            $payment = $trx->pembayarans->firstWhere('id_pembayaran', $trx->report_payment_id);
 
             $isQris = $payment?->metode_pembayaran === 'qris';
             $isPaidByCustomer = $payment?->status_pembayaran === 'paid_by_customer';
@@ -99,6 +93,8 @@ class LaporanPenjualanController extends KasirLaporanPenjualanController
             'transactions' => $transactions,
             'filters' => $filters,
             'periodLabel' => $periodLabel,
+            'accounting' => $this->buildAccountingSummary($filters),
+            'billTotal' => $transactions->sum('jumlah_neto'),
             'dailyLabel' => $dailyLabel,
             'dailyTotals' => $dailyTotals,
             'monthLabel' => $monthLabel,
@@ -111,6 +107,6 @@ class LaporanPenjualanController extends KasirLaporanPenjualanController
 
         $pdf = app(\App\Services\SalesReportPdfLayout::class)->render('admin.laporan.penjualan-pdf', $viewData);
 
-        return $pdf->stream('laporan-penjualan.pdf');
+        return $pdf->stream('laporan-pendapatan.pdf');
     }
 }

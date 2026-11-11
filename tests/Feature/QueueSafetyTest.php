@@ -113,6 +113,112 @@ class QueueSafetyTest extends TestCase
         $this->assertSame(2, $next->queue_number);
     }
 
+    public static function laterCalls(): array
+    {
+        return [['reservation', false], ['walk_in', false], ['reservation', true], ['walk_in', true]];
+    }
+
+    #[DataProvider('laterCalls')]
+    public function test_expired_call_does_not_hide_or_reject_a_new_session_head(string $source, bool $previousDate): void
+    {
+        $first = $this->row();
+        app(VisitRegistrationQueueService::class)->call($first);
+        $original = $first->refresh()->getAttributes();
+        $date = $previousDate ? '2026-10-27' : '2026-10-20';
+        $schedule = $previousDate ? $this->morning : $this->afternoon;
+        $this->travelTo(CarbonImmutable::parse($date.' '.$schedule->start_time, 'Asia/Jakarta')->addMinutes(30));
+        $patient = Pasien::create(['id_pasien' => 'NEW-HEAD', 'no_rm' => 'NEW-HEAD', 'nama_pasien' => 'Pasien berikutnya', 'tgl_lahir' => '1990-01-01', 'jenis_kelamin' => 'L']);
+        if ($source === 'walk_in') {
+            $rme = app(\App\Services\VisitRegistrationService::class)->register($this->cashier, $patient->id_pasien, $this->doctor->id_dokter);
+            $next = $rme->visitRegistration;
+        } else {
+            $next = app(VisitRegistrationRecordService::class)->create($patient, $this->doctor, $schedule, $date);
+            app(VisitRegistrationQueueService::class)->checkIn($next);
+        }
+        $identity = [$next->id_registrasi, $next->queue_number, (string) $next->queue_positioned_at];
+        $this->assertSame([$next->id_registrasi], $this->visibleCalls($this->page()));
+        $url = route('kasir.pendaftaran.registration.call', $next);
+        $this->post($url)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('called', $next->refresh()->queue_status);
+        $this->assertSame($identity, [$next->id_registrasi, $next->queue_number, (string) $next->queue_positioned_at]);
+        $calledAt = (string) $next->called_at;
+        $this->post($url)->assertSessionHasErrors('registration');
+        $this->assertSame($calledAt, (string) $next->refresh()->called_at);
+        app(RmeService::class)->claim($next->rme, $this->doctor);
+        $this->assertSame('in_service', $next->refresh()->queue_status);
+        $this->assertSame(Rme::STATUS_CLAIMED, $next->rme->fresh()->status_rme);
+        $this->assertSame($original, $first->refresh()->getAttributes());
+    }
+
+    public function test_expired_unfinished_examination_still_blocks_a_later_session(): void
+    {
+        $first = $this->row();
+        app(VisitRegistrationQueueService::class)->call($first);
+        app(RmeService::class)->claim($first->rme, $this->doctor);
+        $next = $this->row($this->afternoon);
+        $this->travelTo(CarbonImmutable::parse('2026-10-20 14:30', 'Asia/Jakarta'));
+        $before = VisitRegistration::orderBy('id_registrasi')->get()->toJson();
+        $this->assertSame([], $this->visibleCalls($this->page()));
+        $this->post(route('kasir.pendaftaran.registration.call', $next))->assertSessionHasErrors('registration');
+        $this->assertSame($before, VisitRegistration::orderBy('id_registrasi')->get()->toJson());
+    }
+
+    public static function actionStates(): array
+    {
+        return [['waiting', 'call'], ['called', 'skip'], ['skipped', 'requeue'], ['in_service', null], ['completed', null]];
+    }
+
+    #[DataProvider('actionStates')]
+    public function test_cashier_actions_match_queue_state_and_closed_states_reject_posts(string $state, ?string $action): void
+    {
+        $row = $this->row();
+        $queue = app(VisitRegistrationQueueService::class);
+        if (in_array($state, ['called', 'skipped', 'in_service'], true)) {
+            $queue->call($row);
+        }
+        if ($state === 'skipped') {
+            $queue->skip($row);
+        } elseif ($state === 'in_service') {
+            app(RmeService::class)->claim($row->rme, $this->doctor);
+        } elseif ($state === 'completed') {
+            $row->update(['queue_status' => 'completed']); // Isolated completed-state fixture.
+        }
+        $before = VisitRegistration::orderBy('id_registrasi')->get()->toJson();
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($this->page());
+        $xpath = new \DOMXPath($dom);
+        foreach (['call', 'skip', 'requeue'] as $candidate) {
+            $url = route('kasir.pendaftaran.registration.'.$candidate, $row);
+            $this->assertSame($candidate === $action ? 1 : 0, $xpath->query('//form[@data-queue-action and @action="'.$url.'"]')->length);
+        }
+        $this->assertSame($before, VisitRegistration::orderBy('id_registrasi')->get()->toJson());
+        if ($action !== null) {
+            $this->post(route('kasir.pendaftaran.registration.'.$action, $row))->assertSessionHasNoErrors();
+            $this->assertSame(match ($action) {'call' => 'called', 'skip' => 'skipped', 'requeue' => 'waiting'}, $row->refresh()->queue_status);
+        } else {
+            foreach (['call', 'skip', 'requeue'] as $candidate) {
+                $this->post(route('kasir.pendaftaran.registration.'.$candidate, $row))->assertSessionHasErrors('registration');
+                $this->assertSame($before, VisitRegistration::orderBy('id_registrasi')->get()->toJson());
+            }
+        }
+    }
+
+    public static function forbiddenRoles(): array
+    {
+        return [['admin'], ['dokter'], ['apoteker']];
+    }
+
+    #[DataProvider('forbiddenRoles')]
+    public function test_non_cashier_roles_cannot_use_the_cashier_queue_or_call_endpoint(string $role): void
+    {
+        $row = $this->row();
+        $before = $row->getAttributes();
+        $this->actingAs(User::factory()->create(['role' => $role, 'status' => 'active']));
+        $this->get(route('kasir.antrean.index'))->assertForbidden();
+        $this->post(route('kasir.pendaftaran.registration.call', $row))->assertForbidden();
+        $this->assertSame($before, $row->refresh()->getAttributes());
+    }
+
     public function test_called_claim_blocks_second_examination_and_normal_finalization_releases_next_call(): void
     {
         $first = $this->row();

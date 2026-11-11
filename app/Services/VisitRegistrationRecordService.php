@@ -19,13 +19,6 @@ use Illuminate\Validation\ValidationException;
  */
 class VisitRegistrationRecordService
 {
-    private ?VisitRegistrationCapacityService $capacity = null;
-
-    public function __construct(?VisitRegistrationCapacityService $capacity = null)
-    {
-        $this->capacity = $capacity;
-    }
-
     public function create(
         Pasien|string $pasien,
         Dokter|string $dokter,
@@ -52,9 +45,7 @@ class VisitRegistrationRecordService
             if ($schedule->id_dokter !== $doctor->id_dokter) {
                 throw ValidationException::withMessages(['doctor_practice_schedule_id' => 'Jadwal tidak sesuai dengan dokter.']);
             }
-            if ((int) $schedule->weekday !== $date->dayOfWeekIso) {
-                throw ValidationException::withMessages(['service_date' => 'Tanggal tidak sesuai dengan hari praktik.']);
-            }
+            $session = app(DoctorScheduleService::class)->sessionForSchedule($doctor, $scheduleId, $date);
 
             $existing = VisitRegistration::query()
                 ->where('id_pasien', $patient->getKey())
@@ -71,12 +62,14 @@ class VisitRegistrationRecordService
                 ]);
             }
 
-            [$start, $end] = $this->sessionBounds($date, $schedule->start_time, $schedule->end_time);
-            [$start, $end] = ($this->capacity ??= app(VisitRegistrationCapacityService::class))
-                ->occurrenceBounds($schedule->getKey(), $date, $start, $end);
-            if ($source === VisitRegistration::SOURCE_RESERVATION
-                && $end <= CarbonImmutable::now(config('app.timezone'))) {
-                throw ValidationException::withMessages(['service_date' => 'Sesi praktik yang dipilih sudah selesai.']);
+            $start = $session['start'];
+            $end = $session['end'];
+            $at = CarbonImmutable::now(config('app.timezone'));
+            if ($end <= $at) {
+                throw ValidationException::withMessages(['service_date' => 'Sesi praktik sudah selesai.']);
+            }
+            if ($source === VisitRegistration::SOURCE_WALK_IN && $at < $start) {
+                throw ValidationException::withMessages(['service_date' => 'Sesi praktik belum mulai.']);
             }
             $nextQueue = ((int) VisitRegistration::query()
                 ->where('doctor_practice_schedule_id', $schedule->getKey())

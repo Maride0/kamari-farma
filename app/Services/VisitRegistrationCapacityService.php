@@ -9,54 +9,6 @@ use Carbon\CarbonInterface;
 
 class VisitRegistrationCapacityService
 {
-    public function activeOccurrenceFor(Dokter $doctor, CarbonInterface $at): ?VisitRegistration
-    {
-        return $doctor->visitRegistrations()
-            ->whereIn('queue_status', VisitRegistration::ACTIVE_QUEUE_STATUSES)
-            ->where('session_start_at', '<=', $at)
-            ->where('session_end_at', '>', $at)
-            ->orderBy('session_start_at')
-            ->orderBy('queue_number')
-            ->first();
-    }
-
-    public function occurrenceForScheduleDate(Dokter $doctor, int $scheduleId, CarbonInterface $serviceDate): ?VisitRegistration
-    {
-        return $doctor->visitRegistrations()
-            ->where('doctor_practice_schedule_id', $scheduleId)
-            ->whereDate('service_date', $serviceDate->toDateString())
-            ->whereIn('queue_status', VisitRegistration::ACTIVE_QUEUE_STATUSES)
-            ->whereNotNull('session_start_at')
-            ->whereNotNull('session_end_at')
-            ->orderBy('queue_number')
-            ->orderBy('id_registrasi')
-            ->first();
-    }
-
-    /** @return array{0: CarbonInterface, 1: CarbonInterface} */
-    public function occurrenceBounds(int $scheduleId, CarbonInterface $serviceDate, CarbonInterface $proposedStart, CarbonInterface $proposedEnd): array
-    {
-        $existing = VisitRegistration::query()
-            ->where('doctor_practice_schedule_id', $scheduleId)
-            ->whereDate('service_date', $serviceDate->toDateString())
-            ->whereIn('queue_status', [
-                VisitRegistration::QUEUE_WAITING,
-                VisitRegistration::QUEUE_CALLED,
-                VisitRegistration::QUEUE_SKIPPED,
-                VisitRegistration::QUEUE_IN_SERVICE,
-                VisitRegistration::QUEUE_COMPLETED,
-            ])
-            ->whereNotNull('session_start_at')
-            ->whereNotNull('session_end_at')
-            ->orderBy('queue_number')
-            ->orderBy('id_registrasi')
-            ->first(['session_start_at', 'session_end_at']);
-
-        return $existing
-            ? [$existing->session_start_at, $existing->session_end_at]
-            : [$proposedStart, $proposedEnd];
-    }
-
     /** @return array{configured: bool, capacity: ?int, used: int, remaining: ?int, full: bool, exceeded: bool, warning: ?string} */
     public function describe(Dokter $doctor, DoctorPracticeSchedule|int $schedule, CarbonInterface $start, CarbonInterface $end): array
     {

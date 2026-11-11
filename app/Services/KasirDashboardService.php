@@ -38,8 +38,12 @@ class KasirDashboardService
             ->orderBy('created_at')->orderBy('session_start_at')
             ->orderBy('queue_number')->orderBy('id_registrasi')->limit(5)->pluck('id_registrasi');
         $pool = VisitRegistration::with(['pasien', 'dokter.user'])->whereIn('id_registrasi', $attentionIds)->get()->keyBy('id_registrasi');
+        app(DoctorScheduleService::class)->primeRegistrationSessions($pool);
         $actions = [];
         foreach ($pool as $row) {
+            if (! $row->isInOpenSession($now)) {
+                continue;
+            }
             if (in_array($row->id_registrasi, $callableIds, true)) {
                 $actions[$row->id_registrasi] = ['label' => 'Panggil', 'route' => 'kasir.pendaftaran.registration.call'];
             } elseif ($row->attendance_status === VisitRegistration::ATTENDANCE_ARRIVED && $row->queue_status === VisitRegistration::QUEUE_SKIPPED) {
@@ -99,6 +103,10 @@ class KasirDashboardService
     {
         if ($row->isExpiredReservation()) {
             return 'Belum Hadir • Sesi Habis';
+        }
+        if (in_array($row->queue_status, VisitRegistration::ACTIVE_QUEUE_STATUSES, true)
+            && app(DoctorScheduleService::class)->registrationSessionError($row) === DoctorScheduleService::CONFLICT_MESSAGE) {
+            return 'Konflik sesi tersimpan • Hubungi admin';
         }
         $attendance = $row->attendance_status === VisitRegistration::ATTENDANCE_ARRIVED ? 'Hadir' : 'Belum Hadir';
         $queue = match ($row->queue_status) {

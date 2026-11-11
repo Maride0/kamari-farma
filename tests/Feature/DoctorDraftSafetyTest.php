@@ -270,8 +270,11 @@ class DoctorDraftSafetyTest extends TestCase
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 class Form {
-    constructor(entries, dataset = {}) { this.entries = entries; this.dataset = dataset; this.handlers = []; }
+    constructor(entries, dataset = {}) { this.entries = entries; this.defaults = entries.map(pair => [...pair]); this.dataset = dataset; this.handlers = []; }
     addEventListener(type, callback) { if (type === 'submit') this.handlers.push(callback); }
+    cloneNode() { const copy = new Form(this.entries.map(pair => [...pair]), {...this.dataset}); copy.defaults = this.defaults.map(pair => [...pair]); return copy; }
+    reset() { this.entries = this.defaults.map(pair => [...pair]); }
+    querySelector(selector) { const name = selector.match(/^\[name="([^"]+)"\]$/)?.[1]; const entry = this.entries.find(([key]) => key === name); return entry ? {value: entry[1]} : null; }
     reportValidity() { return true; }
     async submit() { const event = { prevented: false, preventDefault() { this.prevented = true; } }; for (const callback of this.handlers) await callback(event); return event; }
 }
@@ -299,7 +302,7 @@ const context = {document, FormData: Data, confirm: () => true, window: {locatio
 vm.runInNewContext(COORDINATOR, context);
 (async () => {
     second.entries[0][1] = 'Dirty second';
-    await first.submit(); assert.equal(calls.length, 0); assert.match(feedback.textContent, /racikan lain/);
+    await first.submit(); assert.equal(calls.length, 0); assert.match(feedback.textContent, /Second.*\(B\)/); assert.match(feedback.textContent, /Batalkan Perubahan/);
     assert.equal((await finalize.submit()).prevented, true);
     assert.equal((await ordinary.submit()).prevented, true);
     second.entries[0][1] = 'Second';

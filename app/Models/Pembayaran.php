@@ -15,6 +15,19 @@ class Pembayaran extends Model
     public const QRIS_TERMINAL = ['expired', 'failed'];
     public const QRIS_PAID = ['paid_by_customer', 'settled_to_bank'];
 
+    /** Conservative read compatibility: any recorded success blocks a second charge. */
+    public const SUCCESSFUL_STATUSES = ['settlement', 'paid', 'capture', 'paid_by_customer', 'settled_to_bank', 'settled'];
+
+    public function scopeSuccessful(Builder $query): Builder
+    {
+        return $query->whereIn('status_pembayaran', self::SUCCESSFUL_STATUSES);
+    }
+
+    public function isSuccessful(): bool
+    {
+        return in_array(self::normalizeQrisStatus($this->status_pembayaran), self::QRIS_PAID, true);
+    }
+
     /** Read compatibility only; persistence keeps the existing canonical enum. */
     public static function normalizeQrisStatus(?string $status): string
     {

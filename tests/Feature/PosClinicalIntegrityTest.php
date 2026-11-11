@@ -181,7 +181,7 @@ class PosClinicalIntegrityTest extends TestCase
         $this->assertNull($this->trx->fresh()->id_eresep);
     }
 
-    public function test_clinical_quantities_stay_immutable_but_optional_billing_rows_expose_removal(): void
+    public function test_only_ordinary_prescription_quantities_are_editable_and_optional_billing_rows_expose_removal(): void
     {
         [$rme, $rx] = $this->visit();
         $this->select($rme)->assertSessionHasNoErrors();
@@ -207,7 +207,12 @@ class PosClinicalIntegrityTest extends TestCase
         $html = $this->get(route('kasir.pos.index', ['trx' => $this->trx->id_transaksi]))->assertOk()->getContent();
         foreach ($rows as $row) {
             foreach (['qty', 'unit'] as $action) {
-                $this->assertStringNotContainsString(route('kasir.pos.items.'.$action, [$this->trx, $row->id_detail]), $html);
+                $url = route('kasir.pos.items.'.$action, [$this->trx, $row->id_detail]);
+                if ($action === 'qty' && app(\App\Services\Kasir\PrescriptionBillingQuantityService::class)->canAdjust($row->fresh(), $this->trx->fresh())) {
+                    $this->assertStringContainsString($url, $html);
+                } else {
+                    $this->assertStringNotContainsString($url, $html);
+                }
             }
         }
         $this->assertStringNotContainsString(route('kasir.pos.items.remove', [$this->trx, $consultation->id_detail]), $html);
@@ -344,6 +349,49 @@ class PosClinicalIntegrityTest extends TestCase
         app(PosCartService::class)->removeEresepDetail($this->trx, $row->id_detail);
         $this->assertNull($row->fresh());
         $this->assertSame($source, $rx->items()->sole()->toArray());
+    }
+
+    public function test_new_service_snapshots_use_jasa_and_reimport_preserves_legacy_snapshots(): void
+    {
+        [$rme] = $this->visit();
+        $this->select($rme)->assertSessionHasNoErrors();
+        foreach (['JSA001', 'JSA002', 'JSA005', 'JSA010'] as $id) {
+            $this->assertSame('jasa', $this->trx->detailTransaksis()->where('id_item', $id)->sole()->satuan_snapshot);
+        }
+        $this->assertSame(1, $this->trx->detailTransaksis()->where('racikan_component_type', 'fee')->count());
+        $row = $this->trx->detailTransaksis()->where('id_item', 'JSA005')->sole();
+        foreach (['layanan', null, '', '   '] as $snapshot) {
+            $row->update(['satuan_snapshot' => $snapshot]);
+            $before = $row->fresh()->getAttributes();
+            $this->select($rme)->assertSessionHasNoErrors();
+            $this->assertSame($before, $row->fresh()->getAttributes());
+        }
+    }
+
+    public function test_invoice_service_units_preserve_snapshots_without_master_fallback(): void
+    {
+        [$rme] = $this->visit();
+        $this->select($rme)->assertSessionHasNoErrors();
+        $row = $this->trx->detailTransaksis()->where('id_item', 'JSA005')->sole();
+        foreach (['layanan' => 'layanan', 'jasa' => 'jasa', '' => '-', '   ' => '-'] as $snapshot => $expected) {
+            $row->update(['satuan_snapshot' => $snapshot]);
+            $this->assertInvoiceUnit($row, $expected);
+        }
+        $row->update(['satuan_snapshot' => null]);
+        $this->assertInvoiceUnit($row, '-');
+    }
+
+    private function assertInvoiceUnit($row, string $expected): void
+    {
+        $before = $row->fresh()->getAttributes();
+        $html = $this->get(route('kasir.transaksi.invoice', $this->trx->id_transaksi))->assertOk()->getContent();
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($html);
+        $xpath = new \DOMXPath($dom);
+        $unit = $xpath->query('//table[@class="transaction-table"]/tbody/tr[td[2][contains(., "LAB: CEK GULA DARAH")]]/td[4]')->item(0);
+        $this->assertNotNull($unit);
+        $this->assertSame($expected, trim($unit->textContent));
+        $this->assertSame($before, $row->fresh()->getAttributes());
     }
 
     private function visit(): array

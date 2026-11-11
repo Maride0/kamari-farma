@@ -70,7 +70,6 @@ class User extends Authenticatable
 
         if ($this->kasir?->transaksiPenjualans()->exists()
             || DoctorFeeSettlement::where('created_by', $this->id)->exists()
-            || CoaOpeningBalance::where('created_by', $this->id)->orWhere('updated_by', $this->id)->exists()
             || PrescriptionPickupQueue::where('preparing_by', $this->id)
                 ->orWhere('completed_by', $this->id)->exists()) {
             throw \Illuminate\Validation\ValidationException::withMessages([

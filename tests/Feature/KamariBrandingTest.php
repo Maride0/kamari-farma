@@ -71,7 +71,7 @@ class KamariBrandingTest extends TestCase
         [$pdf, $view, $document] = match ($kind) {
             'prescription' => [app(PrescriptionPdfLayout::class)->render(PrescriptionPdfLayoutTest::document()), 'dokter.ui.eresep_pdf', PrescriptionPdfLayoutTest::document()],
             'honor' => [app(DoctorHonorSettlementPdfLayout::class)->render(DoctorHonorSettlementPdfLayoutTest::document()), 'admin.laporan.doctor-honor-settlement-pdf', DoctorHonorSettlementPdfLayoutTest::document()],
-            'journal' => [app(GeneralJournalPdfLayout::class)->render('admin.laporan.jurnal-umum-pdf', GeneralJournalPdfLayoutTest::document()), null, null],
+            'journal' => [app(GeneralJournalPdfLayout::class)->render('admin.laporan.jurnal-umum-pdf', GeneralJournalPdfLayoutTest::document()), 'admin.laporan.jurnal-umum-pdf', GeneralJournalPdfLayoutTest::document()],
             'ledger' => [app(GeneralLedgerPdfLayout::class)->render(AdminLedgerPdfTest::document()), null, null],
             'sales' => [app(SalesReportPdfLayout::class)->render('admin.laporan.penjualan-pdf', SalesReportPdfLayoutTest::document()), 'admin.laporan.penjualan-pdf', SalesReportPdfLayoutTest::document()],
         };
@@ -80,6 +80,8 @@ class KamariBrandingTest extends TestCase
             $this->assertSame(1, substr_count($html, public_path('images/logo-kamari.png')));
             $this->assertStringContainsString($kind === 'prescription' ? 'width: 25mm; height: auto;' : 'width: 32mm; height: auto;', $html);
         }
+        $this->assertFileExists(public_path('images/logo-kamari.png'));
+        $pdf->setOption('isRemoteEnabled', false);
         $callback = $pdf->getDomPDF()->getCallbacks()['end_document'][0];
         $images = [];
         $pdf->setCallbacks([
@@ -96,13 +98,8 @@ class KamariBrandingTest extends TestCase
         $this->assertGreaterThanOrEqual(2, $pdf->getDomPDF()->getCanvas()->get_page_count());
         $bytes = $pdf->output();
         $this->assertStringStartsWith('%PDF-', $bytes);
-        if ($kind === 'journal') {
-            $this->assertSame([], $images);
-            $this->assertStringNotContainsString('/Subtype /Image', $bytes);
-        } else {
-            $this->assertSame([[1, public_path('images/logo-kamari.png')]], $images);
-            $this->assertStringContainsString('/Subtype /Image', $bytes);
-        }
+        $this->assertSame([[1, public_path('images/logo-kamari.png')]], $images);
+        $this->assertStringContainsString('/Subtype /Image', $bytes);
     }
 
     public static function reports(): array

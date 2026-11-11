@@ -123,7 +123,7 @@ class ItemUnitSeeder extends Seeder
 
     private function syncServiceUnit(Item $item): void
     {
-        $code = $item->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID ? 'jasa' : 'layanan';
+        $code = 'jasa';
         $satuan = Satuan::firstOrCreate(['kode' => $code], ['nama' => ucfirst($code)]);
         $unit = ItemUnit::updateOrCreate(
             ['id_item' => $item->id_item, 'satuan_id' => $satuan->id],
@@ -138,7 +138,7 @@ class ItemUnitSeeder extends Seeder
     private function resolveClinicalBaseUnit(Item $item): string
     {
         if ($item->tipe_item === 'jasa') {
-            return $item->id_item === \App\Services\Kasir\RacikanPosComponentService::FEE_ITEM_ID ? 'jasa' : 'layanan';
+            return 'jasa';
         }
 
         $unit = $this->normalizeUnit($item->satuan);

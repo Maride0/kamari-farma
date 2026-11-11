@@ -35,14 +35,14 @@ class KasirPosController extends Controller
     {
         $kasir = $this->requireKasir();
 
-        $settledStatuses = ['settlement', 'paid', 'capture', 'paid_by_customer', 'settled_to_bank', 'settled'];
+        $settledStatuses = Pembayaran::SUCCESSFUL_STATUSES;
         $inProgressStatuses = Pembayaran::QRIS_IN_PROGRESS;
         $failedStatuses = ['expire', 'expired', 'cancel', 'deny', 'failure', 'failed'];
 
         $paidParam = $request->query('paid');
         $paidTrx = null;
         if ($paidParam) {
-            $paidTrx = TransaksiPenjualan::where('no_transaksi', $paidParam)->first();
+            $paidTrx = TransaksiPenjualan::whereKey($paidParam)->orWhere('no_transaksi', $paidParam)->first();
         }
 
         $rmeVisits = Rme::with(['pasien', 'dokter.user', 'eResep.items.item'])
@@ -61,12 +61,7 @@ class KasirPosController extends Controller
         $transactions = TransaksiPenjualan::with(['kasir.user'])
             ->withCount('detailTransaksis')
             ->where('status_pembayaran', 'unpaid')
-            ->whereDoesntHave('pembayarans', function ($query) use ($settledStatuses) {
-                $query->whereIn('status_pembayaran', $settledStatuses)
-                    ->whereRaw(
-                        'pembayarans.created_at = (select max(p2.created_at) from pembayarans as p2 where p2.id_transaksi = pembayarans.id_transaksi)'
-                    );
-            })
+            ->whereDoesntHave('pembayarans', fn ($query) => $query->successful())
             ->orderByDesc('created_at')
             ->limit(50)
             ->get();
@@ -90,17 +85,13 @@ class KasirPosController extends Controller
         ];
         $qrisPayment = null;
         $paymentDisabled = true;
+        $hasSuccessfulPayment = false;
 
         if ($selectedId) {
             $selected = TransaksiPenjualan::with(['detailTransaksis.item.itemUnits.satuan', 'kasir.user', 'pasien', 'dokter.user', 'eResep'])
                 ->whereKey($selectedId)
                 ->first();
 
-            if ($paidParam && $selected) {
-                $paidTransaksi = $selected;
-                $paidTransaksi->display_ref = $this->formatDisplayRef($paidTransaksi);
-                $isPaidScreen = true;
-            }
         }
 
         if ($paidParam && ! $paidTransaksi) {
@@ -167,8 +158,14 @@ class KasirPosController extends Controller
                 ];
             }
 
-            $paymentDisabled = $selected->status_pembayaran !== 'unpaid'
-                || ($qrisPayment && in_array($qrisPayment['status_pembayaran'], $settledStatuses, true));
+            $hasSuccessfulPayment = $selected->pembayarans()->successful()->exists();
+            $paymentDisabled = $selected->status_pembayaran !== 'unpaid' || $hasSuccessfulPayment;
+            // A redirect or Snap callback is not authoritative payment evidence.
+            if ($paidParam && $hasSuccessfulPayment) {
+                $paidTransaksi = $selected;
+                $paidTransaksi->display_ref = $this->formatDisplayRef($selected);
+                $isPaidScreen = true;
+            }
         }
 
         $cartService = app(PosCartService::class);
@@ -176,13 +173,17 @@ class KasirPosController extends Controller
         $lockMessage = null;
 
         if ($selected && $isLocked) {
-            $lockMessage = $selected->finalized_at !== null
+            $lockMessage = $hasSuccessfulPayment
+                ? 'Pembayaran sudah berhasil. Transaksi hanya dapat dilihat.'
+                : ($qrisFlags['is_in_progress']
+                ? 'Pembayaran QRIS menunggu konfirmasi. Keranjang terkunci; gunakan Lanjutkan QRIS atau Cek Status QRIS.'
+                : ($selected->finalized_at !== null
                 ? 'Transaksi sudah difinalisasi. Keranjang tidak dapat diedit; pembayaran tetap dapat dilanjutkan.'
                 : ($cartService->hasRevenuePosting($selected)
                 ? 'Transaksi sudah diposting. Keranjang tidak dapat diedit.'
                 : ($selected->status_pembayaran !== 'unpaid'
                 ? 'Transaksi terkunci ('.strtoupper((string) $selected->status_pembayaran).'). Tidak bisa diedit.'
-                : 'Pembayaran sudah dibuat. Gunakan Cek Status QRIS untuk memeriksa pembayaran.'));
+                : 'Pembayaran sudah dibuat. Gunakan Cek Status QRIS untuk memeriksa pembayaran.'))));
         }
 
         return view('kasir.pos', [
@@ -197,6 +198,7 @@ class KasirPosController extends Controller
             'qrisPayment' => $qrisPayment,
             'qrisFlags' => $qrisFlags,
             'paymentDisabled' => $paymentDisabled,
+            'hasSuccessfulPayment' => $hasSuccessfulPayment,
             'settledStatuses' => $settledStatuses,
             'failedStatuses' => $failedStatuses,
             'inProgressStatuses' => $inProgressStatuses,
@@ -223,6 +225,8 @@ class KasirPosController extends Controller
         $payload = $request->validate([
             'id_rme' => ['nullable', 'string', 'exists:rmes,id_rme'],
             'selected_transaksi_id' => ['nullable', 'string', 'exists:transaksi_penjualans,id_transaksi'],
+            'prescription_quantities' => ['sometimes', 'array'],
+            'prescription_quantities.*' => ['required', 'integer', 'min:1', 'max:2147483647'],
         ]);
 
         if (! ($payload['id_rme'] ?? null)) {
@@ -254,7 +258,7 @@ class KasirPosController extends Controller
 
         $selectedTransaksiId = $payload['selected_transaksi_id'] ?? null;
         try {
-            [$trx, $warning] = DB::transaction(function () use ($kasir, $rme, $selectedTransaksiId) {
+            [$trx, $warning] = DB::transaction(function () use ($kasir, $rme, $selectedTransaksiId, $payload) {
                 $claims = app(ClinicalSaleClaimService::class);
                 $cart = app(PosCartService::class);
                 if ($selectedTransaksiId) {
@@ -275,6 +279,15 @@ class KasirPosController extends Controller
                             'id_kasir' => $kasir->id_kasir, 'tgl_transaksi' => now()->toDateString(),
                             'subtotal' => 0, 'diskon' => 0, 'total' => 0, 'status_pembayaran' => 'unpaid',
                         ]);
+                    }
+                }
+                if (! empty($payload['prescription_quantities'])) {
+                    $billing = app(\App\Services\Kasir\PrescriptionBillingQuantityService::class);
+                    $billing->assertCashier($trx, $kasir);
+                    app(TransactionIdentityService::class)->inherit($trx, $rme);
+                    $trx->save();
+                    foreach ($payload['prescription_quantities'] as $sourceId => $qty) {
+                        $billing->setQuantity($trx, (int) $sourceId, (int) $qty, $kasir, true);
                     }
                 }
                 // Binding, clinical content, totals and active selection commit together.
@@ -526,14 +539,16 @@ class KasirPosController extends Controller
         }
 
         $payload = $request->validate([
-            'discount_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            'discount_percent' => ['required', 'integer', 'min:0', 'max:100'],
+        ], [
+            'discount_percent.integer' => 'Diskon harus berupa bilangan bulat antara 0 dan 100.',
         ]);
 
         try {
             DB::transaction(function () use ($id_transaksi, $payload, $cartService) {
                 $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
                 $cartService->assertEditable($trx);
-                $trx->diskon = max(min((float) $payload['discount_percent'], 100), 0);
+                $trx->diskon = (int) $payload['discount_percent'];
                 $trx->save();
                 $this->refreshTotals($trx);
             });
@@ -691,14 +706,28 @@ class KasirPosController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($id_transaksi, $id_detail, $payload, $cartService) {
+            DB::transaction(function () use ($id_transaksi, $id_detail, $payload, $cartService, $kasir) {
                 $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
                 $cartService->assertEditable($trx);
                 $detail = DetailTransaksi::whereKey($id_detail)
                     ->where('id_transaksi', $trx->id_transaksi)
                     ->first();
 
+                if (! $detail) {
+                    throw new RuntimeException('Item transaksi tidak ditemukan.');
+                }
                 if ($detail) {
+                    $billing = app(\App\Services\Kasir\PrescriptionBillingQuantityService::class);
+                    if ($billing->ordinary($detail, $trx)) {
+                        if (request()->hasAny(['id_item', 'source', 'eresep_item_id', 'rme_layanan_id', 'rme_layanan_material_id',
+                            'e_resep_racikan_id', 'e_resep_racikan_ingredient_id', 'satuan', 'stock_factor_snapshot', 'harga_satuan'])) {
+                            throw new RuntimeException(PosCartService::CLINICAL_READ_ONLY);
+                        }
+                        $billing->setQuantity($trx, (int) $detail->eresep_item_id, (int) $payload['qty'], $kasir);
+                        $this->refreshTotals($trx->refresh());
+
+                        return;
+                    }
                     $cartService->assertGenericDetailEditable($detail);
                     $item = Item::whereKey($detail->id_item)->first();
                     if ($item) {
@@ -810,13 +839,17 @@ class KasirPosController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($id_transaksi, $id_detail, $cartService) {
+            DB::transaction(function () use ($id_transaksi, $id_detail, $cartService, $kasir) {
                 $trx = app(\App\Services\ClinicalSaleClaimService::class)->lockTransaction($id_transaksi);
                 $cartService->assertEditable($trx);
                 $detail = DetailTransaksi::whereKey($id_detail)
                     ->where('id_transaksi', $trx->id_transaksi)
                     ->first();
                 if ($detail) {
+                    $billing = app(\App\Services\Kasir\PrescriptionBillingQuantityService::class);
+                    if ($billing->ordinary($detail, $trx)) {
+                        $billing->assertCashier($trx, $kasir);
+                    }
                     $cartService->removeBillingDetail($trx, $detail);
                 }
 
@@ -1300,7 +1333,8 @@ class KasirPosController extends Controller
                 'id_item' => $layanan->id_item,
                 'rme_layanan_id' => $layanan->id,
                 'nama_item_snapshot' => $layanan->nama_layanan,
-                'satuan_snapshot' => $unitInfo['unit'],
+                // Existing billing snapshots, including null/blank legacy values, remain frozen.
+                'satuan_snapshot' => $detail ? $detail->satuan_snapshot : $unitInfo['unit'],
                 'qty' => $qty,
                 'harga_satuan' => $tarif,
                 'subtotal' => $qty * $tarif,
@@ -1385,8 +1419,8 @@ class KasirPosController extends Controller
                     throw new \RuntimeException("Item resep {$eItem->id_item} tidak ditemukan.");
                 }
 
-                $qty = max((int) ($eItem->qty ?? 1), 1);
-                $unitInfo = $cartService->prescriptionUnitInfo($item, $eItem->satuan_snapshot);
+                $unitInfo = app(\App\Services\Kasir\PrescriptionBillingQuantityService::class)->resolve($trx, $eItem);
+                $qty = $unitInfo['qty'];
                 if (! $cartService->isServiceItem($item)) {
                     $available = (int) ($item->stok ?? 0);
                     $currentDetails = DetailTransaksi::where('id_transaksi', $trx->id_transaksi)
@@ -1410,7 +1444,8 @@ class KasirPosController extends Controller
                     'qty' => $qty,
                     'harga_satuan' => $unitInfo['unit_price'],
                     'subtotal' => $qty * (int) $unitInfo['unit_price'],
-                    'kode_akun_pendapatan' => $item->kode_akun_pendapatan,
+                    'kode_akun_pendapatan' => $unitInfo['account'],
+                    'stock_factor_snapshot' => $unitInfo['frozen'] ? $unitInfo['factor_to_base'] : null,
                     'source' => 'eresep',
                 ]);
             }

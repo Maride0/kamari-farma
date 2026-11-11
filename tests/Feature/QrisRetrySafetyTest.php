@@ -281,8 +281,10 @@ class QrisRetrySafetyTest extends TestCase
         $script = 'const actions = '.json_encode($creation[0]."\n".$recovery[0]).";\n".<<<'JS'
 const assert = require('node:assert/strict');
 let messages = [], reloads = 0;
+let qrisSubmitting = false;
 const selectedId = 'TRX-SAFE', paymentDisabled = false, csrfToken = 'csrf';
 const qrisStatusButton = {disabled: false};
+const qrisPayButton = {disabled: false};
 const showQrisMessage = message => messages.push(message);
 const window = {location: {href: '', reload: () => reloads++}};
 const fetch = async () => ({ok: false, status: 409, json: async () => ({message: 'Pembayaran masih diproses.'})});

@@ -57,7 +57,7 @@
             'Laporan' => [
                 ['label' => 'Jurnal Umum', 'route' => 'admin.laporan.jurnal-umum', 'active' => 'admin.laporan.jurnal-umum', 'icon' => 'ledger'],
                 ['label' => 'Buku Besar', 'route' => 'admin.laporan.buku-besar', 'active' => 'admin.laporan.buku-besar', 'icon' => 'ledger'],
-                ['label' => 'Laporan Penjualan', 'route' => 'admin.laporan.penjualan', 'active' => 'admin.laporan.penjualan', 'icon' => 'chart'],
+                ['label' => 'Laporan Pendapatan', 'route' => 'admin.laporan.penjualan', 'active' => 'admin.laporan.penjualan', 'icon' => 'chart'],
                 ['label' => 'Laporan Honor Dokter', 'route' => 'admin.laporan.jasa-dokter', 'active' => 'admin.laporan.jasa-dokter', 'icon' => 'chart'],
             ],
             'System' => [

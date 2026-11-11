@@ -2,12 +2,10 @@
     $strengthService = app(\App\Services\MedicineStrengthService::class);
     $itemService = app(\App\Services\Kasir\ItemService::class);
     $medicine = old('tipe_item', $item?->tipe_item ?? 'obat') === 'obat';
-    $strengthBase = old('satuan_utama') !== null
-        ? $itemService->resolveBaseUnitCode(old('satuan_utama'), old('satuan_lainnya', []))
-        : ($item?->exists ? $strengthService->baseCode($item) : $itemService->resolveBaseUnitCode(old('satuan_utama', 'unit'), old('satuan_lainnya', [])));
+    $strengthBase = old('satuan_utama', $item?->sellingUnitCode() ?? $item?->satuan ?? 'unit');
     $strengthSupported = $medicine && $strengthService->supportsBaseCode($strengthBase);
 @endphp
-<fieldset class="col-span-full rounded-xl border border-slate-200 bg-slate-50/70 p-4" data-strength-section data-strength-supported="{{ $strengthSupported ? '1' : '0' }}" data-strength-supported-units="@json(\App\Services\MedicineStrengthService::SUPPORTED_BASE_UNITS)" data-base-preference="@json(\App\Services\Kasir\ItemService::PREFERRED_BASE_UNITS)" @if (! $medicine) hidden @endif @disabled(! $strengthSupported)>
+<fieldset class="col-span-full rounded-xl border border-slate-200 bg-slate-50/70 p-4" data-strength-section data-strength-supported="{{ $strengthSupported ? '1' : '0' }}" data-strength-supported-units='@json(\App\Services\MedicineStrengthService::SUPPORTED_BASE_UNITS)' @if (! $medicine) hidden @endif @disabled(! $strengthSupported)>
     <legend class="px-1 text-sm font-semibold text-slate-800">Kekuatan Obat</legend>
     <input type="hidden" name="strength_form" value="1">
     <p class="mb-3 text-xs text-slate-500">Isi kandungan obat per satuan bentuk, misalnya 500 mg per tablet.</p>

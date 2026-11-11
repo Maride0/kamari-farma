@@ -10,8 +10,8 @@ use App\Models\Pembayaran;
 use App\Models\TransaksiPenjualan;
 use App\Models\User;
 use Carbon\Carbon;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class SalesReportMonetaryTerminologyTest extends TestCase
@@ -84,10 +84,10 @@ class SalesReportMonetaryTerminologyTest extends TestCase
 
         foreach (['admin', 'kasir'] as $area) {
             $template = file_get_contents(resource_path("views/{$area}/laporan/penjualan.blade.php"));
-            $this->assertStringContainsString('>Subtotal<', $template);
-            $this->assertStringContainsString('>Diskon<', $template);
+            $this->assertStringContainsString('>Subtotal sebelum diskon<', $template);
+            $this->assertStringContainsString('>Diskon transaksi<', $template);
             $this->assertStringNotContainsString('>PPN<', $template);
-            $this->assertStringContainsString('>Total<', $template);
+            $this->assertStringContainsString('>Total tagihan setelah diskon<', $template);
             $this->assertStringNotContainsString('Jumlah Bruto', $template);
             $this->assertStringNotContainsString('Jumlah Neto', $template);
             $this->assertStringNotContainsString('Total Bersih', $template);

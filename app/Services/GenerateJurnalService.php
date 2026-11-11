@@ -4,29 +4,34 @@ namespace App\Services;
 
 use App\Models\Coa;
 use App\Models\JurnalEntry;
-use App\Models\Setting;
 use App\Models\Pembayaran;
+use App\Models\Setting;
 use App\Models\TransaksiPenjualan;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 class GenerateJurnalService
 {
     private const REF_REVENUE = 'revenue';
+
     private const REF_PAYMENT = 'payment';
+
     private const REF_DOCTOR_FEE = 'doctor_fee';
 
-    private const COA_KAS_BANK_NAME = 'Kas / Bank';
     private const COA_PENJUALAN_OBAT_NAME = 'Penjualan Obat';
+
     private const COA_POTONGAN_PENJUALAN_NAMES = [
         'Potongan Penjualan',
         'Diskon Penjualan',
     ];
+
     private const COA_PENDAPATAN_JASA_APOTEK_NAMES = [
         'Pendapatan Jasa Konsultasi',
     ];
+
     private const COA_UTANG_JASA_DOKTER_NAME = 'Utang Jasa Dokter';
+
     private const COA_BEBAN_KOMISI_DOKTER_NAME = 'Beban Komisi Dokter';
 
     /**
@@ -46,7 +51,7 @@ class GenerateJurnalService
 
             $totals = $this->calculateRevenueTotals($trx, $details);
 
-            $kasBankCode = $this->resolveCoaByName(self::COA_KAS_BANK_NAME);
+            $kasBankCode = app(AccountingAccountResolver::class)->cash();
             $penjualanObatCode = $this->resolveCoaByName(self::COA_PENJUALAN_OBAT_NAME);
             $potonganPenjualanCode = $this->resolveCoaByNames(self::COA_POTONGAN_PENJUALAN_NAMES);
             $pendapatanJasaApotekCode = $this->resolveCoaByNames(self::COA_PENDAPATAN_JASA_APOTEK_NAMES);
@@ -147,7 +152,7 @@ class GenerateJurnalService
         $refType = self::REF_PAYMENT;
         $refId = $pembayaran->id_pembayaran;
 
-        return $this->postIfNotExists($refType, $refId, function () use ($pembayaran, $refType, $refId) {
+        return $this->postIfNotExists($refType, $refId, function () use ($pembayaran) {
             $trx = $pembayaran->transaksiPenjualan;
             if (! $trx) {
                 throw new RuntimeException('Transaksi penjualan tidak ditemukan untuk pembayaran.');
@@ -172,7 +177,7 @@ class GenerateJurnalService
                 throw new RuntimeException('Nilai pembayaran jasa dokter tidak valid.');
             }
 
-            $kasBankCode = $this->resolveCoaByName(self::COA_KAS_BANK_NAME);
+            $kasBankCode = app(AccountingAccountResolver::class)->cash();
             $utangDokterCode = $this->resolveCoaByName(self::COA_UTANG_JASA_DOKTER_NAME);
 
             $entries = [
@@ -271,6 +276,7 @@ class GenerateJurnalService
             $found = Coa::where('nama_akun', $key)->first();
             if ($found) {
                 $cache[$key] = $found->kode_akun;
+
                 return $found->kode_akun;
             }
         }

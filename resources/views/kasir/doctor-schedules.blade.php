@@ -27,7 +27,12 @@
                                             <span class="font-semibold text-slate-800">{{ $intervalLabel }}</span>
                                             <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{{ $interval['status'] }}</span>
                                         </div>
-                                        @if ($interval['capacity']['configured'])
+                                        @if ($interval['conflict'])
+                                            <p class="mt-1 text-xs text-rose-600" role="alert">{{ \App\Services\DoctorScheduleService::CONFLICT_MESSAGE }}</p>
+                                        @endif
+                                        @if ($interval['schedule_id'] === null)
+                                            <div class="mt-1 text-xs text-amber-600">Sesi ini hanya untuk pendaftaran yang sudah tersimpan.</div>
+                                        @elseif ($interval['capacity']['configured'])
                                             <div class="mt-1 text-xs text-slate-500">Estimasi kapasitas · {{ $interval['capacity']['used'] }}/{{ $interval['capacity']['capacity'] }} pasien</div>
                                             @if ($interval['capacity']['exceeded'])
                                                 <p class="text-xs text-amber-700" role="status">{{ $interval['capacity']['warning'] }}</p>
@@ -53,7 +58,7 @@
 <x-modal name="weekly-doctor-schedules" focusable>
     <div class="max-h-[80vh] overflow-y-auto p-6">
         <h3 class="text-lg font-semibold">Jadwal Lengkap Dokter</h3>
-        <p class="text-sm text-slate-500">{{ config('app.timezone') }} · Jadwal hanya dapat dikelola oleh admin.</p>
+        <p class="text-sm text-slate-500">{{ config('app.timezone') }} · Jadwal mingguan dikelola oleh admin. Untuk tanggal yang sudah memiliki pendaftaran, lihat sesi pada Jadwal Dokter Hari Ini.</p>
         @forelse ($dokters as $doctor)
             <section class="mt-4 border-t border-slate-200 pt-3">
                 <h4 class="font-semibold">{{ $doctor->user?->name ?? $doctor->id_dokter }}{{ $schedules->isActive($doctor) ? '' : ' (Tidak aktif)' }}</h4>

@@ -146,7 +146,7 @@ class ItemSeeder extends Seeder
                 'nama_item' => $item['nama'],
                 'tipe_item' => $tipe,
                 'satuan' => $item['satuan'] ?? ($tipe === 'jasa'
-                    ? 'layanan'
+                    ? 'jasa'
                     : ($approvedDefaultUnits[$idItem] ?? $this->inferSatuan($item['nama']))),
                 'harga_default' => (int) $item['harga'],
                 'kode_akun_pendapatan' => $kodeAkun,

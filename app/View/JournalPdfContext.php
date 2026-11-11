@@ -8,9 +8,9 @@ use Illuminate\Support\Str;
 final class JournalPdfContext
 {
     private const EVENTS = [
-        'payment' => 'Penjualan', 'revenue' => 'Penjualan (Legacy)',
+        'payment' => 'Penjualan', 'revenue' => 'Pengakuan Penjualan',
         'qris_payout' => 'Pencairan QRIS ke Bank',
-        'doctor_fee_settlement' => 'Pembayaran Honor Dokter', 'doctor_fee' => 'Pembayaran Honor Dokter (Legacy)',
+        'doctor_fee_settlement' => 'Pembayaran Honor Dokter', 'doctor_fee' => 'Pembayaran Jasa Dokter per Transaksi',
     ];
 
     public static function group(string $key, array $display, array $firstEntry): array
@@ -19,9 +19,9 @@ final class JournalPdfContext
         $source = $display['reference'] ?? [];
         $reference = trim((string) ($source['trx_no'] ?? ''));
         if (preg_match('/^TRX-?(\d+)$/i', $reference, $match)) {
-            $reference = 'TRX-'.str_pad($match[1], 6, '0', STR_PAD_LEFT);
+            $reference = JournalReference::format($reference);
         } else {
-            $reference = trim((string) ($display['display_ref'] ?? ''));
+            $reference = JournalReference::format((string) ($display['display_ref'] ?? ''));
             if (strlen($reference) > 32 || preg_match('/^(?:ORD|ORDER|MIDTRANS|SNAP)[-_:]/i', $reference)
                 || (str_starts_with(strtoupper($reference), 'INV-') && ! preg_match('/^INV-\d{1,8}$/i', $reference))
                 || $reference === ($source['order_id'] ?? null)
@@ -34,9 +34,6 @@ final class JournalPdfContext
         }
 
         $context = [];
-        if (in_array($type, ['payment', 'revenue'], true) && filled($source['patient_name'] ?? null)) {
-            $context[] = 'Pasien '.Str::limit($source['patient_name'], 55);
-        }
         if ($type !== 'qris_payout' && filled($source['doctor_name'] ?? null)) {
             $context[] = 'Dokter '.Str::limit($source['doctor_name'], 55);
         }
@@ -50,7 +47,7 @@ final class JournalPdfContext
             $context[] = Str::limit($source['settlement_asset_name'], 40);
         }
 
-        return ['reference' => $reference, 'event' => self::EVENTS[$type] ?? ($display['jenis_label'] ?? 'Penyesuaian'),
-            'secondary' => implode(' · ', $context), 'known_event' => isset(self::EVENTS[$type])];
+        return ['reference' => $reference, 'event' => $display['event_description'] ?? self::EVENTS[$type] ?? ($display['jenis_label'] ?? 'Penyesuaian'),
+            'secondary' => $display['description_context'] ?? implode(' · ', $context), 'known_event' => isset(self::EVENTS[$type])];
     }
 }

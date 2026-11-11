@@ -89,6 +89,33 @@ class EResepService
                 throw new RuntimeException('Draft resep sudah berubah. Muat ulang dan periksa data tersimpan sebelum mencoba lagi.');
             }
 
+            // Validate every identity before changing the header or reconciling/deleting rows.
+            // Service callers must receive the same protection as HTTP form submissions.
+            if (is_array($itemsPayload)) {
+                $existing = $eresep->items()->lockForUpdate()->get()->keyBy('id');
+                $seen = [];
+                foreach ($itemsPayload as $index => $payload) {
+                    if (! is_array($payload)) {
+                        throw new RuntimeException('Baris obat tidak valid.');
+                    }
+                    $rowId = $payload['id'] ?? null;
+                    if ($rowId === null || $rowId === '') {
+                        continue;
+                    }
+                    if ((! is_int($rowId) && ! is_string($rowId))
+                        || filter_var($rowId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false
+                        || ! $existing->has((int) $rowId)) {
+                        throw new RuntimeException('Baris obat tidak ditemukan pada e-Resep ini. Muat ulang sebelum menyimpan.');
+                    }
+                    $rowId = (int) $rowId;
+                    if (isset($seen[$rowId])) {
+                        throw new RuntimeException('Identitas baris obat tidak boleh duplikat.');
+                    }
+                    $seen[$rowId] = true;
+                    $itemsPayload[$index]['id'] = $rowId;
+                }
+            }
+
             $eresep->fill([
                 'tgl_eresep' => $headerPayload['tgl_eresep'] ?? $eresep->tgl_eresep,
                 'catatan' => $headerPayload['catatan'] ?? $eresep->catatan,
@@ -96,7 +123,6 @@ class EResepService
             $eresep->save();
 
             if (is_array($itemsPayload)) {
-                $existing = $eresep->items()->get()->keyBy('id');
                 $incomingIds = [];
 
                 foreach ($itemsPayload as $payload) {

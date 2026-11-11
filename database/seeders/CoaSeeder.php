@@ -34,7 +34,7 @@ class CoaSeeder extends Seeder
             // ===== BASELINE BAB 3 (3 digit only, BINDO) =====
             [
                 'kode_akun' => '111',
-                'nama_akun' => 'Kas / Bank',
+                'nama_akun' => 'Kas',
                 'tipe' => 'aset',
             ],
             [

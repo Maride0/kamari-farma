@@ -71,12 +71,19 @@ class ClinicalVisitStockPreflight
                 throw new RuntimeException('Data layanan kunjungan belum lengkap. Periksa layanan dan master jasa sebelum mencoba kembali.');
             }
         }
-        if ($rx && ! $trx->id_eresep) {
+        if ($rx) {
+            $billing = app(PrescriptionBillingQuantityService::class);
             foreach ($rx->items as $source) {
+                $legacy = $rx->items->where('id_item', $source->id_item)->count() === 1
+                    && $details->contains(fn ($detail) => $detail->source === 'eresep'
+                        && $detail->eresep_item_id === null && $detail->id_item === $source->id_item);
+                if ($billing->excluded($trx, (int) $source->id) || $details->contains('eresep_item_id', $source->id) || $legacy) {
+                    continue;
+                }
                 $item = $get($source->id_item);
                 if (! $this->cart->isServiceItem($item)) {
-                    $info = $this->cart->prescriptionUnitInfo($item, $source->satuan_snapshot);
-                    $add($item, $this->cart->toBaseQty(max((int) $source->qty, 1), $info['factor_to_base']));
+                    $info = $billing->resolve($trx, $source);
+                    $add($item, $this->cart->toBaseQty($info['qty'], $info['factor_to_base']));
                 }
             }
         }

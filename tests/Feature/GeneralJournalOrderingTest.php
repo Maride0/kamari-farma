@@ -5,20 +5,17 @@ namespace Tests\Feature;
 use App\Http\Controllers\Admin\LaporanAkuntansiController as AdminController;
 use App\Http\Controllers\Kasir\LaporanAkuntansiController as CashierController;
 use App\Models\User;
-use Database\Seeders\CoaSeeder;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use ReflectionMethod;
+use Tests\Support\JournalReportSchema;
 use Tests\TestCase;
 
 class GeneralJournalOrderingTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();
-        (new CoaSeeder())->run();
+        JournalReportSchema::create();
         $this->actingAs(User::factory()->create(['role' => 'admin', 'status' => 'active', 'email_verified_at' => now()]));
     }
 

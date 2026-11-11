@@ -5,7 +5,10 @@
     $formatPeriod = function ($value) {
         if (!$value) return '-';
         try {
-            return \Carbon\Carbon::parse($value)->format('d/m/Y');
+            // DATE values are calendar dates; timezone-aware values represent instants.
+            // Eloquent serializes Jakarta midnight as the previous UTC evening.
+            return \Carbon\CarbonImmutable::parse($value, 'Asia/Jakarta')
+                ->setTimezone('Asia/Jakarta')->format('d/m/Y');
         } catch (\Throwable $e) {
             return $value;
         }
@@ -81,6 +84,8 @@
 
     $descriptionParts = $descriptionParts ?? static fn ($value) => [$value];
 
+    $amountFontSize = $amountFontSize ?? static fn ($value) => 8.5;
+
     $totalDebit = 0;
     $totalKredit = 0;
 @endphp
@@ -131,7 +136,6 @@
         }
 
         tr { page-break-inside: avoid; break-inside: avoid; }
-        .group-continue { page-break-after: avoid; break-after: avoid; }
         .journal-totals { page-break-inside: avoid; break-inside: avoid; }
 
         tr.group-bottom td {
@@ -141,9 +145,16 @@
         .col-date   { width: 10%; }
         .col-ref    { width: 14%; }
         .col-description { width: 24%; }
-        .col-akun   { width: 28%; }
+        .col-akun   { width: 24%; }
         .col-debit,
-        .col-kredit { width: 12%; text-align: right; }
+        .col-kredit { width: 14%; text-align: right; }
+
+        td.col-debit, td.col-kredit {
+            white-space: nowrap;
+            overflow-wrap: normal;
+            word-break: normal;
+            font-size: 8.5pt;
+        }
 
         /* kolom tanggal jangan di-wrap */
         th.col-date,
@@ -214,16 +225,16 @@
                     $dateCell = $journalDate ? $formatPeriod($journalDate) : ($display['tanggal_fmt'] ?? '');
                     $totalDebit += $debitValue;
                     $totalKredit += $kreditValue;
-                    $description = $context['known_event'] ? '' : $translateKeterangan($get($entry, 'display_keterangan', $get($entry, 'keterangan', '')));
+                    $description = $get($entry, 'presentation_description', $context['known_event'] ? '' : $translateKeterangan($get($entry, 'display_keterangan', $get($entry, 'keterangan', ''))));
                     $parts = $descriptionParts($description);
                     $name = $get($entry, 'coa.nama_akun', $get($entry, 'nama_akun', ''));
-                    $accountParts = $descriptionParts($cleanAkunLabel($get($entry, 'kode_akun', ''), $name), 0.28);
+                    $accountParts = $descriptionParts($cleanAkunLabel($get($entry, 'kode_akun', ''), $name), 0.24);
                     $partCount = max(count($parts), count($accountParts));
                 @endphp
                 @for ($part = 0; $part < $partCount; $part++)
                     <tr class="{{ $entryIsLast && $part === $partCount - 1 ? 'group-bottom' : 'group-continue' }} journal-entry {{ $part === 0 ? '' : 'description-continuation' }}">
                         <td class="col-date">{{ $part === 0 ? $dateCell : '' }}</td>
-                        <td class="col-ref">{{ $firstEntry && $part === 0 ? $context['reference'] : '' }}</td>
+                        <td class="col-ref">{{ $context['reference'] }}</td>
                         <td class="col-description">
                             @if ($firstEntry && $part === 0)
                                 <div class="event-line">{{ $context['event'] }}</div>
@@ -232,8 +243,8 @@
                             @if (filled($parts[$part] ?? ''))<div class="keterangan-line">{{ $parts[$part] }}</div>@endif
                         </td>
                         <td class="col-akun"><div class="akun-line">{{ $accountParts[$part] ?? '' }}</div></td>
-                        <td class="col-debit">{{ $part === 0 ? $formatAmount($debitValue) : '' }}</td>
-                        <td class="col-kredit">{{ $part === 0 ? $formatAmount($kreditValue) : '' }}</td>
+                        <td class="col-debit" style="font-size: {{ $amountFontSize($formatAmount($debitValue)) }}pt">{{ $part === 0 ? $formatAmount($debitValue) : '' }}</td>
+                        <td class="col-kredit" style="font-size: {{ $amountFontSize($formatAmount($kreditValue)) }}pt">{{ $part === 0 ? $formatAmount($kreditValue) : '' }}</td>
                     </tr>
                 @endfor
             @endforeach
@@ -242,8 +253,8 @@
         <tbody class="journal-totals">
             <tr class="jumlah-row">
                 <td colspan="4">Jumlah</td>
-                <td class="col-debit">{{ $formatAmount($totalDebit) }}</td>
-                <td class="col-kredit">{{ $formatAmount($totalKredit) }}</td>
+                <td class="col-debit" style="font-size: {{ $amountFontSize($formatAmount($totalDebit)) }}pt">{{ $formatAmount($totalDebit) }}</td>
+                <td class="col-kredit" style="font-size: {{ $amountFontSize($formatAmount($totalKredit)) }}pt">{{ $formatAmount($totalKredit) }}</td>
             </tr>
         </tbody>
     </table>

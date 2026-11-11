@@ -2,7 +2,7 @@
 <html lang="id">
     <head>
         <meta charset="utf-8">
-        <title>Laporan Penjualan</title>
+        <title>Laporan Pendapatan</title>
         <style>
             @page {
                 margin: 30mm 12mm 18mm;
@@ -52,8 +52,22 @@
             tbody { display: table-row-group; }
             tr { page-break-inside: avoid; break-inside: avoid; }
             td { overflow-wrap: break-word; word-wrap: break-word; }
+            .revenue-transactions { table-layout: fixed; }
+            .revenue-transactions th,
+            .revenue-transactions td { padding: 6px 5px; line-height: 1.4; }
+            .revenue-transactions th { white-space: nowrap; }
+            .revenue-transactions .transaction-components {
+                white-space: normal;
+                overflow-wrap: normal;
+                word-wrap: normal;
+                word-break: normal;
+                text-align: left;
+                vertical-align: top;
+            }
+            .operational-intro { page-break-after: avoid; }
             .report-summary { page-break-inside: avoid; break-inside: avoid; }
             .summary-row:first-child { page-break-after: avoid; }
+            td.text-right { white-space: nowrap; }
             .text-right {
                 text-align: right;
             }
@@ -69,27 +83,32 @@
     <body>
         <div class="header full-facility-header">
             @include('shared.reports.facility-logo')
-            <h1>LAPORAN PENJUALAN</h1>
+            <h1>LAPORAN PENDAPATAN</h1>
             <div class="sub">Apotek Kamari Farma</div>
             <div class="period">Periode Pembayaran: {{ $periodLabel }}</div>
-            @if (!empty($filters['method']))
-                <div>Metode: {{ strtoupper($filters['method']) }}</div>
-            @endif
-            @if (!empty($filters['q']))
-                <div>Pencarian: {{ $filters['q'] }}</div>
-            @endif
+            <div>Metode: {{ strtoupper($filters['method'] ?? '') ?: 'SEMUA' }}</div>
+            <div>Pencarian: {{ filled($filters['q'] ?? null) ? $filters['q'] : 'Semua transaksi' }}</div>
         </div>
 
-        <table>
+        <p style="font-size: 10px;">Pendapatan apotek dan rincian transaksi berdasarkan pembayaran yang berhasil.</p>
+        @isset($accounting)
+            @include('shared.reports.revenue-accounting-summary', ['accountingPdf' => true])
+        @endisset
+        <div class="operational-intro">
+            <h2 style="font-size: 12px;">Ringkasan Transaksi</h2>
+            <p style="font-size: 9px;">Ringkasan transaksi obat dan layanan berdasarkan pembayaran yang berhasil.</p>
+        </div>
+
+        <table class="revenue-transactions">
             <thead>
                 <tr>
-                    <th style="width: 12%;">Tanggal</th>
+                    <th title="Tanggal pembayaran pelanggan" style="width: 12%;">Tanggal</th>
                     <th style="width: 15%;">No. Transaksi</th>
-                    <th style="width: 15%;">Jenis Transaksi</th>
-                    <th style="width: 16%;">Metode Pembayaran</th>
-                    <th class="text-right" style="width: 10%;">Subtotal</th>
+                    <th class="transaction-components" style="width: 29%;">Jenis Transaksi</th>
+                    <th style="width: 8%;">Metode</th>
+                    <th class="text-right" title="Subtotal sebelum diskon transaksi" style="width: 13%;">Subtotal</th>
                     <th class="text-right" style="width: 10%;">Diskon</th>
-                    <th class="text-right" style="width: 12%;">Total</th>
+                    <th class="text-right" title="Total tagihan setelah diskon transaksi" style="width: 13%;">Total Tagihan</th>
                 </tr>
             </thead>
             <tbody>
@@ -97,15 +116,15 @@
                     <tr>
                         <td>{{ \Carbon\Carbon::parse($trx->report_payment_at ?? $trx->tgl_transaksi)->format('d/m/Y') }}</td>
                         <td>{{ $trx->no_transaksi }}</td>
-                        <td>{{ $trx->jenis_transaksi }}</td>
-                        <td class="text-center">{{ strtoupper((string) $trx->metode) }}</td>
+                        <td class="transaction-components">{{ $trx->jenis_transaksi }}</td>
+                        <td>{{ strtoupper((string) $trx->metode) }}</td>
                         <td class="text-right">{{ number_format($trx->pdf_subtotal ?? 0, 0, ',', '.') }}</td>
                         <td class="text-right">{{ number_format($trx->diskon_laporan ?? 0, 0, ',', '.') }}</td>
                         <td class="text-right">{{ number_format($trx->pdf_total ?? 0, 0, ',', '.') }}</td>
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7" class="text-center">Tidak ada data penjualan pada periode ini.</td>
+                        <td colspan="7" class="text-center">Tidak ada data pendapatan pada periode ini.</td>
                     </tr>
                 @endforelse
             </tbody>

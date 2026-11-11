@@ -343,7 +343,10 @@ class RmePageController extends Controller
         return collect($rows)->map(function ($row) use ($itemMap, $existingMap, $materialsByKey, $materialGroupKeys) {
             $existing = ! empty($row['id']) ? $existingMap->get((int) $row['id']) : null;
             $item = $itemMap->get($row['item_id']);
-            $materials = array_values($materialsByKey[$row['form_key']] ?? []);
+            $materials = array_map(
+                fn ($material) => is_array($material) ? $material + ['_service_form_key' => $row['form_key']] : $material,
+                array_values($materialsByKey[$row['form_key']] ?? [])
+            );
 
             if (! $item && $existing && ! $existing->id_item) {
                 return [

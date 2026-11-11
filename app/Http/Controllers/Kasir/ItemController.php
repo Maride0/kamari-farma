@@ -24,6 +24,9 @@ class ItemController extends Controller
         $search = $request->input('q');
         $tipeItem = $request->input('tipe_item');
         $isActive = $request->input('is_active');
+        $validated = $request->validate(['satuan_id' => ['nullable', 'integer', Rule::exists('satuans', 'id')]]);
+        $satuanId = $validated['satuan_id'] ?? null;
+        $satuans = Satuan::orderBy('nama')->get(['id', 'nama', 'kode']);
 
         $query = Item::query()->with(['akunPendapatan', 'itemUnits.satuan']);
 
@@ -43,6 +46,11 @@ class ItemController extends Controller
             $query->where('is_active', $isActive === '1');
         }
 
+        if ($satuanId !== null) {
+            $query->whereHas('itemUnits', fn ($units) => $units
+                ->where('is_default', true)->where('satuan_id', $satuanId));
+        }
+
         $sorting = ['price_asc' => ['harga_default', 'asc'], 'price_desc' => ['harga_default', 'desc'],
             'stock_asc' => ['stok', 'asc'], 'stock_desc' => ['stok', 'desc']];
         $requestedSort = $request->string('sort')->toString();
@@ -57,7 +65,7 @@ class ItemController extends Controller
             ->paginate(10)
             ->withQueryString();
 
-        return view('kasir.items.index', compact('items', 'search', 'tipeItem', 'isActive', 'sort'));
+        return view('kasir.items.index', compact('items', 'search', 'tipeItem', 'isActive', 'sort', 'satuanId', 'satuans'));
     }
 
     public function create(): View
@@ -118,7 +126,7 @@ class ItemController extends Controller
                 $validated['tipe_item'] ?? null,
             );
             $this->itemService->update($item, $validated, $request->boolean('is_active'));
-            $this->syncUnitsFromPayload($item->refresh(), $unitPayload, $validated['tipe_item'] ?? null);
+            $this->syncUnitsFromPayload($item->refresh(), $unitPayload, $validated['tipe_item'] ?? null, $request->exists('satuan_lainnya'));
 
             return redirect()
                 ->route('kasir.items.index')
@@ -229,11 +237,17 @@ class ItemController extends Controller
         $this->syncUnitsFromPayload($item, $payload, $item->tipe_item);
     }
 
-    private function syncUnitsFromPayload(Item $item, array $payload, ?string $tipeItem): void
+    private function syncUnitsFromPayload(Item $item, array $payload, ?string $tipeItem, bool $replaceUnitConfiguration = true): void
     {
         $isJasa = $tipeItem === 'jasa';
         $utama = $isJasa ? $this->itemService->serviceUnitCode($item) : ($payload['satuan_utama'] ?? 'unit');
         $rows = $payload['satuan_lainnya'] ?? [];
+
+        if (! $replaceUnitConfiguration && ! $isJasa) {
+            $this->itemService->selectExistingSellingUnit($item, $utama);
+
+            return;
+        }
 
         $this->itemService->syncItemUnitsFromEquivalence($item, $utama, $rows);
     }

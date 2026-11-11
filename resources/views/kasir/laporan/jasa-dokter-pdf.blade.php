@@ -59,7 +59,7 @@
     </head>
     <body>
         <div class="header">
-            <h1>LAPORAN GAJI DOKTER</h1>
+            <h1>LAPORAN HONOR DOKTER</h1>
             <div class="sub">Apotek Kamari Farma</div>
             <div class="period">
                 Periode: {{ sprintf('%04d-%02d', $filters['year'], $filters['month']) }}

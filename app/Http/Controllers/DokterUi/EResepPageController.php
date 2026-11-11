@@ -182,7 +182,8 @@ class EResepPageController extends Controller
             return;
         }
         $envelope = $request->validate(['draft' => ['required', 'array']]);
-        $payload = Validator::make($envelope['draft'], (new EResepUpdateRequest)->rules())->validate();
+        $draftRequest = new EResepUpdateRequest;
+        $payload = Validator::make($envelope['draft'], $draftRequest->rulesForPrescription($eresep), $draftRequest->messages())->validate();
         $items = $payload['items'] ?? (! empty($payload['ordinary_items_submitted']) ? [] : null);
         $service->updateDraft($eresep, $dokter, [
             'draft_revision' => $payload['draft_revision'] ?? null,

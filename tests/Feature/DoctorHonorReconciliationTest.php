@@ -149,10 +149,14 @@ class DoctorHonorReconciliationTest extends TestCase
         $this->settlement($this->doctor, '2026-10', 60000);
         $response = $this->report()->assertOk();
         $response->assertSee('data-can-pay="false"', false)->assertSee('Lihat Rincian');
-        $this->assertStringContainsString('Tidak ada sisa utang honor', $this->cardMarkup($response->getContent()));
+        $this->assertStringContainsString('Perlu Rekonsiliasi', $this->cardMarkup($response->getContent()));
+        $this->assertStringNotContainsString('Tidak ada sisa utang honor', $this->cardMarkup($response->getContent()));
         $card = $response->viewData('reconciliations')[$this->doctor->id_dokter];
         $this->assertSame(0, $card['sisa_honor']);
         $this->assertSame(60000, $card['honor_dibayar']);
+        $this->assertSame('review', $card['rows']->sole()->honor_status);
+        $this->assertSame(60000, $card['honor_unverified']);
+        $this->assertFalse($card['status_totals_reconcile']);
         $response->assertSee('payButton.disabled = !canPay', false);
     }
 

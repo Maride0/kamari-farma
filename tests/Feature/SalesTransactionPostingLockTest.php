@@ -15,14 +15,14 @@ use App\Models\Satuan;
 use App\Models\Setting;
 use App\Models\TransaksiPenjualan;
 use App\Models\User;
+use App\Services\IndonesianNumberToWords;
 use App\Services\Kasir\PosCartService;
 use App\Services\MidtransHttpClient;
 use App\Services\MidtransWebhookService;
-use App\Services\PaymentService;
 use App\Services\PaymentJournalService;
+use App\Services\PaymentService;
 use App\Services\SettlementService;
 use App\Services\TransaksiPostingService;
-use App\Services\IndonesianNumberToWords;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -1215,7 +1215,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $response = $this->actingAs($this->user('admin'))->get(route('admin.laporan.penjualan'));
         $html = $response->assertOk()->getContent();
 
-        $this->assertSame(1, substr_count($html, 'Tandai Dana Masuk Bank'));
+        $this->assertSame(1, substr_count($html, 'Konfirmasi Dana Masuk'));
         $this->assertStringContainsString(route('admin.pembayaran.settle-bank', $eligiblePayment->id_pembayaran), $html);
         $this->assertStringContainsString('Sudah masuk bank', $html);
         $this->assertStringNotContainsString(route('admin.pembayaran.settle-bank', $settledPayment->id_pembayaran), $html);
@@ -1649,7 +1649,7 @@ class SalesTransactionPostingLockTest extends TestCase
             ->assertOk();
     }
 
-    public function test_general_journal_discount_description_is_concise_and_detail_is_grouped_once(): void
+    public function test_general_journal_discount_description_uses_persisted_facts_without_reallocating(): void
     {
         $fixture = $this->fixture();
         $fixture['trx']->update(['subtotal' => 2000, 'diskon' => 10, 'total' => 1800]);
@@ -1657,23 +1657,29 @@ class SalesTransactionPostingLockTest extends TestCase
         app(TransaksiPostingService::class)->finalize($fixture['trx']);
         app(PaymentService::class)->payCash($fixture['trx']->id_transaksi, $this->cashTenderFor($fixture['trx']->id_transaksi));
 
+        $entries = JurnalEntry::where('ref_type', 'payment')
+            ->where('ref_id', Pembayaran::where('id_transaksi', $fixture['trx']->id_transaksi)->value('id_pembayaran'))
+            ->orderBy('id')->get();
+        $before = $entries->toArray();
+        // A mutable master must not change the description or recreate historical allocation.
+        $fixture['trx']->detailTransaksis->first()->item->update(['tipe_item' => 'jasa', 'kode_akun_pendapatan' => '412']);
         $html = $this->actingAs($this->user('admin'))
             ->get(route('admin.laporan.jurnal-umum'))
             ->assertOk()
             ->getContent();
 
         $this->assertStringContainsString('Potongan Penjualan', $html);
-        $this->assertStringContainsString('Diskon Transaksi:</span> 10%', $html);
-        $this->assertStringContainsString('Alokasi Diskon:</span> Obat Rp 200', $html);
-        $this->assertSame(1, substr_count($html, 'Diskon Transaksi:'));
+        $this->assertStringContainsString('Potongan penjualan tercatat', $html);
+        $this->assertStringNotContainsString('Diskon Transaksi:', $html);
+        $this->assertStringNotContainsString('Alokasi Diskon:', $html);
         $this->assertStringNotContainsString('diskon global', strtolower($html));
         $this->assertStringNotContainsString('dialokasikan:', strtolower($html));
 
-        $entries = JurnalEntry::where('ref_type', 'payment')
-            ->where('ref_id', Pembayaran::where('id_transaksi', $fixture['trx']->id_transaksi)->value('id_pembayaran'))
-            ->get();
+        $this->assertSame($before, JurnalEntry::whereIn('id', $entries->modelKeys())->orderBy('id')->get()->toArray());
         $this->assertSame(1800, (int) $entries->where('kode_akun', '111')->sum('nominal'));
         $this->assertSame(200, (int) $entries->where('kode_akun', '414')->sum('nominal'));
+        $this->assertSame(2000, (int) $entries->where('kode_akun', '411')->where('posisi_dr_cr', 'K')->sum('nominal'));
+        $this->assertSame($entries->where('posisi_dr_cr', 'D')->sum('nominal'), $entries->where('posisi_dr_cr', 'K')->sum('nominal'));
     }
 
     public function test_general_journal_payout_and_honor_settlement_show_business_context(): void
@@ -1704,7 +1710,6 @@ class SalesTransactionPostingLockTest extends TestCase
         $this->assertStringContainsString($settlementRef, $html);
         $this->assertGreaterThanOrEqual(3, substr_count($html, '>Detail</summary>'));
     }
-
 
     #[DataProvider('r0FinalizedMutations')]
     public function test_r0_finalized_cart_rejects_crafted_mutations(string $operation, string $state): void
@@ -1787,6 +1792,7 @@ class SalesTransactionPostingLockTest extends TestCase
                 $cases[$state.' '.$operation] = [$operation, $state];
             }
         }
+
         return $cases;
     }
 
@@ -2023,6 +2029,7 @@ class SalesTransactionPostingLockTest extends TestCase
                 $cases[$method.' '.$name] = [$method, ...$arguments];
             }
         }
+
         return $cases;
     }
 
@@ -2033,11 +2040,14 @@ class SalesTransactionPostingLockTest extends TestCase
         $fixture['trx']->update(['diskon' => 10]);
         $connection = DB::connection();
         $originalGrammar = $connection->getQueryGrammar();
-        $grammar = new class($connection) extends \Illuminate\Database\Query\Grammars\SQLiteGrammar {
+        $grammar = new class($connection) extends \Illuminate\Database\Query\Grammars\SQLiteGrammar
+        {
             public array $reads = [];
+
             public function compileSelect(\Illuminate\Database\Query\Builder $query)
             {
                 $this->reads[] = [$query->from, $query->lock, $query->getConnection()->transactionLevel()];
+
                 return parent::compileSelect($query);
             }
         };
@@ -2049,6 +2059,7 @@ class SalesTransactionPostingLockTest extends TestCase
             $this->assertSame(-300, $payload['item_details'][1]['price']);
             $this->assertNotNull($fixture['trx']->fresh()->finalized_at);
             $this->actingAs($fixture['cashier']->user)->post(route('kasir.pos.items.qty', [$fixture['trx']->id_transaksi, $fixture['detail']->id_detail]), ['qty' => 9])->assertStatus(409);
+
             return true;
         })->andReturn(['snap_token' => 'r0-token', 'raw' => ['transaction_id' => 'r0-mid']]);
         $this->app->instance(MidtransHttpClient::class, $client);
@@ -2198,6 +2209,7 @@ class SalesTransactionPostingLockTest extends TestCase
         $migration = require database_path('migrations/2026_10_12_020000_classify_medical_treatment_revenue.php');
         $migration->up();
         $this->assertSame('418', $item->refresh()->kode_akun_pendapatan);
+
         return $item;
     }
 

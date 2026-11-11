@@ -7,17 +7,16 @@ use App\Models\JurnalEntry;
 use App\Models\User;
 use App\Services\GeneralLedgerPdfLayout;
 use Dompdf\Canvas;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\JournalReportSchema;
 use Tests\TestCase;
 
 class AdminLedgerPdfTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();
+        JournalReportSchema::create(false);
         Coa::create(['kode_akun' => '111', 'nama_akun' => 'Kas', 'tipe' => 'aset']);
         Coa::create(['kode_akun' => '411', 'nama_akun' => 'Pendapatan', 'tipe' => 'pendapatan']);
         $this->actingAs(User::factory()->create(['role' => 'admin', 'status' => 'active', 'email_verified_at' => null]));

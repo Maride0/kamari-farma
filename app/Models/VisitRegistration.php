@@ -143,9 +143,7 @@ class VisitRegistration extends Model
     {
         $at ??= now(config('app.timezone'));
 
-        return $this->service_date->toDateString() <= $at->toDateString()
-            && $this->session_start_at <= $at
-            && $this->session_end_at > $at;
+        return app(\App\Services\DoctorScheduleService::class)->registrationSessionError($this, $at) === null;
     }
 
     public function isCancellationEligible(): bool
